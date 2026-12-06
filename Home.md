@@ -15,6 +15,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Executable]] | `re0hd.exe` facts and known addresses |
 | [[Game Data Layout]] | `nativePC` structure |
 | [[ARC Format]] | MT Framework `.arc` v7 |
+| [[Room Script Format]] | `.bes2` room scripts, opcode table, `.bds2`, `.evc2`, `.mloc`, `bgchange.bct2` |
 | [[Graph Design]] | Map / key-item graph schema (incl. Billy/Rebecca) |
 | [[Item IDs]] | Item ID table |
 | [[Room IDs]] | Room / stage table |
