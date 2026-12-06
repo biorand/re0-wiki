@@ -9,6 +9,11 @@ All executable addresses on this page assume **re0hd.exe (Jan 28 2025 Steam buil
   - Exact binary layout of `.loc2` (`rArrange::load` at `0x40EB50`) and runtime `sArrange` / `sItemPut` records
   - Automatic resolution of pickup 3D model/archive, animation, sparkle effect, pickup prompt text, inventory slot rules, and picked-up persistence from `itemId`
   - Role of the other candidate leads (`rItemAngle`, `rSceneInfo`, `locfix00`–`locfix03`)
+- **Re-checked against the game data with a from-scratch parser** (`IntelOrca.Biohazard.Mt.Arrange.ArrangeFile` in `biorand/biohazard-utils`, [PR #10](https://github.com/biorand/biohazard-utils/pull/10), [#18](https://github.com/biorand/re0/issues/18)):
+  - All 14 `.loc2` entries in `loctbl.arc` parse exactly to end of file with the layout below, including the trailing demo room list. All 14 rebuild byte for byte, both from the raw records and from the typed fields alone. No record has bytes outside the documented fields.
+  - Counts confirmed for `loctbl0100` (Normal): 104 rooms, 220 items (`0x71`), 345 enemy records in 76 rooms, 32 distinct enemy types, 9 script-linked items (`param3 & 1`) and 18 `0x78` records. The other 24 records are 2 Rebecca (`0x02`) and 4 Billy (`0x05`) records. Easy and Hard have the same 345 enemies in 76 rooms.
+  - The new-game start room **`tr07` has no floor pickups** (see [Start room and the nearest pickups](#start-room-and-the-nearest-pickups)).
+  - `0x78` records are **not** file/document pickups. They mark the spots where room scripts hand out items (see [`0x78` script item markers](#0x78-script-item-markers)).
 - **Pending in-game verification** (not yet run because RE0 HD cannot be launched on a headless Linux environment without Wine/Proton/Steam):
   - Editing one floor pickup's `itemId` and `amount` in `arrange\loctbl0100` inside `nativePC/arc/arrange/loctbl.arc` and confirming in-game that the new model renders, the pickup prompt shows the new item name, and picking it up grants the new item and amount (see [Pending in-game verification](#pending-in-game-verification) below).
 
@@ -190,6 +195,61 @@ A static scan of all 218 `.bes2` scripts in `nativePC/arc/scene/*.arc` (using th
 
 ---
 
+### `0x78` script item markers
+
+All three campaign tables have **18** `0x78` records (Leech Hunter has none). Each one has `subType` = an item id, `amount` = 1, `param5` = `0xFF`, and every other byte zero. Every one of them sits at a pickup that a room script hands out (opcode `116`), such as the Train Key on the corpse in `tr02`. `sArrange::spawnUnit` skips type `0x78` ([[Enemy Spawn Format]]). So changing one of these records does **not** change what the player gets; the `.bes2` script has to change. Normal (`loctbl0100`):
+
+| Room ID | Room | Item ID | Item | Position |
+|---:|---|---:|---|---|
+| `0x02` (2) | `tr02` | `103` | Train Key | (104, 0, 280) |
+| `0x03` (3) | `tr03` | `59` | Briefcase | (260, 0, 173) |
+| `0x08` (8) | `tr08` | `38` | Empty Bottle | (636, 0, 335) — same spot as the script-linked `0x71` Empty Bottle |
+| `0x0A` (10) | `tr0a` | `104` | Hookshot | (70, 0, 40) |
+| `0x27` (39) | `sh03` | `124` | MO Disk | (318, 0, 466) |
+| `0x2D` (45) | `sh09` | `81` | Discipline Tablet | (823, 308, 1184) |
+| `0x33` (51) | `sh0f` | `126` | Iron Needle | (69, 0, 320) |
+| `0x34` (52) | `sh10` | `88` | Book of Good | (501, 229, 60) |
+| `0x36` (54) | `sh12` | `89` | Book of Evil | (604, 0, 215) |
+| `0x37` (55) | `sh13` | `86` | Crank Handle | (774, 42, 539) |
+| `0x3E` (62) | `sh1a` | `94` | Battery | (684, 124, 29) |
+| `0x60` (96) | `dm0a` | `70` | Facility Key | (-72, 0, 319) |
+| `0x60` (96) | `dm0a` | `119` | Duralumin Case | (862, 0, 147) |
+| `0x6A` (106) | `ch07` | `72` | Gr. Leech Charm | (115, 141, 252) |
+| `0x6E` (110) | `ch0b` | `117` | Leech Capsule | (602, 0, 366) |
+| `0x71` (113) | `ch0e` | `92` | Input Reg. Coil | (17, 0, 622) |
+| `0x99` (153) | `pl0c` | `76` | Keycard | (664, 0, 8) |
+| `0xA1` (161) | `pl14` | `129` | Empty Battery | (364, 247, 52) |
+
+### Start room and the nearest pickups
+
+A new game starts in `tr07` ([[Workflow]], [[Game Data Layout]]). In all three campaign tables, `tr07` holds only enemies (`0x10`, `0x14` Edward, `0x50`, `0x51`) and the Rebecca/Billy records; it has **no** `0x71` pickups. The route to the first floor pickups comes from the `.bes2` door opcodes, with door zone positions from each room's `*b.evc2`:
+
+- `tr07`: door to `tr06` at x ≈ 0; the door to `tr08` at x ≈ 1500 needs the Dining Car Key.
+- `tr06`: no pickups. You enter at x ≈ 1500. The stairs to `tr0c` are at x ≈ 1335 and have no lock in the script. The door to `tr02` is at x ≈ 0.
+- `tr02`: no pickups (only the `0x78` Train Key marker at x ≈ 104). You enter at x ≈ 1565. The first cabin door is **`tr05`** (x ≈ 1160), then `tr04` (x ≈ 1000).
+- **`tr05`** (Normal) has, in record order: three bonus unlockables gated by flags `0xA0`–`0xA2`, Passenger's Diary, **Handgun Ammo ×15** (record at `0x02E4`), and Ink Ribbon ×1. Hard has no Handgun Ammo in `tr05`. Easy has it at a different offset (`0x0344`).
+- `tr04` (save room) has Ink Ribbon ×3, Green Herb ×1 (`0x0220`) and Investigation Orders.
+
+## Reading and writing in code
+
+`IntelOrca.Biohazard.Mt.Arrange` in `biorand/biohazard-utils` (`re0` branch, [PR #10](https://github.com/biorand/biohazard-utils/pull/10)):
+
+```csharp
+var arc = new ArcFile(@"<game>\nativePC\arc\arrange\loctbl.arc");
+var path = LocTbl.WithExtension(LocTbl.Normal);             // arrange\loctbl0100.loc2
+var table = new ArrangeFile(arc.GetFileData(path)).ToBuilder();
+var item = table.FindRoom(0x05)!.Entries.First(x => x.IsItem && x.ItemId == 32);
+item.ItemId = 5;                                             // Hunting Gun
+item.Amount = 2;
+var arcBuilder = arc.ToBuilder();                            // other entries keep their zlib streams
+arcBuilder.Replace(path, table.ToArrangeFile().Data);
+File.WriteAllBytes(outPath, arcBuilder.ToArcFile().Data.ToArray());
+```
+
+Each record keeps its raw 32 bytes (`ArrangeEntry.Data`). The typed properties (`EntityType`, `ItemId`/`SubType`, `Flag`, `Param3`–`Param5`, `Amount`, `Position`, `Rotation`) read and write those bytes, so a rebuild is byte for byte. `ArrangeEntityType` has constants for the 32 enemy types, the players, `0x70`, `0x71` and `0x78`.
+
+---
+
 ## Key executable addresses (Jan 28 2025 build)
 
 | Address | Function / Global | Notes |
@@ -232,6 +292,8 @@ A static scan of all 218 `.bes2` scripts in `nativePC/arc/scene/*.arc` (using th
 ---
 
 ## Pending in-game verification
+
+**Status:** a patched `loctbl.arc` built with `ArrangeFile` + `ArcFile.Builder` is ready for the Windows overlay test ([#18](https://github.com/biorand/re0/issues/18)). It changes only `loctbl0100` `tr05` record `0x02E4`: Handgun Ammo ×15 → **Hunting Gun (5) ×2**, i.e. byte `0x02E5` `0x20`→`0x05` and `0x02EA..0x02EB` `0F 00`→`02 00`. The other 13 entries keep their original zlib streams. Expected result: a rifle model on the `tr05` floor, the prompt "Will you take the Hunting Gun?", a Hunting Gun added to the inventory (two slots), and the pickup staying gone after you leave and come back.
 
 To verify this format in-game on a Windows or Steam/Proton machine:
 

@@ -101,7 +101,7 @@ The `game/em/` directory also stores playable character, outfit, head, and hand 
 | `em95` | Billy outfit: Jacket (`em95`). |
 | `ema5` (`ema5.arc`, `ema5_common.arc`), `ema6`, `ema7`, `ema8` | Wesker Mode playable Albert Wesker (body + `ema5WkA` motions/effects, head `ema6`, hands `ema7`/`ema8`). |
 
-Non-enemy unit kinds also appearing in `loctbl.arc` / `locfix00..03`: `0x02` (Rebecca spawn), `0x05` (Billy spawn), `0x70` (fixed room props/typewriters in `locfix`), `0x71` (floor items), `0x78` (18 file/document pickups).
+Non-enemy unit kinds also appearing in `loctbl.arc` / `locfix00..03`: `0x02` (Rebecca spawn), `0x05` (Billy spawn), `0x70` (fixed room props/typewriters in `locfix`), `0x71` (floor items), `0x78` (18 markers at script-given item pickups, never spawned; see [[Item Placement Format]]).
 
 ---
 
@@ -266,8 +266,8 @@ struct Loc2RoomBlock {
 };
 
 struct Loc2Entry {       // 32 bytes (0x20)
-    uint8_t  kind;       // +0x00  enemy ID (0x10..0x6b), player (0x02/0x05), item (0x71), prop (0x70), file (0x78)
-    uint8_t  subtype;    // +0x01  item/file ID for 0x71/0x78; 0x00 for enemies
+    uint8_t  kind;       // +0x00  enemy ID (0x10..0x6b), player (0x02/0x05), item (0x71), prop (0x70), script item marker (0x78)
+    uint8_t  subtype;    // +0x01  item ID for 0x71/0x78; 0x00 for enemies
     uint8_t  flagA;      // +0x02  enemy enable flag / spawn group (matches SetEnemyFlag)
     uint8_t  flagB;      // +0x03  act/trigger flag (matches SetActFlag)
     uint8_t  flagC;      // +0x04  auxiliary flag / spawn ID (matches bosses/scripts)
