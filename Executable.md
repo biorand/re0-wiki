@@ -53,7 +53,7 @@ GHIDRA_MAXMEM=4G <ghidra>/support/analyzeHeadless <project dir> re0 \
 
 Later runs on the existing project: `analyzeHeadless <project dir> re0 -process re0hd.exe.unpacked.exe -noanalysis -scriptPath <scripts dir> -postScript <Script>.java <args>`. Decompiling one function this way takes a few seconds.
 
-`labels.txt` is one label per line: `<hex address> <name> [comment]`; prefix the name with `fn:` to create/rename a function. Labels imported so far: the [Known addresses](#known-addresses-jan-28-2025-from-public-notes--verify-before-relying-on-them) table, the File I/O functions below, and all 1,449 MT Framework type descriptors (`DTI_<class>`, see below).
+`labels.txt` is one label per line: `<hex address> <name> [comment]`; prefix the name with `fn:` to create/rename a function. Labels imported so far: the Known addresses table, the File I/O functions below, and all 1,449 MT Framework type descriptors (`DTI_<class>`, see below).
 
 <details><summary>ImportLabels.java</summary>
 
