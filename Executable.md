@@ -159,6 +159,77 @@ room load (0x611480 / 0x549480): sprintf("arc\room\%s\%s%02x", "ch", "ch", 2)
 
 Other path templates in the exe: `arc\game\%s` (items, see below), `arc\game\em\em%02x\em%02x`, `arc\game\d\d%02x`, `arc\room\%s\%s\%sc%02x%02x0`, `arc\scene\%s%02x`, `arc\message\msg_%s`, `arc\arrange\loctbl`, `arc\effect\sdl\water_%s%02x`.
 
+## Stage items and enemy spawns (Jan 28 2025, static analysis)
+
+**Not verified in game yet.** Based on decompiling the exe and parsing the shipped data.
+
+### `0x4DFA00` is not a placement table: it builds an item's model/arc paths
+
+`0x4DFA00` `getItemAssetPaths(int itemId, int character, char out[4][0x80])` maps an item id to a prefix and an index, using the range table at `0xCC7C38` (`{min, max}` pairs, match `min < id <= max`) and the prefixes at `0xD87DF0`:
+
+| Item ids | Prefix | Folder |
+|----------|--------|--------|
+| 1–24 | `we` | weapons |
+| 26–30 | `cu` | |
+| 32–41 | `am` | ammo |
+| 43–53 | `re` | recovery |
+| 55 | `sa` | |
+| 57–141 | `ke` | key items |
+| 143–148 | `mp` | maps |
+| 150–179 | `fa` | files |
+
+It writes `out[0] = "<p>\<p>NN<s>\<p>NN<s>"` (NN = `id - min` in hex, suffix `<s>` = `s`, or `b` when `character == 0x73`), `out[1] = "arc\game\" + out[0]` (e.g. `arc\game\ke\ke01s\ke01s.arc`), `out[2] = "model\" + out[0]`, and for some ids `out[3] = "motion\" + out[0]`. **Consequence for item randomisation: the pickup model is derived from the item id at runtime**, so changing the id in the placement data should bring the matching model along (as long as the item arc can be loaded in that room; unverified).
+
+### Placement data: `rArrange` (`.loc2`) in `nativePC\arc\arrange\loctbl.arc`
+
+Both enemy spawns and item pickups come from `rArrange` resources (class hash `0x059BC928`, extension `loc2`, DTI `0xDCDA40`, vtable `0xCBA088`). All 14 live in `arc\arrange\loctbl.arc`:
+
+| Resource | Loaded by | When |
+|----------|-----------|------|
+| `arrange\loctbl0M00` (M = 0,1,2,4,5) | `0x411190 preloadArrange(int mode)` | per game mode; the mode → meaning mapping (difficulty / extra modes) is not confirmed |
+| `arrange\loctbl030N` (N = 0..4) | same | mode 3 picks one of 5 variants at random (`rand % 5`). Probably Leech Hunter |
+| `arrange\locfix00` | `0x411190`, `0x4112B0` | always (fixed objects, all type `0x70`) |
+| `arrange\locfix01..03` | ? | not seen loaded yet |
+
+`rArrange::load` is `0x40EB50` (vtable `+0x28`). File format (little endian, read through a buffered stream):
+
+```c
+struct Loc2File {
+    char   magic[4];      // "loc2"
+    u32    version;       // 1
+    u32    groupCount;
+    struct Group {
+        u16 room;         // room index (0..0xAE), remapped by 0x61FF70
+        u16 count;
+        Loc2Record records[count];
+    } groups[groupCount];
+    u16    extraCount;    // usually 0 (loctbl0500: 1 → 151)
+    u16    extra[extraCount];
+};
+struct Loc2Record {       // 32 bytes on disk
+    u8  type;             // +0x00  < 0x70: enemy type (em id, matches arc\game\em\emXX); 0x70 fixed object; 0x71 item pickup; 0x78 item (not spawned by 0x410BB0)
+    u8  id;               // +0x01  item: item id; enemy: usually 0 (variant?)
+    u8  flagA;            // +0x02  spawn condition flag (checked as flag 0x312 + value)
+    u8  b3;               // +0x03
+    u8  flagB;            // +0x04  second flag (checked as flag 0x712 + value)
+    u8  b5;               // +0x05  item: 0xFF; enemy: varies (0x04, 0x08, 0x81, 0x84...)
+    u16 amount;           // +0x06  item: amount (e.g. 30/15 handgun ammo); enemy: 0/1; 999 in some modes
+    float pos[3];         // +0x08
+    float rot[3];         // +0x14  radians, Y is the facing
+};
+```
+
+In memory each record becomes a 0x54-byte struct (each u8 widened to u32): `+0x00 room, +0x04 type, +0x08 id, +0x0C flagA, +0x10 b3, +0x14 flagB, +0x18 amount, +0x1C b5, +0x20 pos, +0x2C rot, +0x38 u16 scale (100 = 1.0), +0x3C -1`.
+
+### Enemy spawn registry (`0x410BB0`)
+
+* `0x4107B0 initArrangeRegistry(mode)` (called from `0x405460`) resets the 1000-entry registry (0x5C bytes per entry, per-room linked lists at `+0x24CE8`, 175 rooms) and fills it from `loctbl0M00` (`0x410E90`) and `locfix00` (`0x4112B0`). Each registry entry is the 0x54-byte record above at entry `+0x08`, followed by runtime fields; the registry is what goes into the save.
+* `0x410E90` sorts records: `type` in 1..0x0F (not 3, 7) or 0x10..0x6F (not 0x3B) → enemy (`0x40F580`), else object/item (`0x40F830(type, id)`).
+* `0x410BB0 spawnFromRegistry(this, actorArgs, uint index, arg)` creates the actor: rejects `type == 0` / `0x78` / already spawned (`+0x39`), checks `flagA` (flag `0x312 + flagA`), creates via `0x51FA40(type, id, ...)`, sets position, rotation and scale (`+0x38 * 0.01`), checks `flagB` (flag `0x712 + flagB`).
+* Called from `0x4109D0` (room setup, from `0x61B240`) and `0x4109F0` (spawn all entries in a room whose `flagA` matches; called from the script/event code around `0x59BA50..0x59CABF`).
+
+So for randomisation: edit `arrange\loctbl0M00` inside an overlay copy of `arc\arrange\loctbl.arc`. Change `id`/`amount` for type `0x71` records (items) and `type` for enemy records. For enemies the type's model/motion arcs (`arc\game\em\emXX`) must also be loadable in that room (not checked yet).
+
 ## Known addresses (Jan 28 2025, from public notes — verify before relying on them)
 
 | Address | What | Source |
@@ -166,8 +237,8 @@ Other path templates in the exe: `arc\game\%s` (items, see below), `arc\game\em\
 | `0xCD57D8` | `.bes2` script opcode table (312 entries) | Tether RE0_NOTES |
 | `0x579010` | Door opcode handler → `sDoorLoad::request` | Tether RE0_NOTES |
 | `0x610C60` | `changeRoom(room, entry, flags)` | Tether RE0_NOTES |
-| `0x410BB0` | Enemy spawn record creation (0x5C-byte records, registry of 1000) | Tether RE0_NOTES |
-| `0x4DFA00` | Reads the "stage item table" (on-disk source unknown) | Tether RE0_NOTES |
+| `0x410BB0` | Spawns an actor from the arrange registry (0x5C-byte entries, 1000), filled from `rArrange` `.loc2` | Tether RE0_NOTES, extended |
+| `0x4DFA00` | Builds an item's model/arc paths from its id (see [Stage items and enemy spawns](#stage-items-and-enemy-spawns-jan-28-2025-static-analysis)) | Tether RE0_NOTES, corrected |
 | `0x4DE500` | Floor item `put` | RE_InventoryMod |
 | `0xDCBF44` | `sItem*`: Rebecca bag +0x24, Billy bag +0x64 | RE_InventoryMod |
 | `0xDCE0A8` | Dropped floor items (28 × 0x24) | RE_InventoryMod |
