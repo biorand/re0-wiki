@@ -64,7 +64,7 @@ Edit files and ship them as overlay files first. Use memory patches only when th
 
 ## People
 
-* **IntelOrca** (Ted): ARC/MT formats, loader, generator, graph, cloud.
+* **IntelOrca**: ARC/MT formats, loader, generator, graph, cloud.
 * **Namsku**: research tracks: item placement format, enemy spawn format, door links, item/room/enemy tables, character split points.
 
 The split is expressed through GitHub assignees. See [[Workflow]].
