@@ -1,1 +1,24 @@
-Welcome to the re0 wiki!
+# BioRand: Resident Evil 0
+
+A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** (PC / Steam, MT Framework).
+
+* Beta site: https://beta-re0.biorand.net (gated, `re0:tester`)
+* Beta API: https://beta-api.biorand.net
+* Tracking issue: [#37](https://github.com/biorand/re0/issues/37)
+
+## Pages
+
+| Page | What |
+|------|------|
+| [[Plan]] | The agreed plan, scope and decisions |
+| [[Workflow]] | How we work: issues, assignees, labels, milestones, wiki |
+| [[Executable]] | `re0hd.exe` facts and known addresses |
+| [[Game Data Layout]] | `nativePC` structure |
+| [[ARC Format]] | MT Framework `.arc` v7 |
+| [[Graph Design]] | Map / key-item graph schema (incl. Billy/Rebecca) |
+| [[Item IDs]] | Item ID table |
+| [[Room IDs]] | Room / stage table |
+| [[Enemy IDs]] | Enemy type table |
+| [[References]] | Third-party projects and docs used as reference |
+
+Research findings belong on the wiki. Tasks belong in issues.
