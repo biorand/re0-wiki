@@ -38,6 +38,71 @@ Work on a **copy** of the exe, never inside the game folder. Never commit or upl
 
 Result: sections `.text` (0x401000, 0x8AF88B bytes, decrypted), `.rdata` (0xCB1000), `.data` (0xD6A000), `.rsrc`; `.bind` removed. Entry point `0xC48248`.
 
+## Ghidra project
+
+Tested with Ghidra 12.2 (`ghidra_12.2_PUBLIC_20261016.zip` from the NationalSecurityAgency/ghidra GitHub releases) and Temurin JDK 25 (Ghidra 12.2 requires JDK 25). No admin rights needed: unzip both anywhere in your home folder. If `java` on `PATH` is the wrong version, set `JAVA_HOME_OVERRIDE=<jdk dir>` in `support/launch.properties`.
+
+Headless import + auto-analysis of the **unpacked** exe (about 15 minutes, 4 GB heap):
+
+```
+GHIDRA_MAXMEM=4G <ghidra>/support/analyzeHeadless <project dir> re0 \
+  -import re0hd.exe.unpacked.exe -processor x86:LE:32:default -cspec windows \
+  -scriptPath <scripts dir> -postScript ImportLabels.java labels.txt \
+  -analysisTimeoutPerFile 7200
+```
+
+Later runs on the existing project: `analyzeHeadless <project dir> re0 -process re0hd.exe.unpacked.exe -noanalysis -scriptPath <scripts dir> -postScript <Script>.java <args>`. Decompiling one function this way takes a few seconds.
+
+`labels.txt` is one label per line: `<hex address> <name> [comment]`; prefix the name with `fn:` to create/rename a function. Labels imported so far: the [Known addresses](#known-addresses-jan-28-2025-from-public-notes--verify-before-relying-on-them) table, the File I/O functions below, and all 1,449 MT Framework type descriptors (`DTI_<class>`, see below).
+
+<details><summary>ImportLabels.java</summary>
+
+```java
+// Import labels from a text file: "<hex address> <name> [comment...]"
+// @category BioRand
+import ghidra.app.script.GhidraScript;
+import ghidra.program.model.address.Address;
+import ghidra.program.model.listing.*;
+import ghidra.program.model.symbol.*;
+import java.nio.file.*;
+import java.util.*;
+
+public class ImportLabels extends GhidraScript {
+    @Override
+    public void run() throws Exception {
+        String[] args = getScriptArgs();
+        List<String> lines = Files.readAllLines(Paths.get(args[0]));
+        SymbolTable st = currentProgram.getSymbolTable();
+        for (String line : lines) {
+            line = line.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String[] p = line.split("\\s+", 3);
+            Address a = toAddr(Long.parseLong(p[0].replace("0x", ""), 16));
+            String name = p[1];
+            boolean isFunc = name.startsWith("fn:");
+            if (isFunc) name = name.substring(3);
+            if (isFunc) {
+                disassemble(a);
+                Function f = getFunctionAt(a);
+                if (f == null) f = createFunction(a, name);
+                if (f != null) f.setName(name, SourceType.USER_DEFINED);
+                else println("could not create function at " + a);
+            } else {
+                Symbol s = st.createLabel(a, name, SourceType.USER_DEFINED);
+                s.setPrimary();
+            }
+            if (p.length > 2) setPlateComment(a, p[2]);
+            println("label " + a + " " + name);
+        }
+    }
+}
+```
+</details>
+
+**Class names.** MSVC RTTI is stripped, but MT Framework registers every class with an `MtDTI` object: `MtDTI::MtDTI(this=DTI, const char *name, MtDTI *parent, uint size, ...)` at `0x67D860`, called from static initialisers as `push size; push parent; push name; mov ecx, DTI; call 0x67D860; mov [DTI], dti_vtable`. Scanning for that pattern gives class name → DTI address (1,449 classes, 184 resource classes `r*`). The DTI vtable slot `+0x4` is `newInstance`, which reveals the class vtable. `MtDTI::find(typeHash)` is `0x67D950`.
+
+The unpacked exe and the Ghidra project are shared privately. Do not commit them.
+
 ## File I/O (Jan 28 2025)
 
 Engine is MT Framework. All game data goes through the resource manager `sResource` (singleton) and a thin file wrapper `cFile`. Names below are ours (MT Framework conventions); addresses are verified by decompiling the unpacked exe.
