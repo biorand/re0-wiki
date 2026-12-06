@@ -42,7 +42,7 @@ Regions are fractions (0–1) of the client area, so they work at any 16:9 resol
 
 * Default keyboard (from `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini`): **WASD** move (tank controls: A/D turn), **F** action (open doors, examine), **Space** run / attack / quick turn, **Shift** aim, **R** reload, **E** trace, **V** change character, **C** status, **Q** map/target, **arrow keys** move the partner. In menus the arrows move the cursor, **Enter** confirms and **Esc** cancels and skips.
 * The game runs windowed at 1280x720 by default (`FullScreen=OFF` in the same file). With Windows display scaling the client area is larger (2240x1260 at 175%), which the harness handles.
-* A new game starts in **tr07** (passenger car; `room arc: tr	r07.arc` in the log). Its far door leads to the Restaurant Car and is locked at the start.
+* A new game starts in **tr07** (passenger car; `room arc: tr\tr07.arc` in the log). Its far door leads to the Restaurant Car and is locked at the start.
 * Boot: Capcom logo, intro movie, title. **Esc skips** the logos and the intro movie. The title has Start Game / Quit; the cursor wraps. After ~15 s idle the title plays an attract movie. **Esc** returns to the title, Enter does not. Esc on the title does nothing.
 * The selected menu row on the title **pulses** (its brightest pixel swings between ~85 and ~230 over about a second; the other row is a steady ~100). Sample several frames and take the maximum. In the later menus the selected row is a steady ~190 against ~42.
 * Start Game → save-icon notice (OK) → "Loading content" → "Load successful" (OK) → main menu. Press Enter **once per dialog**, only when its OK prompt is visible. Blind repeated Enter presses got buffered and skipped the difficulty menu.
