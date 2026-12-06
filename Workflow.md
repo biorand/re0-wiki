@@ -13,3 +13,38 @@
 ## Verifying research
 
 A research finding counts as verified once it has been demonstrated in-game. For example, edit one item pickup through an overlay arc and see it change in game. Write down how it was verified.
+
+## In-game test harness
+
+`tools/` in the repo lets an agent run and check the game on Windows without a human. PowerShell 7.
+
+```powershell
+$env:RE0_GAME_DIR = '<Resident Evil 0 install folder>'
+$env:RE0_SHOT_DIR = '<screenshot folder>'      # default: ./shots
+./tools/boot-new-game.ps1 -Walk -Close         # new game on Normal, screenshot of the first room
+```
+
+`tools/Re0Harness.psm1` (`Import-Module ./tools/Re0Harness.psm1`):
+
+| Function | What it does |
+|----------|--------------|
+| `Start-Re0` | Launches `steam://rungameid/339340`, waits for the `re0hd` window. Refuses to start a second instance. |
+| `Stop-Re0` | Closes the window, kills the process after a timeout. |
+| `Send-Re0Key <key> [-HoldMs] [-Count]` | Focuses the window and presses keys with `SendInput` hardware scan codes. DirectInput ignores window messages, so posting `WM_KEYDOWN` does not work. |
+| `Save-Re0Screenshot <name> [-Scale 0.5]` | Copies the window's client area from the screen to `<name>.png`. Use `-Scale 0.25` for cheap checks. |
+| `Get-Re0Brightness [-Region x0,y0,x1,y1]` / `Wait-Re0Brightness` | Mean luma, to wait for fades and black screens. |
+| `Get-Re0RowBrightness`, `Get-Re0HighlightedRow`, `Wait-Re0Menu`, `Select-Re0MenuRow` | Find which menu row is highlighted (brightest text) and move the cursor to a row. |
+| `Get-Re0Log [-Tail n]` / `Wait-Re0Log <regex>` | Read the loader's `biorand.log` in the game folder. |
+
+Regions are fractions (0–1) of the client area, so they work at any 16:9 resolution.
+
+### What we learned about the game's front end (Jan 28 2025 build)
+
+* Default keyboard: **WASD** moves the character (arrow keys did not walk in the first room), arrows move menu cursors, **Enter** confirms, **Esc** cancels and skips.
+* Boot: Capcom logo, intro movie, title. **Esc skips** the logos and the intro movie. The title has Start Game / Quit; the cursor wraps. After ~15 s idle the title plays an attract movie. **Esc** returns to the title, Enter does not. Esc on the title does nothing.
+* The selected menu row on the title **pulses** (its brightest pixel swings between ~85 and ~230 over about a second; the other row is a steady ~100). Sample several frames and take the maximum. In the later menus the selected row is a steady ~190 against ~42.
+* Start Game → save-icon notice (OK) → "Loading content" → "Load successful" (OK) → main menu. Press Enter **once per dialog**, only when its OK prompt is visible. Blind repeated Enter presses got buffered and skipped the difficulty menu.
+* With save data the main menu is Load Game / New Game / Options / Extras, cursor on Load Game. A profile without save data may differ; the script assumes save data exists.
+* New Game → Easy / Normal / Hard (cursor on Normal) → Game Setup (Display, Control Type, Subtitles; Enter accepts) → opening text crawl. **Esc skips the whole opening** to the caption "The door to safety is shut. There is no turning back..." and then the first room (Rebecca in the train).
+* `boot-new-game.ps1` takes about 35 s from launch to the first room.
+* Screen capture copies from the desktop, so the game window must be visible and in front. Do not use the mouse or keyboard while a script runs. Windowed and borderless capture fine. Exclusive fullscreen may capture black.
