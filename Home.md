@@ -19,6 +19,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Room Script Format]] | `.bes2` room scripts, opcode table, `.bds2`, `.evc2`, `.mloc`, `bgchange.bct2` |
 | [[Item Placement Format]] | `.loc2` (`loctbl.arc`) and `.bes2` item placements |
 | [[Graph Design]] | Map / key-item graph schema (incl. Billy/Rebecca) |
+| [[Billy and Rebecca Splits]] | Billy/Rebecca split & rejoin points, character-only actions, item transfer limits |
 | [[Item IDs]] | Item ID table |
 | [[Room IDs]] | Room / stage table |
 | [[Enemy IDs]] | Enemy type table |

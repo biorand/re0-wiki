@@ -92,6 +92,8 @@ Doors are listed on both sides with the same requirements. `id` is the game exit
 
 ## Characters and splits
 
+For the verified Normal-campaign split/rejoin timeline, character-only actions, co-op gates, same-room barriers, and lift allowlists, see [[Billy and Rebecca Splits]].
+
 ### Characters
 
 `characters.<name>.join` is the room where the character becomes available. RE0 starts with Rebecca alone, so a Billy-only item in a room Rebecca can reach first (`"requires": ["character(billy)"]`) is only collected after Billy joins.
