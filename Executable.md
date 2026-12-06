@@ -42,7 +42,7 @@ Result: sections `.text` (0x401000, 0x8AF88B bytes, decrypted), `.rdata` (0xCB10
 
 Tested with Ghidra 12.2 (`ghidra_12.2_PUBLIC_20261016.zip` from the NationalSecurityAgency/ghidra GitHub releases) and Temurin JDK 25 (Ghidra 12.2 requires JDK 25). No admin rights needed: unzip both anywhere in your home folder. If `java` on `PATH` is the wrong version, set `JAVA_HOME_OVERRIDE=<jdk dir>` in `support/launch.properties`.
 
-Headless import + auto-analysis of the **unpacked** exe (about 15 minutes, 4 GB heap):
+Headless import + auto-analysis of the **unpacked** exe (auto-analysis about 4 minutes on 8 cores, 4 GB heap):
 
 ```
 GHIDRA_MAXMEM=4G <ghidra>/support/analyzeHeadless <project dir> re0 \
