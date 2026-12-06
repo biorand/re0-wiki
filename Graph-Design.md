@@ -63,7 +63,7 @@ Code: `src/BioRand.RE0/Mapping` (schema, validator) and `src/BioRand.RE0/Randomi
 * A room key is a graph node, not necessarily a whole game room. A game room visited alone during a split and again together afterwards is two nodes with the same `id`.
 * **Tags**: `begin` (exactly one), `end` (exactly one), `save` (typewriter), `safe`, `box` (kept for parity; RE0 has no item box), `segment-end` (for door rando).
 * **Item location ID** is `{room key}/{id}`. `id` is unique within the room. `item`/`count` are the vanilla contents. `optional` locations never hold keys and are filled last.
-* **Flags** are world-state nodes set from a room (switches, puzzles, cutscenes).
+* **Flags** are world-state nodes set from a room (switches, puzzles, cutscenes). Graph: `BlockedDoor(room, flag, requires)`. A flag node can not be walked back out of. With a two-way `Door` (as classic does), two rooms that set the same flag would be connected through the flag node, and the route finder could skip the locked doors between them and place a key behind the door it opens.
 
 ### Doors
 
@@ -96,7 +96,7 @@ Doors are listed on both sides with the same requirements. `id` is the game exit
 
 `characters.<name>.join` is the room where the character becomes available. RE0 starts with Rebecca alone, so a Billy-only item in a room Rebecca can reach first (`"requires": ["character(billy)"]`) is only collected after Billy joins.
 
-Graph: `Door(joinRoom, character(name))`. A `character(x)` requirement becomes a requirement on that node, except in rooms that can only be reached once `x` has joined. Those are found with a reachability search from `begin` that avoids the join room, edges requiring `x`, and splits. This matters because the route finder forgets visited nodes after a no-return edge.
+Graph: `BlockedDoor(joinRoom, character(name))`. A `character(x)` requirement becomes a requirement on that node, except in rooms that can only be reached once `x` has joined. Those are found with a reachability search from `begin` that avoids the join room, edges requiring `x`, and splits. This matters because the route finder forgets visited nodes after a no-return edge.
 
 A room with `character` but no `split` is a **voluntary solo area**, such as a crawl space or a lift only one character fits in. The character can walk back, so items can be handed over at any time and no extra constraint is needed. The validator rejects a `character(y)` requirement in a room that only `x` can be in.
 
@@ -107,10 +107,10 @@ A split is a story event that sends the partners to different areas until they m
 Graph encoding, without changing BioRand.Common:
 
 1. **Split hub**: `NoReturn(from, split(name), requires + character(rebecca) + character(billy))`, then `Door(split(name), side.begin)` for each side. Both sides are in one route-finder subgraph. The no-return edge means items left behind before the split are not counted.
-2. **Rejoin**: `Door(rebeccaEnd, together(name), Requirement(billyEnd))`. The `together(name)` node is reached only when both end rooms are reached.
+2. **Rejoin**: `BlockedDoor(rebeccaEnd, together(name), Requirement(billyEnd))`. The `together(name)` node is reached only when both end rooms are reached.
 3. **Boundary rule** (validator): every door from a split-side node to any node outside that side, or into a side from outside, must require `together(name)`. Each side is therefore closed until the partners rejoin.
 4. **Side key groups**: each side gets its own group bit, `1 << (8 + 2·splitIndex + characterIndex)` with rebecca = 0 and billy = 1. Locations in a side carry that side's bit. A key required on any edge in a side gets that side's bit. `FindAvailableSlots` only places a key at a location with all its bits, so **a key needed by Billy during the split can only be placed on Billy's side of that split**, and the same for Rebecca.
-5. **Same key on both sides** (validator): a key item needed on both sides of one split is a map error. Its group would need both side bits, and no location has both. If the game really needs that, use two key items.
+5. **Same key on two sides** (validator): a key item needed on both sides of one split, or on sides of two different splits, is a map error. Its group would need two side bits, and no location has both. If the game really needs that, use two key items.
 
 #### Why this is sound
 
@@ -125,6 +125,7 @@ The tests check this with an independent playthrough checker, which keeps a sepa
 
 * `flag(x)` and `room(x)` requirements are not carried across a no-return edge or split by the route finder (as in classic). Set and use them in the same segment, or put them on the path to the no-return edge.
 * Keys from before a split never count for the split, even if the player could hand them over. A per-split `"handover": true` option could relax this later.
+* A key needed on a split side can not also be needed before that split (it has to be found on the side). The route finder reports such a map as unsolvable.
 * At most 11 splits (group bits 8–31).
 
 ## Pipeline
@@ -144,7 +145,7 @@ Generated from the map's item definitions:
 | Key | Default |
 |-----|---------|
 | `items/weapon/enabled/{kind}` | `true` |
-| `items/weapon/initial/min/{kind}`, `.../max/{kind}` | `0`, `max` |
+| `items/weapon/initial/min/{kind}`, `.../max/{kind}` | `0`, `max` (a min above the max is used as both) |
 | `items/stack/min/{kind}`, `items/stack/max/{kind}` (ammo, ink) | `1`, `min(15, max)` |
 | `items/distribution/{kind}` (ammo, health, ink) | `0.5` (ink `0.2`) |
 
