@@ -38,6 +38,62 @@ Work on a **copy** of the exe, never inside the game folder. Never commit or upl
 
 Result: sections `.text` (0x401000, 0x8AF88B bytes, decrypted), `.rdata` (0xCB1000), `.data` (0xD6A000), `.rsrc`; `.bind` removed. Entry point `0xC48248`.
 
+## File I/O (Jan 28 2025)
+
+Engine is MT Framework. All game data goes through the resource manager `sResource` (singleton) and a thin file wrapper `cFile`. Names below are ours (MT Framework conventions); addresses are verified by decompiling the unpacked exe.
+
+### Summary for the loader hook
+
+* **ANSI only.** The game's only `CreateFileA` call is in `cFile::open` (`0x67ED7D`). `CreateFileW` is only used by the C runtime (`__createFile`, console), never for game data.
+* **Absolute paths.** Resource paths become `<cwd>\nativePC\<path>.<ext>`, e.g. `C:\...\Resident Evil 0\nativePC\arc\room\ch\ch02.arc`. `<cwd>` is the current directory when `sResource` is constructed (the game then calls `SetCurrentDirectoryA` on it).
+* **Extension is appended by the engine**, from the resource class (`cResource::getExtension`, vtable `+0x18`; for `rArchive` it is `"arc"`). Game code passes paths without extension, e.g. `arc\room\%s\%s%02x`.
+* **Lookup order: loaded resources first, then the loose file.** `sResource::create` looks the resource up by (CRC32 of the normalised path, class hash). If a resource with that path and type is already registered (for example, it was an entry of an `.arc` that is already loaded), that one is returned and no file is opened. Only when it is not registered does the engine open `nativePC\<path>.<ext>`. There is no "loose file overrides arc entry" check. The first registration of a path wins.
+* **Arcs themselves are loose files** under `nativePC\arc\...`, loaded as resources of class `rArchive` through the same path. Entries inside an arc are registered by their internal path (no extension) and class hash.
+* Practical redirect options:
+  1. Hook `CreateFileA` (IAT `0xCB1170`) and rewrite paths under `...\nativePC\` to an overlay folder when the overlay file exists. Catches arcs and loose files. Simplest, works on any copy of the exe.
+  2. Use the engine's own path callback: after `sResource` builds a path, it calls `*(sResource+0xC044)` with `(char *path, void *ctx = *(sResource+0xC048))` (cdecl), if non-null. The callback can rewrite `path` in place (buffers are at least 260 bytes). `sResource*` is at `0xE2D740`. No code patching needed: just write the two fields once `sResource` exists.
+
+### Functions
+
+| Address | Name (ours) | Signature | Notes |
+|---------|-------------|-----------|-------|
+| `0x67DDC0` | `cFile::cFile` | `cFile* __thiscall(cFile*, const char *path, int mode)` | Opens immediately if `path != NULL` |
+| `0x67EB90` | `cFile::open` | `bool __thiscall(cFile*, const char *path, int mode)` | Only game `CreateFileA` call (`0x67ED7D`). Modes: `0x11` read, `0x12` read overlapped, `0x13` write/CREATE_ALWAYS, `0x14` write/OPEN_ALWAYS, `0x15`/`0x16` read+write. Logs `Failed open file. %s %d` on failure. First asks an optional VFS hook (`*0xDD4718`, set by an unnamed service ctor at `0xC05D20`); if it claims the path, no `CreateFileA` |
+| `0x67DF00` | `cFile::normalizePath` | `char* __thiscall(char buf[0x104], const char *path)` | Copies path; returns empty string if it contains `\\` or `//` after an optional leading `\\` |
+| `0x67E920` | `cFile::exists` | `bool __cdecl(const char *path)` | `GetFileAttributesA` |
+| `0x67F700` | `cFile::setCurrentDirectory` | `void __cdecl(const char *)` | `SetCurrentDirectoryA` |
+| `0x74C7D0` | `sResource::sResource` | ctor | Sets `+0x4024` root = `GetCurrentDirectoryA()`, `+0x4028` = `<root>\resource`, `+0x402C` = `<root>\nativePC`; stores `this` at `0xE2D740`; starts loader threads |
+| `0x74EAF0` | `sResource::getResourcePath` | `void __thiscall(sResource*, char *out, cResource *res)` | `sprintf(out, "%s\\%s.%s", root, res->path, res->getExtension())`. Root is `+0x402C` (nativePC) when `res+0x4C` bit 4 (`0x10`) is set, else `+0x4028`. `rArchive` sets that bit. Then calls the `+0xC044` callback |
+| `0x74EA40` | `sResource::getResourcePath` (by DTI) | `void __thiscall(sResource*, char *out, MtDTI *type, const char *path)` | Same format, for a class + path |
+| `0x74D5E0` | `sResource::create` (vtable `+0x30`) | `cResource* __thiscall(sResource*, MtDTI *type, const char *path, uint flags)` | Hash lookup (`0x74E980`), else load: flags `1` sync (`0x74EF40`), `2` async (`0x74EDE0`), `0x200` create empty (`0x74F620`), `0x80` lookup only |
+| `0x74F5D0` | `sResource::normalizePath` | `void(const char *in, char out[0x40])` | Strips leading `\`, collapses `\\`. Paths are max 64 chars |
+| `0x74E980` | `sResource::find` | `cResource* __thiscall(sResource*, uint pathCrc, uint typeHash, uint)` | 2048-bucket hash table at `+0x4038` |
+| `0x74EF40` | `sResource::loadSync` | `__thiscall(sResource*, MtDTI*, const char *path, uint crc, uint typeHash, uint flags)` | Builds path, `cFile(path, 0x11)`, calls `res->load(stream)` (vtable `+0x24/+0x28`) |
+| `0x74EDE0` | `sResource::loadAsync` | same | Queues to the loader thread (`0x74F200`), which uses the same path code |
+| `0x74F620` | `sResource::getOrCreate` | `cResource* __thiscall(sResource*, MtDTI*, const char *path, uint size, int quality)` | Used for arc entries; returns the existing resource if already registered |
+| `0x74ED10` | `sResource::exists` | `bool(MtDTI*, const char *path)` | Registered, or loose file exists |
+| `0x604480` | `loadResourceIfExists` | `cResource*(MtDTI*, const char *path, uint flags)` | `exists` then `create` |
+| `0x4049E0` | `cArcHandle::load` | `bool __thiscall(cResource **slot, const char *path, uint flags)` | `sResource->create(&rArchive_DTI, path, flags)`; used for room arcs etc. |
+| `0x7616E0` | `rArchive::load` (vtable `+0x28`) | `bool __thiscall(rArchive*, cStream*)` | Header magic `ARC\0` / `ARCS` / `ARCC` (callback `*0xE2D9B8`), version 7; entry size 0x50; each entry → `getOrCreate(type, entryPath)` |
+| `0x761670` | `rArchive::entryFilter` | | Optional filter callback `*0xE2D9B4` (null in practice → load all) |
+
+Globals: `sResource*` `0xE2D740`; `sResource` vtable `0xD1D498`; `rArchive` DTI `0xE2D9DC`, vtable `0xD1F2E0`, extension string `0xD1F31C` (`"arc"`).
+
+### Call chain (room arc)
+
+```
+room load (0x611480 / 0x549480): sprintf("arc\room\%s\%s%02x", "ch", "ch", 2)
+ └ cArcHandle::load 0x4049E0 (path, 2)
+    └ sResource::create 0x74D5E0 (rArchive DTI, "arc\room\ch\ch02", flags)
+       ├ sResource::find 0x74E980  → hit: return existing
+       └ loadAsync 0x74EDE0 → loader thread → getResourcePath 0x74EAF0
+            → "<cwd>\nativePC\arc\room\ch\ch02.arc"  (+0xC044 callback)
+          └ cFile::cFile 0x67DDC0 → cFile::open 0x67EB90 → CreateFileA
+          └ rArchive::load 0x7616E0 → per entry sResource::getOrCreate 0x74F620
+```
+
+Other path templates in the exe: `arc\game\%s` (items, see below), `arc\game\em\em%02x\em%02x`, `arc\game\d\d%02x`, `arc\room\%s\%s\%sc%02x%02x0`, `arc\scene\%s%02x`, `arc\message\msg_%s`, `arc\arrange\loctbl`, `arc\effect\sdl\water_%s%02x`.
+
 ## Known addresses (Jan 28 2025, from public notes — verify before relying on them)
 
 | Address | What | Source |
