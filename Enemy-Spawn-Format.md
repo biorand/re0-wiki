@@ -1,0 +1,371 @@
+# Enemy Spawn Format
+
+All executable addresses, tables, and binary formats on this page apply to the Steam **Jan 28 2025** build of `re0hd.exe` (`MasterRelease Jan 28 2025 16:45:59`, image base `0x400000`, no ASLR; see [[Executable]]).
+
+Related pages: [[Enemy IDs]], [[Item Placement Format]], [[Room IDs]], [[Room Script Format]], [[Game Data Layout]], [[ARC Format]].
+
+---
+
+## Verification status
+
+### Statically verified
+
+Verified from unpacked `.text` disassembly of the **Jan 28 2025** `re0hd.exe` binary alongside full parsing of `nativePC/arc/arrange/loctbl.arc` (all 14 `.loc2` files), all `nativePC/arc/game/em/` archives, `nativePC/arc/sound/se/enemy/`, `.bscn` scene schemas, and all 218 `.bes2` room scripts in `nativePC/arc/scene/*.arc`:
+
+* **On-disk source**: Every room enemy spawn is stored in unified `rArrange` (`.loc2`, type hash `0x059BC928`) files inside **`nativePC/arc/arrange/loctbl.arc`**. Neither `.bscn` (`rSceneInfo`) nor `.bes2` (`rEventScript`) defines new spawn records; dynamic child spawns (Centurion's captive Rebecca `0x3b`, Infected Bat's Small Bats `0x35`, Mimicry Marcus's leech units `0x41`/`0x44`/`0x45`) are spawned directly in C++ via `sGameChara::create` (`0x51FA40`).
+* **On-disk & runtime structs**: Exact 32-byte (`0x20`) little-endian `Loc2Entry` layout (`rArrange::load` `0x40EB50`, `rArrange::save` `0x40EF00`), the in-memory `state`/`param` field swap, and the `0x5C`-byte `ArrangeNode` runtime/save record inside `sArrange` (`[0xDCC010]`, 1,000 serialized slots + 256 fixed slots).
+* **Automatic asset & sound loading**: `sArrange::preloadRoom` (`0x411A70`) / `sArrange::preloadForFlag` (`0x411720`) call `sGameChara::requestResource` (`0x5203D0`) to load `emXX.arc` models, motions, effects, and child dependencies automatically; `sGameChara` (`0x51F570`) calls `sSound::requestEnemySEBank` (`0x645790`) + `sSound::commitBankRequests` (`0x647E60`) via `0xDB4120` to load `sound\se\enemy\emXX.arc`.
+* **Cross-family swap caveats**: Single-slot enemy SE bank allocation (slot `6`), `Enemy_Life_tbl` (`0xD79E78`) HP tier bounds (`param`), class-specific `state` values, `0x3e` lacking a model, pool caps, and `.bes2` `EnemyDeathTypeAll` coupling.
+
+### Pending in-game verification
+
+In-game testing has **not** been run yet because no Windows, Wine, or Proton runner is available on the Linux analysis host. To verify in-game on Windows (e.g. via the harness described on [[Workflow]]):
+
+1. Unpack **`nativePC/arc/arrange/loctbl.arc`** (for example with `IntelOrca.Biohazard.Mt.Arc.ArcFile` in `biorand/biohazard-utils`, `re0` branch).
+2. Extract **`arrange\loctbl0100`** (Normal difficulty — note that byte offsets differ in `loctbl0000` Easy and `loctbl0200` Hard because floor item counts differ).
+3. **Test A — Same-family zombie swap (`tr06`, room `0x0006`, room header at `0x0324`)**:
+   * Edit `entry[0]` at decompressed offset **`0x0328`** (`type=0x10`, `ef=3`, `af=0`, `df=0`, `state=0x80`, `param=1`, Train Conductor Zombie): change byte `0x0328` from `0x10` to **`0x16`** (Tactical Vest Zombie).
+   * Repack `loctbl.arc`, start a New Game on **Normal**, proceed into `tr06`, and confirm the first zombie spawns using the `em16` model with working animations, AI, and `em10` audio.
+4. **Test B — Cross-family swap and slot-6 SE bank test (`tr06`, room `0x0006`)**:
+   * **B1 (Uniform swap)**: Replace all three initial `tr06` zombies — `entry[0]` (`@0x0328`), `entry[1]` (`@0x0348`), and `entry[2]` (`@0x0368`) — by setting `type = 0x2A` (Cerberus), `state = 0x00`, and `param = 0x0000` (leaving `ef`, `af`, `df`, `pos`, and `rot` unchanged). Confirm Cerberus models (`em2a`), animations, AI, HP, and `em2a` sound effects all load automatically without touching `.bscn`, `.bes2`, or sound tables.
+   * **B2 (Mixed-family SE eviction check)**: Repeat with **only** `entry[0]` (`@0x0328`) set to `type = 0x2A`, `state = 0x00`, `param = 0x0000` while leaving `entry[1]` (`0x50`) and `entry[2]` (`0x51`) as zombies, to verify in-game whether single-slot enemy SE allocation (slot `6` in `0x645790`) silences the earlier-spawned family when two different enemy SE families coexist in one room.
+
+---
+
+## On-disk sources of enemy spawns
+
+### 1. Unified room placement tables: `nativePC/arc/arrange/loctbl.arc`
+
+`re0hd.exe` loads **`arc\arrange\loctbl`** at `0x59E105`. Inside this archive are **14** `rArrange` (`.loc2`, ARC resource type hash `0x059BC928`) entries, parsed by `rArrange::load` (`0x40EB50`) and requested by `sArrange::requestLoad(int mode)` (`0x411190`).
+
+| Entry path in `loctbl.arc` | Decompressed size | Rooms | Total entries | Enemies (`0x10..0x6F`, excl. `0x3B`) | Trailing footer IDs | Usage |
+|---|---:|---:|---:|---:|---|---|
+| `arrange\loctbl0000` | 21,134 B | 104 | 647 | 345 | `0` (`[]`) | Mode `0` — **Easy** |
+| `arrange\loctbl0100` | 19,278 B | 104 | 589 | 345 | `0` (`[]`) | Mode `1` — **Normal** |
+| `arrange\loctbl0200` | 18,602 B | 103 | 568 | 345 | `0` (`[]`) | Mode `2` — **Hard** |
+| `arrange\loctbl0300` | 8,594 B | 41 | 263 | 128 | `0` (`[]`) | Mode `3` — **Leech Hunter** variant 0 (`rng() % 5` at `0x4111DC`) |
+| `arrange\loctbl0301` | 8,594 B | 41 | 263 | 128 | `0` (`[]`) | Mode `3` — **Leech Hunter** variant 1 |
+| `arrange\loctbl0302` | 8,626 B | 41 | 264 | 128 | `0` (`[]`) | Mode `3` — **Leech Hunter** variant 2 |
+| `arrange\loctbl0303` | 8,626 B | 41 | 264 | 128 | `0` (`[]`) | Mode `3` — **Leech Hunter** variant 3 |
+| `arrange\loctbl0304` | 8,626 B | 41 | 264 | 128 | `0` (`[]`) | Mode `3` — **Leech Hunter** variant 4 |
+| `arrange\loctbl0400` | 250 B | 2 | 7 | 2 | `2` (`[51, 30]`) | Mode `4` — Trial / demo mode |
+| `arrange\loctbl0500` | 116 B | 1 | 3 | 1 | `1` (`[151]`) | Mode `5` — Trial / demo mode |
+| `arrange\locfix00` | 3,110 B | 38 | 92 | 0 | `0` (`[]`) | Always loaded at `0x411232` / `0x4112B0` (only `0x70` `uObstacle`) |
+| `arrange\locfix01` | 3,010 B | 37 | 89 | 0 | `0` (`[]`) | Unused on disk (not referenced by `re0hd.exe`) |
+| `arrange\locfix02` | 3,010 B | 37 | 89 | 0 | `0` (`[]`) | Unused on disk |
+| `arrange\locfix03` | 3,010 B | 37 | 89 | 0 | `0` (`[]`) | Unused on disk |
+
+> [!NOTE]
+> All **345** enemy records across `arrange\loctbl0000` (Easy), `arrange\loctbl0100` (Normal), and `arrange\loctbl0200` (Hard) are **byte-for-byte identical** (only `0x71` floor item placements differ; enemy HP difficulty scaling is applied at runtime inside `calcEnemyHP` `0x4CA860`). Tools modifying campaign enemy spawns should patch all three difficulty `.loc2` files.
+
+### 2. Dynamic / scripted non-`.loc2` enemy spawns
+
+Scanning all callers of `sGameChara::create` (`0x51FA40`) and its enemy wrapper (`0x51FA20`) identifies two non-`.loc2` spawn paths (`arrangeIdx = -1`, so they are not persisted in `sArrange`):
+
+* **Boss/enemy companion spawns** (spawned by parent enemy AI during combat):
+  * **Mimicry Marcus (`0x43`)** spawns **`0x41`** (`0x4A71AC`, `0x4B07E6`), **`0x44`** (`0x4B06F9`), and **`0x45`** (`0x4A6F0F`, `0x4B074A`, `0x4B0D51`).
+  * **Infected Bat (`0x3C`)** spawns **`0x35`** Small Bats (`0x490FEC`).
+  * **Centurion (`0x3A`)** spawns **`0x3B`** `uEnemy3bRebecca` (`0x488F95`).
+* **Scheduler cutscenes (`uCharaCreator`)**: Cutscene actors loaded from `.sdl` timelines call `sGameChara::create` at `0x621D2B`.
+
+### 3. Role of `.bscn` and `.bes2` in `nativePC/arc/scene/*.arc`
+
+* **`.bscn` (`rSceneInfo`, `typeHash = 0x0B2FACE7`, XFS)**: Does **not** contain enemy spawn records. Provides room geometry origin (`[room + 0x20..+0x28]`), cameras, shadows, entry points, `mEnemyPassPoint` / `mSubPassPoint` (AI navigation waypoints), `mSeGroup`, and `mSeTable`.
+* **`.bes2` (`rEventScript`, `typeHash = 0x714EC77C`, big-endian bytecode)**: Does **not** create new enemy records; operates on existing `.loc2` records in `sArrange` via flags and checks enemy deaths using the 312-entry opcode table at `0xCD57D8` (dispatcher `0x57CE80`, arg decoder `0x57CCC0`):
+
+| Opcode | Name | Signature | Handler (`re0hd.exe`) | Total `.bes2` hits (218 files) | Behavior |
+|---|---|---|---|---:|---|
+| `0x027` | `SetEnemyFlag` | `FnU1` | `0x577970` | 750 | Sets `sFlagManager` flag `0x312 + n`. Setting to `1` preloads (`0x411720`) and spawns (`0x4109F0`) matching `.loc2` records; clearing to `0` removes them (`0x411EC0`). |
+| `0x028` | `GetEnemyFlag` | `Fn` | `0x577A20` | 13 | Reads `sFlagManager` flag `0x312 + n`. |
+| `0x029` | `SetActFlag` | `FnU1` | `0x577AC0` | 80 | Sets `sFlagManager` flag `0x612 + n`; gates AI activation (`[uEnemy + 0x67C4]`). |
+| `0x02A` | `ActFlagCheck` | `Fn` | `0x577B60` | 8 | Reads `sFlagManager` flag `0x612 + n`. |
+| `0x0E1` | `SetDisplayFlag` | `FnU1` | `0x571710` | 15 | Sets `sFlagManager` flag `0x712 + n`; controls initial visibility at spawn (`0x410DF3..0x410E30`) and live toggling (`0x59BC82`). |
+| `0x0B1` | `EnemyDeath` | `U4` | `0x56DCD0` | 8 | Checks death of enemy at room slot index via `0x40FF00` (`tr02`, `tr07`, `tr0b`, `tr10`, `tr16`, `tr1b`, `tr1f`). |
+| `0x0B2` | `EnemyDeathTypeAll` | `U1U1` | `0x56DDB0` | 16 | Checks if all active enemies in the room matching `(type, subId)` are dead (see [`.bes2` script coupling](#5-bes2-script-coupling)). |
+
+---
+
+## On-disk `.loc2` (`rArrange`) format
+
+All fields in `.loc2` are **little-endian**. Parsed by `rArrange::load` (`0x40EB50`) and serialized back by `rArrange::save` (`0x40EF00`).
+
+```c
+// All fields little-endian.
+// Reader: rArrange::load (0x40EB50), Writer: rArrange::save (0x40EF00)
+
+struct Loc2Header {               // 0x0C (12) bytes at file offset 0x00
+    char     magic[4];            // +0x00: "loc2" (0x32636F6C)
+    uint32_t version;             // +0x04: 1
+    uint32_t roomCount;           // +0x08: number of Loc2Room blocks
+};
+
+struct Loc2Room {
+    uint16_t  roomId;             // +0x00: canonical room ID (0..174 / 0x00..0xAE; mapped via 0x61FF70)
+    uint16_t  entryCount;         // +0x02: number of Loc2Entry records for this room
+    Loc2Entry entries[entryCount];// +0x04: entryCount * 0x20 bytes
+};
+
+struct Loc2Entry {                // 0x20 (32) bytes on disk
+    uint8_t  type;                // +0x00: charaId (0x02/0x05 players, 0x10..0x6B excl. 0x3B enemies, 0x70 obstacle, 0x71 item, 0x78 skipped)
+    uint8_t  subId;               // +0x01: variation / itemId (always 0 for enemies in vanilla loctbl)
+    uint8_t  enemyFlag;           // +0x02: non-zero => spawn gated by sFlagManager flag (0x312 + enemyFlag)
+    uint8_t  actFlag;             // +0x03: copied to uEnemy+0x67C4; AI activation gate flag (0x612 + actFlag)
+    uint8_t  displayFlag;         // +0x04: non-zero => initial/live visibility gated by flag (0x712 + displayFlag)
+    uint8_t  state;               // +0x05: NOTE: loaded into rArrangeEntry+0x1C (swapped order vs param!); uEnemy+0x67C8
+    uint16_t param;               // +0x06: NOTE: loaded into rArrangeEntry+0x18! Enemies: HP tier index; Items: quantity
+    float    pos[3];              // +0x08: room-local X, Y, Z (room origin [room+0x20..+0x28] added on spawn at 0x61B2F9)
+    float    rot[3];              // +0x14: Euler XYZ in radians (converted on populateFromLoc at 0x41226C..0x41228D)
+};
+
+struct Loc2Footer {               // at EOF after all Loc2Room blocks
+    uint16_t count;               // +0x00: 0 in loctbl0000..0304 and locfix00..03; >0 in loctbl0400/0500
+    uint16_t roomIds[count];      // +0x02: copied to rArrange+0x74 / sArrange+0x24FC4 when mode >= 4
+};
+```
+
+### Field notes for enemy entries
+
+| Disk offset | Type | In-memory (`ArrangeNode`) offset | Meaning for enemies (`0x10..0x6B`, excl. `0x3B`) |
+|---|---|---|---:|
+| `+0x00` | `uint8_t` | `+0x0C` (`uint32_t`) | **`type` (`charaId`)**: Enemy class DTI = `0x80000000 \| type` (see [[Enemy IDs]]). Records with `0` (dead/removed) or `0x78` are skipped by `sArrange::spawnUnit` (`0x410BB0`). |
+| `+0x01` | `uint8_t` | `+0x10` (`uint32_t`) | **`subId`**: Variation ID (always `0` for enemies in all vanilla `.loc2` files). |
+| `+0x02` | `uint8_t` | `+0x14` (`uint32_t`) | **`enemyFlag`**: If non-zero, `0x410C46..0x410C75` requires `sFlagManager::get(enemyFlag + 0x312) != 0` (`0x59B8D0`) before spawning. Used both when enemies unlock later and by `.bes2` triggers. |
+| `+0x03` | `uint8_t` | `+0x18` (`uint32_t`) | **`actFlag`**: Copied to `[uEnemy + 0x67C4]` (`0x4CC1D0`). Gates AI activation via `sFlagManager` flag `actFlag + 0x612`. |
+| `+0x04` | `uint8_t` | `+0x1C` (`uint32_t`) | **`displayFlag`**: If non-zero, `0x410DF3..0x410E30` hides the spawned unit (`0x6534F0`) unless `sFlagManager::get(displayFlag + 0x712)` is set; toggled live via `0x59BC82`. |
+| `+0x05` | `uint8_t` | `+0x24` (`uint32_t`) | **`state`**: **Note field swap on load** (`0x40ED44` -> `+0x1C` in `rArrangeEntry`, `+0x24` in `ArrangeNode`). Initial pose / AI state passed to `uEnemy::setInitState` (`0x4CC1E0` -> `[uEnemy + 0x67C8]`). Updated from `uEnemy + 0x67C8` when leaving a room (`0x412C30`). |
+| `+0x06` | `uint16_t` | `+0x20` (`uint32_t`) | **`param`**: **Note field swap on load** (`0x40ED4F` -> `+0x18` in `rArrangeEntry`, `+0x20` in `ArrangeNode`). For enemies, serves as the initial **HP table tier index** passed to `calcEnemyHP(emTblNo, tier)` (`0x4CA860`). |
+| `+0x08` | `float[3]` | `+0x28` (`float[3]`) | **`pos`**: Room-local `(X, Y, Z)` coordinates. When spawned into a room (`0x61B2F9`), the room's world origin `[room + 0x20..+0x28]` is added; when leaving a room (`0x412D19..0x412D32`), `[room + 0x20..+0x28]` is subtracted back out. |
+| `+0x14` | `float[3]` | `+0x34` (`float[3]`) | **`rot`**: Euler `(rx, ry, rz)` in radians. During `sArrange::initTable` (`0x41224A..0x41228D`), converted in-place via `0x40F580` (with 180-degree check using `180/pi` at `0xCBA218`) for players (`0x01..0x0F`, excl. `0x03`, `0x07`) and enemies (`0x10..0x6F`, excl. `0x3B`), or via `0x40F830` for obstacles/items/`0x03`/`0x07`/`0x3B`. |
+
+### Room ID mapping
+
+* `Loc2Room.roomId` indexes a room map resolved by `0x61FF70` (using the `std::map` at `[0xDCFFFC] + 0x28`), which translates aliased IDs to a canonical `roomIndex` (`0..0xAE`, 175 slots) or returns `roomId` unchanged if no alias applies.
+* `0xD98720` holds the 175-entry `const char* roomNames[175]` table mapping `0..0xAE` to room strings (`0 = "tr00"`, `1 = "tr01"`, `6 = "tr06"`, `7 = "tr07"`, ..., `174 = "pl21"`; see [[Room IDs]]).
+
+---
+
+## Runtime & save-file format (`sArrange`)
+
+`sArrange` (`[0xDCC010]`, total size `0x24FF8` bytes) stores all level placement state across the entire playthrough. Each record in `nodes[1256]` is **`0x5C` (92) bytes**: an 8-byte linked-list header followed by an **`0x54` (84)-byte `rArrangeEntry`**.
+
+```c
+// Jan 28 2025 re0hd.exe — sizeof(rArrangeEntry) == 0x54, sizeof(ArrangeNode) == 0x5C
+
+struct rArrangeEntry {            // 0x54 (84) bytes (at ArrangeNode + 0x08)
+    uint32_t roomId;              // +0x00 (node +0x08): Loc2Room.roomId
+    uint32_t type;                // +0x04 (node +0x0C): charaId (0 = dead/removed, 0x78 = skipped)
+    uint32_t subId;               // +0x08 (node +0x10): variation / itemId
+    uint32_t enemyFlag;           // +0x0C (node +0x14): spawn flag (0x312 + n)
+    uint32_t actFlag;             // +0x10 (node +0x18): AI gate flag (0x612 + n)
+    uint32_t displayFlag;         // +0x14 (node +0x1C): visibility flag (0x712 + n)
+    uint32_t param;               // +0x18 (node +0x20): from .loc2 +0x06 (HP tier / item count)
+    uint32_t state;               // +0x1C (node +0x24): from .loc2 +0x05; saved from uEnemy+0x67C8
+    float    pos[3];              // +0x20 (node +0x28): room-local X, Y, Z
+    float    rot[3];              // +0x2C (node +0x34): converted Euler rotation (radians)
+    uint8_t  scalePercent;        // +0x38 (node +0x40): init 100 (0x64); unit scale = scalePercent * 0.01f (0x410DDC)
+    uint8_t  isDead;              // +0x39 (node +0x41): init 0; set to 1 at 0x412D7A when vtable+0x94 returns 1; blocks respawn at 0x410BFD
+    uint16_t pad0;                // +0x3A (node +0x42)
+    int32_t  hpOrCount;           // +0x3C (node +0x44): init from param (0x412298); overwritten with current HP on room exit (vtable+0x94)
+    uint8_t  hpTierOrInitFlag;    // +0x40 (node +0x48): init from (u8)param (0x412295); set to 0xFF after first HP roll so revisit restores hpOrCount
+    uint8_t  hasSavedState;       // +0x41 (node +0x49): init 0; set to 1 by sArrange::saveRoomState (0x412CE8)
+    uint16_t pad1;                // +0x42 (node +0x4A)
+    uint32_t savedVec[3];         // +0x44 (node +0x4C): copied from unit+0xC0..+0xC8 on room exit (0x412CEC)
+    uint32_t enemyExtra;          // +0x50 (node +0x58): init 0; class-specific persistent bits (e.g., zombie anim variant uEnemy+0x6AB0)
+};
+
+struct ArrangeNode {              // 0x5C (92) bytes (at sArrange + 0x28 + idx * 0x5C)
+    int32_t       next;           // +0x00: next slot index in room linked list or free list (-1 = end)
+    int32_t       roomIndex;      // +0x04: canonical room index 0..0xAE (-1 = free)
+    rArrangeEntry entry;          // +0x08..+0x5B
+};
+
+struct InitialTransform {         // 0x1C (28) bytes (at sArrange + 0x1C388 + idx * 0x1C)
+    uint8_t  valid;               // +0x00: set to 1 when initialized by sArrange::initTable (0x4122D2)
+    uint8_t  pad[3];              // +0x01
+    float    pos[3];              // +0x04: converted initial room-local position
+    float    rot[3];              // +0x10: converted initial rotation
+};
+
+struct sArrange {                 // size 0x24FF8 at [0xDCC010]
+    uint8_t          header[0x20];         // +0x00000: base vtable / metadata
+    void*            loctbl;               // +0x00020: loaded rArrange* (arrange\loctbl0X00)
+    void*            locfix;               // +0x00024: loaded rArrange* (arrange\locfix00)
+    ArrangeNode      nodes[1256];          // +0x00028: 0x4E8 slots (0..979 save pool, 980..999 overflow/save-restore, 1000..1255 fixed pool)
+    InitialTransform initTransforms[1256]; // +0x1C388: 0x4E8 * 0x1C = 0x8960 bytes
+    int32_t          roomHeads[175];       // +0x24CE8: per-room singly-linked list heads (-1 = empty)
+    int32_t          freeHeadSave;         // +0x24FA4: free list head for saveable pool (0..979 / 0x3D3)
+    int32_t          freeHeadFixed;        // +0x24FA8: free list head for non-saved locfix pool (1000..1255)
+    int32_t          playerInfo[5];        // +0x24FAC..+0x24FBF: Rebecca/Billy current room & arrange IDs (saved at 0x4116CC..0x4116FC)
+    int32_t          savedCount;           // +0x24FC0: dynamic overflow threshold (0x3D4 = 980; 980..999 used at 0x410880)
+    uint32_t         footerRooms[10];      // +0x24FC4: demo/mode >= 4 room list from Loc2Footer
+    uint32_t         footerCount;          // +0x24FEC
+    uint32_t         mode;                 // +0x24FF0: current mode (0..5)
+    uint32_t         leechHunterVariant;   // +0x24FF4: 0..4 (loctbl0300..loctbl0304)
+};
+```
+
+* **Save-file serialization (`0x4115D0` / `0x4103E0`)**: Copies the first **1,000 (`0x3E8`)** `ArrangeNode` records (`0..999`, covering main pool `0..979` + overflow `980..999`), all 175 `roomHeads[0xAF]`, `freeHeadSave`, player/partner IDs (`+0x24FAC..+0x24FBC`), and `leechHunterVariant` (`+0x24FF4`). Fixed obstacle slots `1000..1255` (`locfix00`) are reloaded from disk instead of saved.
+* **Unit linkage**: `sArrange::spawnUnit` (`0x410BB0`) stores the `sArrange` slot index (`0..1255`) inside the spawned `uUnit` / `uEnemy` via `0x5295C0` (`[uEnemy + 0xFF0]`; read by `0x526510`, `-1` for dynamic spawns).
+
+### Key executable addresses (Jan 28 2025 build)
+
+| Address | Symbol / Purpose | Notes |
+|---|---|---|
+| `[0x00DCC010]` | `sArrange*` | Global spawn table singleton (`0x24FF8` bytes) |
+| `[0x00DCC014]` | `sFlagManager*` | Global flag manager (`0x312+n` EnemyFlag, `0x612+n` ActFlag, `0x712+n` DisplayFlag) |
+| `[0x00DCC0D0]` | `sGameChara*` | Unit & character resource manager (`requestResource` `0x5203D0`, `create` `0x51FA40`) |
+| `[0x00DCDC78]` | `sEnemy*` | Enemy manager singleton (7 × 20-slot pools at `+0x4B0..+0xC30`) |
+| `[0x00DD20A0]` | `sSound*` | Sound manager singleton (enemy SE slot `6` at `+0x1EFC..+0x1F04`) |
+| `0x00CD57D8` | `.bes2` opcode table | 312 × 12-byte `{handler, sigPtr, namePtr}` entries |
+| `0x00D79E78` | `Enemy_Life_tbl[26]` | 26 pointers to `u16[16]` HP rows (`0x20`-byte tier stride) |
+| `0x00D98720` | `roomNames[175]` | Room index `0..174` (`0..0xAE`) -> ASCII name (`"tr00"`..`"pl21"`) |
+| `0x00DB4120` | `EnemySeMap[36]` | 36 × `{i32 charaId, i32 bankId}` entries (`0xDB4120..0xDB423F`) |
+| `0x00DB5168` | `SEBankSoundPaths[300]` | `sound\se\...` bank paths (`11..29` = enemy banks) |
+| `0x00DB5658` | `SEBankArcPaths[300]` | `arc\sound\se\...` archive paths (`11..29` = enemy banks) |
+| `0x0040EB50` | `rArrange::load` | Parses `.loc2` into room map of `0x54`-byte `rArrangeEntry` vectors |
+| `0x0040EF00` | `rArrange::save` | Serializes `rArrange` back to `.loc2` binary stream |
+| `0x0040F580` | `convertCharaRot` | Euler conversion for enemies (`0x10..0x6F`, excl. `0x3B`) & players |
+| `0x0040F830` | `convertObjRot` | Euler conversion for obstacles/items/`0x03`/`0x07`/`0x3B` |
+| `0x004103E0` | `sArrange::loadFromSave` | Deserializes 1,000 `ArrangeNode`s + metadata from save buffer |
+| `0x004107B0` | `sArrange::reloadOnLoadGame` | Reloads `.loc2` + `locfix00` and restores saved state |
+| `0x004109F0` | `sArrange::createForFlag` | Spawns room records gated by `enemyFlag` when flag turns `1` |
+| `0x00410BB0` | `sArrange::spawnUnit` | Instantiates unit from `ArrangeNode`, checks `type`, `isDead`, `enemyFlag`, `displayFlag` |
+| `0x00411190` | `sArrange::requestLoad` | Selects `loctbl0X00` / `loctbl030X` + `locfix00` for mode `0..5` |
+| `0x004115D0` | `sArrange::saveToSave` | Serializes first 1,000 `ArrangeNode`s + `roomHeads` to save buffer |
+| `0x00411720` | `sArrange::preloadForFlag` | Preloads resources (+ `0x35` for `0x3C`) when an `enemyFlag` is set |
+| `0x00411A70` | `sArrange::preloadRoom` | Preloads all active `sArrange` record resources (+ `0x35` for `0x3C`) for a room |
+| `0x00411EC0` | `sArrange::removeGroup` | Removes active enemies/objects when `SetEnemyFlag(n, 0)` runs |
+| `0x00412110` | `sArrange::initTable` | Populates `sArrange.nodes` from `rArrange`, swaps/converts fields & rotations |
+| `0x00412C30` | `sArrange::saveRoomState` | Saves unit room-local pos, rot, `state` (`+0x67C8`), HP, and `isDead` on room exit |
+| `0x00414C70` | `cCharaResource::load` | Requests `.arc` (`arc\game\...`) and `.mod` (`model\...`), then `loadExtra` + `getDeps` |
+| `0x00416FF0` | `charaIdToEmTblNo` | Maps `charaId` -> `Enemy_Life_tbl` index (`0..25`) via jump table `0x417120` |
+| `0x004171A0` | `getEnemyLifeRow` | Returns `Enemy_Life_tbl[emTblNo] + param * 0x20` |
+| `0x004CA860` | `calcEnemyHP` | Picks random `u16[16]` HP entry (`rng() & 0xF`) and applies `0.4f`/`1.0f`/`1.2f` |
+| `0x004CC0F0` | `cCharaResourceEnemy::loadExtra` | Loads `motion\em\em%02x\em%02x` and `effect\epv\em\em%02x` using `vtable+0x28` |
+| `0x004CC1E0` | `uEnemy::setInitState` | Stores initial/saved `state` into `[uEnemy + 0x67C8]` |
+| `0x0051F570` | `sGameChara::attachResources` | Binds resource & loads enemy SE bank via `0x645790` + `0x647E60` (`0x51F670..0x51F6AE`) |
+| `0x0051FA40` | `sGameChara::create` | Creates `uUnit`/`uEnemy` (DTI `0x80000000 \| type`), enforces 90-slot limits |
+| `0x005203D0` | `sGameChara::requestResource` | Creates `cCharaResourceEnemyXX` (`0x81000000 \| type`) and recursive deps |
+| `0x0061FF70` | `mapRoomId` | Resolves `.loc2` `roomId` via `[0xDCFFFC]+0x28` alias map |
+| `0x00645790` | `sSound::requestEnemySEBank` | Queues enemy SE bank into slot `6` (`0xDB4120`) |
+| `0x00647560` | `sSound::invalidateSlot` | Unloads (`0x64B970`) conflicting bank when slot is reassigned |
+| `0x00647E60` | `sSound::commitBankRequests` | Commits queued bank loads into `[sSound + 0x6CC/+0x21C]` |
+
+---
+
+## What changing an enemy's type requires
+
+### 1. Model, motion, and effect `.arc`s (`nativePC/arc/game/em/`) — **Automatic**
+
+No manual `.arc` or `.bscn` preloading changes are needed when changing an enemy's `type` in `.loc2`:
+
+1. On room entry, `sArrange::preloadRoom` (`0x411A70`) — or `sArrange::preloadForFlag` (`0x411720`) when a `.bes2` script turns an `enemyFlag` on — iterates active records in the room and calls `sGameChara::requestResource(type, subId, 0)` (`0x5203D0`).
+2. `0x5203D0` instantiates `cCharaResourceEnemyXX` (`DTI = 0x81000000 | type`) and invokes `cCharaResource::load` (`0x414C70`):
+   * Loads `arc\game\em\em%02x\em%02x.arc` and `model\em\em%02x\em%02x.mod` (`0x4C0DF0` substitutes `em\em%02x\em%02x00` for `0x46` and `0x47`).
+   * Calls `cCharaResourceEnemy::loadExtra` (`0x4CC0F0`) to load `motion\em\em%02x\em%02x` (`.lmt`) and `effect\epv\em\em%02x` (`.epv`) using the class `getMotId` (`vtable+0x28`): all zombies (`0x10..0x1A, 0x50..0x6B`) resolve to `0x10` (`em10`), Proto-Tyrant 2 (`0x38`) resolves to `0x37` (`em37`), and Mimicry Marcus (`0x43`) uses `em44` motions.
+3. Recursive child dependencies are also preloaded automatically:
+   * `cCharaResource::load` invokes `vtable+0x24` (`getDeps`), populated into `this+0x1AD4` and queued by `0x5204D4..0x5204FB`: `0x3A` / `0x3E` preload `0x3B` (Rebecca's active outfit), and `0x43` preloads `0x41`, `0x44`, `0x45`.
+   * Both `0x411D47` (`preloadRoom`) and `0x41199B` (`preloadForFlag`) explicitly preload `0x35` (Small Bat) whenever `type == 0x3C` (Infected Bat).
+
+> [!WARNING]
+> **`0x3E` (`em3e.arc`) has no model**: Inspecting `nativePC/arc/game/em/em3e/em3e.arc` confirms it contains only `motion\em\em3a\em3b` (214,232 bytes) and zero `.mod` files. Never emit `type = 0x3E` as a standalone spawn.
+
+### 2. Enemy sound banks (`nativePC/arc/sound/se/enemy/`) — **Automatic, single-slot caveat!**
+
+Enemy SE banks are **not** statically tied to rooms or `.bscn`. Every time `sGameChara::create` (`0x51FA40`) instantiates a unit whose `type` is in `0x10..0x6F` (excluding `0x3B`), `sGameChara::attachResources` (`0x51F570`, instructions `0x51F670..0x51F6AE`) maps `0x35 -> 0x3C` and calls:
+1. `sSound::requestEnemySEBank(type)` (`0x645790`) — scans the 36-entry (`0x24`) table at `.data 0x00DB4120`:
+2. `sSound::commitBankRequests()` (`0x647E60`) — loads `arc\sound\se\enemy\...` (`0xDB5658` via `0x64A270`) and `sound\se\enemy\...` (`0xDB5168` via `0x64A460`).
+
+| `charaId` | Bank ID (`0xDB4120`) | SE archive (`0xDB5658`) | SE bank (`0xDB5168`) | Notes |
+|---|---|---|---|---|
+| `0x10`..`0x17`, `0x19`, `0x1A`, `0x50`, `0x51`, `0x5A`, `0x5B`, `0x65`, `0x6A`, `0x6B` | `19` (`0x13`) | `arc\sound\se\enemy\em10` | `sound\se\enemy\em10\em10` | All zombies (note unused `0x13`, `0x65` also listed) |
+| `0x2A` | `11` (`0x0B`) | `arc\sound\se\enemy\em2a` | `sound\se\enemy\em2a\em2a` | Cerberus (`em2ab` / bank `12` in table) |
+| `0x2B` | `13` (`0x0D`) | `arc\sound\se\enemy\em2b` | `sound\se\enemy\em2b\em2b` | Crow (`em2bb` / bank `14` in table) |
+| `0x2C` | `15` (`0x0F`) | `arc\sound\se\enemy\em2c` | `sound\se\enemy\em2c\em2c` | Plague Crawler |
+| `0x2F` | `16` (`0x10`) | `arc\sound\se\enemy\em2f` | `sound\se\enemy\em2f\em2f` | Hunter |
+| `0x30` | `21` (`0x15`) | `arc\sound\se\enemy\em30` | `sound\se\enemy\em30\em30` | Lurker |
+| `0x31` | `22` (`0x16`) | `arc\sound\se\enemy\em31` | `sound\se\enemy\em31\em31` | Stinger |
+| `0x34` | `23` (`0x17`) | `arc\sound\se\enemy\em34` | `sound\se\enemy\em34\em34` | Giant Spider |
+| `0x35`, `0x3C` | `18` (`0x12`) | `arc\sound\se\enemy\em3c` | `sound\se\enemy\em3c\em3c` | Small Bat remaps to `0x3C` at `0x51F695` |
+| `0x37`, `0x38` | `24` (`0x18`) | `arc\sound\se\enemy\em37` | `sound\se\enemy\em37\em37` | Both Proto-Tyrants |
+| `0x39` | `25` (`0x19`) | `arc\sound\se\enemy\em39` | `sound\se\enemy\em39\em39` | Eliminator |
+| `0x3A` | `17` (`0x11`) | `arc\sound\se\enemy\em3a` | `sound\se\enemy\em3a\em3a` | Centurion |
+| `0x40` | `26` (`0x1A`) | `arc\sound\se\enemy\em40` | `sound\se\enemy\em40\em40` | Leech |
+| `0x41`, `0x43`, `0x44` | `27` (`0x1B`) | `arc\sound\se\enemy\em44` | `sound\se\enemy\em44\em44` | Mimicry Marcus & spawns |
+| `0x46` | `28` (`0x1C`) | `arc\sound\se\enemy\em46` | `sound\se\enemy\em46\em46` | Queen Leech (Form 1) |
+| `0x47` | `29` (`0x1D`) | `arc\sound\se\enemy\em47` | `sound\se\enemy\em47\em47` | Queen Leech (Form 2) |
+
+*(Absent from `0xDB4120`: `0x2D`, `0x2E`, `0x3B`, `0x3E`, `0x42`, `0x45` — `0x645790` returns `-1` for these.)*
+
+> [!WARNING]
+> **Critical single-slot enemy SE bank caveat (`slot 6`)**: `sSound::requestEnemySEBank` (`0x645790`) hardcodes **bank slot `6`** (`[sSound + 0x1EFC..0x1F04]`, `minSlot = 6`, `maxSlot = 7`). Whenever a new enemy spawns with a different `bankId`, `sSound::commitBankRequests` (`0x647E60`) calls `0x647560(6)` -> `0x648A00` -> `0x647A10`, which **unloads (`0x64B970`)** the previous slot-`6` enemy bank!
+> * Swapping **all** enemies in a room to a single new sound family works with audio automatically.
+> * Mixing **two different SE families** in the same room causes the last-spawned family to evict the earlier family's SE bank (`sSound::playSE` at `0x644A00` -> `0x64A960` returns `-1`, muting the earlier family's sound effects unless patched at runtime).
+
+### 3. `param` (`+0x06`) HP-tier out-of-bounds pitfall
+
+`calcEnemyHP` (`0x4CA860`) converts `charaId` to `emTblNo` via `0x416FF0` (`0x417120` jump table) and calls `getEnemyLifeRow(emTblNo, param)` (`0x4171A0`), indexing `Enemy_Life_tbl[emTblNo] + param * 0x20` (each tier is 16 `u16` values = `0x20` bytes; `calcEnemyHP` selects entry `rng() & 0xF` and multiplies by `0.4f` Easy / `1.0f` Normal / `1.2f` Hard).
+
+Because `getEnemyLifeRow` does **not** bounds-check `param`, leaving `param = 1..3` from a zombie when swapping to a 1-tier enemy reads past that enemy's `0x20`-byte row into adjacent `.rdata` (next enemy's HP table, or past `emTblNo = 25` into ASCII strings):
+
+| `emTblNo` | Mapped `charaId`(s) (`0x416FF0`) | `.rdata` row pointer (`0xD79E78`) | Byte size to next row | Valid `param` tiers | Vanilla `loctbl0100` `param` values |
+|---:|---|---|---:|---:|---|
+| `0` | Zombies (`0x10..0x1A, 0x50..0x6B`) + `0x33, 0x36, 0x3E, 0x3F` | `0x00CBBAE8` | `0x80` | **4** (`0..3`) | `0, 1, 2, 3` |
+| `1` | `0x2A` (Cerberus) | `0x00CBBB68` | `0x20` | **1** (`0`) | `0` |
+| `2` | `0x2B` (Crow) | `0x00CBBB88` | `0x20` | **1** (`0`) | `0` |
+| `3` | `0x2C` (Plague Crawler) | `0x00CBBBA8` | `0x20` | **1** (`0`) | `0` |
+| `4`, `5` | `0x2D`, `0x2E` (Unused) | `0x00CBBBC8`, `0x00CBBBE8` | `0x20` each | **1** (`0`) | — |
+| `6` | `0x2F` (Hunter) | `0x00CBBC08` | `0x20` | **1** (`0`) | `0` |
+| `7` | `0x30` (Lurker) | `0x00CBBC28` | `0x20` | **1** (`0`) | `0` |
+| `8`, `9` | `0x31` (Stinger), `0x32` (Unused) | `0x00CBBC48` (shared) | `0x20` total | **1** (`0`) | `0` |
+| `10` | `0x34` (Giant Spider) | `0x00CBBC68` | `0x20` | **1** (`0`) | `0` |
+| `11` | `0x35` (Small Bat) | `0x00CBBC88` | `0x20` | **1** (`0`) | `0` |
+| `12` | `0x37` (Proto-Tyrant 1st) | `0x00CBBCA8` | `0x40` | **2** (`0..1`) | `0` |
+| `13` | `0x38` (Proto-Tyrant 2nd) | `0x00CBBCE8` | `0x20` | **1** (`0`) | `0` |
+| `14` | `0x39` (Eliminator) | `0x00CBBD08` | `0x80` | **4** (`0..3`) | `0` |
+| `15` | `0x3A` (Centurion), `0x3B` | `0x00CBBD88` | `0x20` | **1** (`0`) | `0` |
+| `16` | `0x3C` (Infected Bat) | `0x00CBBDA8` | `0x20` | **1** (`0`) | `0` |
+| `17` | `0x3D` (Unused) | `0x00CBBDC8` | `0x20` | **1** (`0`) | — |
+| `18..20` | `0x40, 0x41, 0x42` (Leech) | `0x00CBBDE8` (shared) | `0x20` total | **1** (`0`) | `0` |
+| `21` | `0x43` (Mimicry Marcus) | `0x00CBBE08` | `0x40` | **2** (`0..1`) | `0, 1` |
+| `22` | `0x44` (Mimicry companion) | `0x00CBBE48` | `0x40` | **2** (`0..1`) | — |
+| `23` | `0x45` (Leech cluster) | `0x00CBBE88` | `0x20` | **1** (`0`) | — |
+| `24` | `0x46` (Queen Leech 1) | `0x00CBBEA8` | `0x20` | **1** (`0`) | `0` |
+| `25` | `0x47` (Queen Leech 2) | `0x00CBBEC8` | `0x20` (before `.rdata` strings) | **1** (`0`) | `0` |
+
+**Always reset `param = 0`** (or clamp to the target's valid tier count) when changing an enemy's type.
+
+### 4. `state` (`+0x05`) and elevation compatibility
+
+`state` is class-specific (`uEnemy::setInitState` `0x4CC1E0`). Observed vanilla values in `loctbl0100`:
+
+| Enemy group | Vanilla `state` (`+0x05`) values in `loctbl0100` | Swap guidance |
+|---|---|---|
+| Zombies (`0x10..0x1A, 0x50..0x6B`) | `0x00..0x0F`, `0x45`, `0x64`, `0x80..0x90`, `0xC1`, `0xE1` | Reset to `0x00` (or desired zombie pose) when swapping; non-zombie states can select invalid animations/poses. |
+| Cerberus (`0x2A`) | `0x04`, `0x07`, `0x08` | Reset to `0x00` when replacing a zombie/other enemy (vanilla states are scripted train jump/ambush poses). |
+| Crow (`0x2B`), Plague Crawler (`0x2C`), Hunter (`0x2F`), Eliminator (`0x39`), Mimicry Marcus (`0x43`) | Crawlers/Hunters/Eliminators: `0x00..0x08`; Crows: `0x01, 0x03, 0x06`; Mimicry: `0x00..0x02` | Reset to `0x00` for neutral ground spawns; normalize `Y` to floor height when swapping Crows (`Y = 135..785`) into ground enemies. |
+| Giant Spider (`0x34`) | `0x10` (ceiling), `0x20` (wall) | Adjust `Y` and reset `state = 0x00` if placing/removing ground vs wall/ceiling spawns. |
+| Lurker (`0x30`), Small Bat (`0x35`), Stinger (`0x31`), Proto-Tyrants (`0x37/0x38`), Centurion (`0x3A`), Infected Bat (`0x3C`), Leech (`0x40`), Queen Leech 2 (`0x47`) | Lurker/Stinger/Tyrants/Centurion/Bat/QL2: `0x00`; Leech: `0x00, 0x06..0x08` | Use `0x00` (check water rooms for `0x30` Lurker and flying `Y` for `0x35` Small Bat). |
+| Queen Leech 1 (`0x46`) | `0x01` | Keep `state = 0x01` if placed directly. |
+
+### 5. `.bes2` script coupling
+
+If a room's `.bes2` script executes **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)**, changing that enemy's `type` prevents the death check from ever succeeding (blocking combat BGM stop or room/boss progression):
+
+| Affected `.bes2` rooms (218 scanned) | `EnemyDeathTypeAll(type, subId)` check | Script role |
+|---|---|---|
+| `tr09` | `(0x2A, 0)` | Cerberus combat BGM stop |
+| `sh05`, `sh16`, `sh17`, `sh1b`, `ch0b`, `ch1b` | `(0x43, 0)` | Mimicry Marcus combat BGM / event state |
+| `sh13`, `sh26` | `(0x2B, 0)` | Crow combat BGM stop |
+| `dm08` | `(0x2C, 0)`, `(0x2D, 0)`, `(0x2E, 0)` | Plague Crawler encounter check |
+| `ch01`, `ch11`, `ch1f` | `(0x3C, 0)` | Infected Bat boss progression / cutscene |
+| `pl17` | `(0x46, 0)` | Queen Leech 1 boss progression (`Demo_Start`) |
+
+* **Slot-based `EnemyDeath(slot)` (`0x0B1`)**: Used in `tr02`, `tr10`, `tr1b` (slot `2`) and `tr07`, `tr0b`, `tr16`, `tr1f` (slot `0`). Because `0x40FF00` checks the active unit by room slot order rather than `type`, swapping `type` preserves `EnemyDeath(slot)` as long as the room's entry ordering is preserved.
+* See also [[Enemy IDs#5-room-script-bes2-dependencies]] for geometry/navigation (`*e.sbc` / `mEnemyPassPoint`) notes.
+
+### 6. Unit and pool limits
+
+* **`sGameChara` (`[0xDCC0D0]`)**: Maximum **90 (`0x5A`)** simultaneous character/unit instances (`0x51FE90`), with headroom reservations checked in `sGameChara::create` (`0x51FA40`: `35` reserved slots for general units, `31` for items/projectiles/players, `25` for demo actors; `0x41` and `0x45` reserve up to `15` additional free slots).
+* **`sEnemy` (`[0xDCDC78]`)**: **7 family pools × 20 slots (`0x14`)** = 140 max handles (`+0x4B0` Zombies, `+0x5F0` Cerberus `0x2A`, `+0x730` Stinger `0x31`, `+0x870` Crow `0x2B`, `+0x9B0` Plague Crawler `0x2C`, `+0xAF0` Giant Spider `0x34`, `+0xC30` Lurker `0x30`). Never turn a 30-Leech swarm (`0x40` in `pl09`, `pl0e`) into 30 pooled enemies.
+* **`sArrange` (`[0xDCC010]`)**: **980** persistent save slots (`0..979`), **20** overflow slots (`980..999`), and **256** non-saved fixed slots (`1000..1255`).
