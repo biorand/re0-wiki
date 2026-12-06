@@ -13,6 +13,31 @@
 
 There is an older build ("Aug 28 2018"). Addresses differ between builds. We only support Jan 28 2025.
 
+## Unpacking (SteamStub removal)
+
+The shipped exe is wrapped in **SteamStub Variant 3.1 (x86)**. [Steamless](https://github.com/atom0s/Steamless) removes it statically (no need to run the game).
+
+| File | SHA-256 |
+|------|---------|
+| `re0hd.exe` (Steam, packed, 10,468,384 bytes) | `67418c3a307b49e9bde8123df4cad1fa910f3a29adc3e4c0ba64eb96524bc14b` |
+| `re0hd.exe.unpacked.exe` (Steamless output, 10,282,064 bytes) | `6cbc98ebf988033ef7274c86b2d07f3887f7fceb444c8f2b051ca8b412c5a1cd` |
+
+If your packed hash differs you have a different build: stop and check the build string.
+
+Work on a **copy** of the exe, never inside the game folder. Never commit or upload the unpacked exe.
+
+**Windows**: `Steamless.CLI.exe re0hd.exe` → writes `re0hd.exe.unpacked.exe` next to it.
+
+**Linux** (tested with wine 11.20, wine-mono 11.3.0, Steamless v3.1.0.5):
+1. Download `Steamless.v3.1.0.5.-.by.atom0s.zip` from the Steamless GitHub releases and unzip it.
+2. Use a dedicated prefix with wine-mono (put `wine-mono-<ver>-x86.msi` in `~/.cache/wine/` first so `wineboot` installs it without a dialog; the version wine wants is in the "Wine Mono" wiki page or `strings` of `appwiz.cpl`):
+   `WINEPREFIX=<prefix> wineboot -u`
+3. Under wine-mono the CLI fails with `Could not load file or assembly 'Steamless.API'`. Copy `Plugins/Steamless.API.dll` and `Plugins/SharpDisasm.dll` next to `Steamless.CLI.exe`.
+4. From the Steamless folder: `WINEPREFIX=<prefix> wine Steamless.CLI.exe 'Z:\<path to copy>\re0hd.exe'`
+5. Expected log: `File is packed with SteamStub Variant 3.1!` … `.text section is encrypted` … `Successfully unpacked file!`
+
+Result: sections `.text` (0x401000, 0x8AF88B bytes, decrypted), `.rdata` (0xCB1000), `.data` (0xD6A000), `.rsrc`; `.bind` removed. Entry point `0xC48248`.
+
 ## Known addresses (Jan 28 2025, from public notes — verify before relying on them)
 
 | Address | What | Source |
