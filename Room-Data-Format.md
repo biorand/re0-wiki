@@ -7,7 +7,7 @@
 
 ## 1. Purpose & Generator (`tools/rooms`)
 
-`tools/rooms` (`BioRand.RE0.Rooms`) extracts static room geometry, 2D walkability grids, spawn entries, cameras, event/camera/footstep/no-drop zones, `.bes2` trigger analyses, doors, pickups, enemies, and save points into deterministic per-room JSON (`data/rooms/<scene>.json`) plus `data/rooms/index.json` for offline inspection, SVG rendering (Step 2 / `#94`), and bot navigation (Steps 4–5 / `#96`, `#97`).
+`tools/rooms` (`BioRand.RE0.Rooms`) extracts derived 2D walkability grids, floor heights, 2D wall segments, layer bounds/face counts, spawn entries, cameras, event/camera/footstep/no-drop zone bounds, `.bes2` trigger analyses, doors, pickups, enemies, and save points into deterministic per-room JSON (`data/rooms/<scene>.json`) plus `data/rooms/index.json` for offline inspection, SVG rendering (Step 2 / `#94`), and bot navigation (Steps 4–5 / `#96`, `#97`). Raw `.sbc`/`.evc2` triangle meshes are intentionally omitted to keep `data/rooms/` derived and compact (~`2.81 MB` compact / `4.33 MB` formatted across all `161` JSON files, vs `6.44 MB` / `9.05 MB` with triangles); consumers that need exact triangle geometry read `RE0_GAME_DIR` at run time via `biohazard-utils`.
 
 ### Usage
 
@@ -26,8 +26,8 @@ dotnet run --project tools/rooms -- --game "<Resident Evil 0 install folder>" --
   * `nativePC/arc/arrange/loctbl.arc` → `arrange\loctbl0100` (`ArrangeFile`, Normal difficulty).
   * Embedded `src/BioRand.RE0/data/map.json`, `data/map.draft.json`, and optional `data/rooms/overrides.json`.
 * **Outputs**:
-  * `data/rooms/index.json` (summary manifest sorted by `roomId`).
-  * `data/rooms/<scene>.json` (`159` files, UTF-8 without BOM, LF line endings, trailing newline).
+  * `data/rooms/index.json` (summary manifest sorted by `roomId`, `74,732` bytes).
+  * `data/rooms/<scene>.json` (`159` files, UTF-8 without BOM, LF line endings, trailing newline; `4,252,928` bytes formatted / `2,760,619` bytes compact JSON across the `159` scene files, `4,327,693` bytes formatted / `2,809,595` bytes compact JSON including `index.json` and `overrides.json`).
   * Generated files are **never edited by hand**; manual annotations go in `data/rooms/overrides.json` and are preserved across regenerations.
 
 ---
@@ -82,14 +82,14 @@ dotnet run --project tools/rooms -- --game "<Resident Evil 0 install folder>" --
 | `tags` | `string[]` | Map tags (`"begin"`, `"end"`, `"save"`, `"safe"`, `"segment-end"`, plus `"variant"` on variants) |
 | `translation` | `float[3]` | `.bscn` `mTrans` stage offset |
 | `bounds` | `{ min, max }` | `.sbc` collision AABB (`[x, y, z]`) |
-| `floor` | `object` | 2D walk grid + per-level geometry (below) |
-| `walls[]` | `object[]` | Non-floor/non-ceiling triangles (`|normal.y| <= 0.7`) grouped by raw `.sbc` layer `mask` (`name`: `"primary"`, `"stairs"`, `"enemy"`, `"spider"`, `"spiderUpper"`, `"ledge"`, `"pushBox"`, `"specialEnemy"`, `"wideStair"`) |
+| `floor` | `object` | 2D walk grid + per-level heights and 2D primary wall segments (below) |
+| `walls[]` | `object[]` | Derived summaries (`{ mask, name, faceCount, bounds }`) for non-floor/non-ceiling `*a.sbc` faces (`|normal.y| <= 0.7`) grouped by raw `.sbc` layer `mask` (`name`: `"primary"`, `"stairs"`, `"enemy"`, `"spider"`, `"spiderUpper"`, `"ledge"`, `"pushBox"`, `"specialEnemy"`, `"wideStair"`; no raw triangle arrays) |
 | `entries[]` | `object[]` | `.bscn` `mEntry` spawn records with floor-snap metadata |
 | `cameras[]` | `object[]` | `.bscn` `mCameraList` cuts joined with `.mloc` `floorId` and human `floorLabel` (`"3F"`, `"2F"`, `"1F"`, `"B1"`..`"B9"`, `"off-map"`) |
-| `zones[]` | `object[]` | `*b.evc2` event/door zones joined with their `.bes2` `triggers[]` |
-| `cameraZones[]` | `object[]` | `*c.evc2` camera/Hookshot zones joined with their triggers (e.g. `cond=30`) |
-| `footstepZones[]` | `object[]` | `*d.evc2` footstep surface override zones (`index`, `empty`, `center`, `bounds`, `triangles`) |
-| `noDropZones[]` | `object[]` | `*f.evc2` no-drop exclusion zones (present on `43` canonical rooms; `1` zone each) |
+| `zones[]` | `object[]` | `*b.evc2` event/door zones (`index`, `empty`, `center`, `bounds`, `triggers[]`, plus optional `label`, `note`, `approach`) |
+| `cameraZones[]` | `object[]` | `*c.evc2` camera/Hookshot zones (`index`, `empty`, `center`, `bounds`, `triggers[]`, e.g. `cond=30`) |
+| `footstepZones[]` | `object[]` | `*d.evc2` footstep surface override zones (`index`, `empty`, `center`, `bounds`) |
+| `noDropZones[]` | `object[]` | `*f.evc2` no-drop exclusion zones (`index`, `empty`, `center`, `bounds`; present on `43` canonical rooms; `1` zone each) |
 | `unboundTriggers[]` | `object[]` | Triggers without a valid bound zone (`cond=6` `RoomEntry`, `cond=18` `RoomInit`, `cond=35` `CameraCut`, wildcard `cond=8`, and out-of-range zone triggers) |
 | `doors[]` | `object[]` | Logical doors matching `DoorTable`, grouped by `(targetRoomId, targetEntry)`, with script offsets, trigger `bindings[]`, lock/flag/character requirements, target entry check flags, and `mapNodes[]` |
 | `pickups[]` | `object[]` | `loctbl0100` type `0x71` pickups for `base ?? id`, snapped against this scene's `floor` walk grid |
@@ -118,9 +118,7 @@ dotnet run --project tools/rooms -- --game "<Resident Evil 0 install folder>" --
       "hasStairs": false,
       "walkableCount": 21,
       "walkable": "AAAAAOLHhw8PAAAA",
-      "wallSegments": [[160, 235, 160, 195], ...],
-      "triangles": [[[210, 0, 235], [210, 0, 15], [5, 0, 15]], ...],
-      "stairTriangles": []
+      "wallSegments": [[160, 235, 160, 195], ...]
     }
   ]
 }
@@ -135,7 +133,7 @@ dotnet run --project tools/rooms -- --game "<Resident Evil 0 install folder>" --
   * LSB-first per byte: `byteIndex = bitIndex >> 3`, `bitMask = 1 << (bitIndex & 7)`
   * Byte array length = `(width * depth + 7) >> 3`, Base64-encoded.
 * **`wallSegments`**: Deduplicated 2D `mask 0x1` wall segments `[ax, az, bx, bz]` intersecting `[y + 10, y + 55]` on that level.
-* **`triangles` / `stairTriangles`**: Upward-facing (`normal.y > 0.7`) flat floor triangles and sloped stair (`mask 0x2`) triangles assigned to each level.
+* **No committed raw triangles**: Raw `.sbc` (`floor`/`walls`) and `.evc2` (`zones`/`cameraZones`/`footstepZones`/`noDropZones`) triangle arrays are not stored in `data/rooms/`; tools needing exact meshes read `RE0_GAME_DIR` directly via `RoomCollision` / `RoomEventCollisionSet`.
 
 ### Example Excerpt (`data/rooms/tr05.json`)
 
@@ -156,6 +154,9 @@ dotnet run --project tools/rooms -- --game "<Resident Evil 0 install folder>" --
     "min": [5, 0, 15],
     "max": [210, 250, 235]
   },
+  "walls": [
+    {"mask": 1, "name": "primary", "faceCount": 20, "bounds": {"min": [5, 0, 15], "max": [210, 250, 235]}}
+  ],
   "entries": [
     {
       "index": 0,
@@ -260,5 +261,5 @@ Optional JSONC file (comments and trailing commas allowed) merged after extracti
 
 ### Test Suites (`test/BioRand.RE0.Tests/`)
 
-* **Offline (`RoomDataTests`)**: tests `BgChangeTable`, `MapLocateFile`, `WalkGridSnap`, `RoomDataOverrides`, and validates committed `data/rooms/` (`159` rooms, Base64 walk-grid popcounts, `245` door links, `220` pickups, `9` map script pickups, `345` enemies, `12` saves, `itemBox == null`).
+* **Offline (`RoomDataTests`)**: tests `BgChangeTable`, `MapLocateFile`, `WalkGridSnap`, `RoomDataOverrides`, and validates committed `data/rooms/` (`159` rooms, zero `"triangles"` / `"stairTriangles"` properties anywhere in JSON, finite ordered `walls[]` / zone bounds and face counts, Base64 walk-grid popcounts, `245` door links, `220` pickups, `9` map script pickups, `345` enemies, `12` saves, `itemBox == null`).
 * **GameData (`RoomDataGameDataTests`, `[Trait("Category", "GameData")]`, gated on `RE0_GAME_DIR`)**: verifies byte-for-byte determinism matching committed `data/rooms/`, entry floor snapping, door graph resolution against `.bscn` / `DoorTable` / `Map`, pickup/save/enemy/no-drop/`mloc` alignment, and `overrides.json` preservation across regeneration.
