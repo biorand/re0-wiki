@@ -69,7 +69,7 @@ The BVH section stores two `"BVHC"` blocks back-to-back, accounting for the `+ 0
 1. **Object 0 `BVHC`** at `0xA4`: `0x40`-byte `BVHC` header followed by `objectNodeCount * 0x70`-byte 4-way SIMD BVH nodes.
 2. **Root `BVHC`** at `0xA4 + 0x40 + objectNodeCount * 0x70`: `0x40`-byte `BVHC` header with `nodeCount == 1`, followed by `1 * 0x70`-byte root node.
 
-Thus `bvhSize == (objectNodeCount + 1) * 0x70` and the total BVH region is `(0x40 + objectNodeCount * 0x70) + (0x40 + 0x70) == 0x80 + bvhSize` bytes (verified `329 / 329` files).
+Thus `bvhSize == (objectNodeCount + 1) * 0x70` and the total BVH region is `(0x40 + objectNodeCount * 0x70) + (0x40 + 0x70) == 0x80 + bvhSize` bytes (verified `329 / 329` files). `RoomCollision.FromSbc` validates `bvhSize >= 0x70`, `bvhSize % 0x70 == 0`, `objectNodeCount == bvhSize / 0x70 - 1`, and finite (`!NaN && !Infinity`) header bounds, vertices, and face normals, throwing `InvalidDataException` on malformed inputs.
 
 **`BVHC` header (`0x40` bytes)**:
 
@@ -193,6 +193,7 @@ Implemented in `RoomCollision.BuildWalkGrid(...)` (`WalkGrid` / `WalkGridLevel`)
   * `originZ = floor(minZ / cellSize) * cellSize`
   * `width = ceil((maxX - originX) / cellSize)`, `depth = ceil((maxZ - originZ) / cellSize)`
   * Largest room in the shipped game: `ch00` (`131 × 176 = 23,056` cells, `2,882` bitmap bytes per level).
+  * Safety caps enforced by `BuildWalkGrid`: `MaxWalkGridDimension = 4096` cells per axis and `MaxWalkGridCells = 16,777,216` total cells (`width * depth * levels`), throwing `InvalidDataException` if exceeded.
 * **Height levels**:
   * Flat upward triangles (`normal.y > 0.7`, not `mask 0x2`, `maxY - minY <= 25.0`) are sorted by average `Y` ascending and clustered within `heightTolerance = 25.0`. Representative level `Y` is the area-weighted average of the dominant `0.5`-unit `Y` bucket.
   * Sloped/stair triangles (`mask 0x2`) attach to overlapping floor levels so stair cells remain navigable on their connected level(s).
