@@ -2,19 +2,19 @@
 
 The loader provides an opt-in named-pipe automation channel (`\\.\pipe\biorand-re0-bot`) implemented in `src/loader/src/bot.cpp` and `src/loader/src/bot_format.h` with a typed .NET client in `tools/bot/Channel/` (`BioRand.RE0.BotChannel`) and PowerShell helpers in `tools/Re0Harness.psm1` (#95, Step 3 of [[Room Data and Bot Plan]]).
 
-## Security Gating (`debug.ini`)
+## Security Gating (`biorand-debug.ini`)
 
 Everything in the bot channel is strictly **off by default**:
 
-- `<game>\biorand\debug.ini` (or the `BIORAND_DEBUG_INI` environment variable override) must explicitly contain `bot=1` (case-insensitive `1`, `true`, `yes`).
+- `<game>\biorand-debug.ini` (or the file the `BIORAND_DEBUG_INI` environment variable names) must explicitly contain `bot=1`. The loader never reads this file from a mod (`mods\` or its cache, see [Loader § Mods](Loader#mods)), so no seed or other mod can enable the channel. Before [#109](https://github.com/biorand/re0/issues/109) the file was `<game>\biorand\debug.ini`. Accepted values: case-insensitive `1`, `true`, `yes`.
 - When `bot=1`, the loader claims `\\.\pipe\biorand-re0-bot` exclusively (`FILE_FLAG_FIRST_PIPE_INSTANCE`), rejects remote SMB clients (`PIPE_REJECT_REMOTE_CLIENTS`), and applies an explicit `SECURITY_ATTRIBUTES` DACL granting access only to the current process token user's SID (`D:P(A;;GA;;;<user SID>)`). If creating the restricted pipe or first instance fails, the server logs an error and refuses to start.
-- When `debug.ini` is missing or `bot=0`:
+- When `biorand-debug.ini` is missing or `bot=0`:
   - `InstallBotChannel()` is never called.
   - `\\.\pipe\biorand-re0-bot` is never created.
   - No extra runtime hooks (`0x610C99` room transition entry capture, `0xCE4600` `sGameKeyboard::move`, DirectInput `Acquire`/`Poll`) or background keep-alive writes (`sApp+0x20`) are installed.
   - Normal loader features and the `F5` [[Debug Menu]] continue working unchanged.
-- `ModBuilder` (`AddFile`, `BuildFiles`, `ModBuilder.IsDebugIni`) refuses any path resolving to `biorand/debug.ini`, ensuring randomized seed zips can never enable the bot pipe or debug options.
-- Optional game-speed multiplier (`bot_speed=1` or floating-point `0.25`–`8.0`) also defaults to **off** (`1.0x`), and `SetSpeedMultiplier` requests are rejected unless `bot_speed` is enabled in `debug.ini`.
+- `ModBuilder` (`AddFile`, `BuildFiles`, `ModBuilder.IsDebugIni`) refuses any file named `biorand-debug.ini` (any folder, any case, trailing dots or spaces), so seed zips never carry it either.
+- Optional game-speed multiplier (`bot_speed=1` or floating-point `0.25`–`8.0`) also defaults to **off** (`1.0x`), and `SetSpeedMultiplier` requests are rejected unless `bot_speed` is enabled in `biorand-debug.ini`.
 
 ## Wire Protocol (`RBOT` v1)
 
@@ -109,7 +109,7 @@ Because the loader clears injected bot input as soon as the pipe client disconne
 
 ```powershell
 Import-Module ./tools/Re0Harness.psm1
-Set-Re0Debug -Bot                 # writes <game>\biorand\debug.ini with bot=1
+Set-Re0Debug -Bot                 # writes <game>\biorand-debug.ini with bot=1
 # ... launch RE0 with Start-Re0 ...
 Connect-Re0Bot                    # keeps the pipe session open across commands
 $snap = Get-Re0Snapshot           # immediate snapshot read
@@ -119,7 +119,7 @@ Send-Re0Input -Clear
 Send-Re0DebugAction -Action WarpRoom -I0 5 -I1 0
 Send-Re0DebugAction -Action SetFlag -I0 48 -I1 1
 Disconnect-Re0Bot                 # closes session and clears any active input
-Clear-Re0Debug                    # removes debug.ini when finished
+Clear-Re0Debug                    # removes biorand-debug.ini when finished
 
 # Or hold a single one-shot input without an explicit Connect-Re0Bot session:
 Send-Re0Input -Keys @('W') -HoldMs 1500

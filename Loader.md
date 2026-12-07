@@ -10,21 +10,52 @@ All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR)
 * SteamStub encrypts only `.text`. The **import table is intact**, so import (IAT) hooks can go in from `DllMain`. All hooks are IAT hooks on the exe (`src/loader/src/hook.cpp`).
 * Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`; all triggers defer without latching while `.text` is still encrypted.
 * Build check: the loader scans the exe's non-executable sections for `MasterRelease `. The Jan 28 2025 exe contains `MasterRelease Jan 28 2025 16:45:59`. If the build differs, the loader shows a message box once the game runs, still forwards DirectInput, and does nothing else.
-* During deferred init, the loader applies `<game>\biorand\patches.dat` (if present) and then loads `*.asi` files in the game folder.
+* At startup (in `DllMain`, before the file hooks go in) the loader loads the mods (see [Mods](#mods)). During deferred init it applies `patches.dat` from the mods (if any) and then loads `*.asi` files in the game folder.
 
-## Overlay
+## Mods
 
-When the game reads `<game>\nativePC\<path>` and `<game>\biorand\<path>` exists, the overlay file is used. Writes are never redirected. Hooked: `CreateFileA`, `CreateFileW`, `GetFileAttributesA`, `FindFirstFileA` (exact names only, no wildcards). Delete `biorand\` and `dinput8.dll` to get vanilla back.
+Since [#109](https://github.com/biorand/re0/issues/109) the loader reads everything from `<game>\mods\`. Source: `src/loader/src/mods.cpp` (Windows side) and `src/loader/src/mod_format.h` (zip reader, inflate, load order; tested by `src/loader/test/mod_format_test.cpp`).
 
-Verified in game: a copy of `arc\room\tr\tr07.arc` with every entry recompressed by our ARC writer, placed at `biorand\arc\room\tr\tr07.arc`. The redirect is logged and the first room renders and plays normally.
+A seed zip holds only:
+
+```
+dinput8.dll
+mods/
+  biorand.zip
+```
+
+Installing a seed (extract into the game folder, overwrite) replaces `mods\biorand.zip` as a whole, so no file of an older seed is left behind.
+
+**What is a mod.** Every `.zip` file and every folder in `<game>\mods\`. Names that start with `.` (the `.cache` folder, hidden files) are skipped, and so are loose files that aren't zips (logged as `mods: ignoring <name>`).
+
+**Layout of a mod.** It mirrors the game folder:
+
+| Path in the mod | What |
+|-----------------|------|
+| `nativePC\<path>` | Replaces `<game>\nativePC\<path>` (whole files, e.g. `nativePC\arc\arrange\loctbl.arc`, `nativePC\arc\scene\tr02.arc`). |
+| `patches.dat` | [Memory patches](#memory-patches). |
+| `start.ini` | [Seed start room](#seed-start-room-startini). |
+| anything else | Ignored by the loader. A seed has `biorand-re0.json` (seed, config, version) and `log.txt` (spoiler log) here. |
+
+**Load order.** Mods load in name order: case-insensitive (ASCII), with names that differ only in case ordered ordinally, so the order never depends on the file system. A later mod wins on the same file, and every such conflict is logged: `mods: conflict: nativePC\arc\x.arc is in a.zip and b; using b`. This applies to `patches.dat` and `start.ini` too: only the last mod's file is used, they are not merged. A zip and a folder with the same base name are two mods (`biorand` sorts before `biorand.zip`).
+
+**Zip mods** are extracted to `<game>\mods\.cache\<zip name without .zip>\` and used from there. The cache has a stamp file, `.biorand-cache`, with the zip's size and modified time (and a cache format version); the cache is rebuilt whenever they change. The stamp is written last, so an extraction that was cut short is redone at the next start. Cache folders of zips that are gone are deleted. Supported: one-disk zips with stored (0) and deflate (8) entries, UTF-8 or code page 437 names, data descriptors. Not supported: zip64, encryption, other methods. Every entry is CRC-checked. Entry names that could land outside the cache or alias another name on Windows (absolute paths, drive letters, `:`, empty, `.` or `..` segments, `<>"|?*` and control characters, segments ending in `.` or space, device names such as `CON` or `NUL`) are skipped with a warning. Any other error (bad zip, CRC mismatch, write failure) drops that mod (logged as `mods: error: ...`) and deletes its partial cache. Limits: 1 GiB per zip, 512 MiB per entry, 4 GiB per zip in total, 100,000 files per mod. The cache needs a writable game folder.
+
+**Redirection.** The file list of all mods is taken once at startup. When the game reads `<game>\nativePC\<path>` and a mod has `nativePC\<path>`, the mod's file is used (the folder mod's file, or the copy in `mods\.cache\`). Writes are never redirected. Hooked: `CreateFileA`, `CreateFileW`, `GetFileAttributesA`, `FindFirstFileA` (exact names only, no wildcards). A file edited in a folder mod while the game runs is picked up; a file added while it runs is not.
+
+**The old `biorand\` folder.** Seeds before #109 put an overlay in `<game>\biorand\`. It is no longer read. If it exists, the log says `warning: <game>\biorand is from an older BioRand version and is no longer used (seeds now go in mods\). Delete the biorand folder.`
+
+**Uninstall.** Delete `dinput8.dll` and the `mods` folder.
+
+Verified in game (with the pre-#109 `biorand\` overlay, which used the same redirection hooks): a copy of `arc\room\tr\tr07.arc` with every entry recompressed by our ARC writer. The redirect is logged and the first room renders and plays normally.
 
 ## Memory patches
 
-For data or code that lives inside `re0hd.exe` (Jan 28 2025, image base `0x00400000`, no ASLR), the generator writes `<game>\biorand\patches.dat` via `MemoryPatchFile` / `ModBuilder.MemoryPatches` (`src/BioRand.RE0/Mod/`) and the loader applies it from `src/loader/src/patches.cpp` during `RunDeferredInit()` (after SteamStub unpacks `.text`, before `*.asi` plugins load).
+For data or code that lives inside `re0hd.exe` (Jan 28 2025, image base `0x00400000`, no ASLR), the generator writes `patches.dat` at the root of the mod (`mods/biorand.zip`) via `MemoryPatchFile` / `ModBuilder.MemoryPatches` (`src/BioRand.RE0/Mod/`) and the loader applies it from `src/loader/src/patches.cpp` during `RunDeferredInit()` (after SteamStub unpacks `.text`, before `*.asi` plugins load).
 
 **Status:** verified in game ([#22](https://github.com/biorand/re0/issues/22)); see [Verified in game](#verified-in-game-22) below.
 
-### `biorand/patches.dat` binary format (`BRPT` v1)
+### `patches.dat` binary format (`BRPT` v1)
 
 All multi-byte integers are **little-endian**. All addresses are 32-bit virtual addresses in `re0hd.exe` (`0x00400000` base).
 
@@ -61,11 +92,11 @@ Validation limits (enforced identically by `src/loader/src/patch_format.h` and `
 3. **Two-pass all-or-none validation and apply**:
    * **Pass 1 (validate)**: Checks every entry is non-overlapping, lies wholly within a single readable non-discardable `.text`, `.rdata`, or `.data` section, does not overlap `IMAGE_DIRECTORY_ENTRY_IAT`, and matches its mandatory `expected` bytes in memory. Any failure logs `patches: entry N ...; skipping all M patches` and writes nothing.
    * **Pass 2 (apply)**: Writes each validated patch via `WriteMemory` (`VirtualProtect` `PAGE_EXECUTE_READWRITE` → `memcpy` → restore protection with warning log on failure → `FlushInstructionCache`) and logs `patch[N] 0x...` followed by `patches: applied all M patches` (rolling back earlier entries if a mid-apply write fails).
-4. **Safe failure & logs**: Missing or malformed `biorand\patches.dat` logs to `biorand.log` and skips patching without crashing the game. Grep `biorand.log` for `patches:` (file-level summary/validation skip) and `patch[` (`patch[N] 0xADDRESS (N bytes, .section): applied (...)`).
+4. **Safe failure & logs**: Missing (`patches: no mod has a patches.dat`) or malformed `patches.dat` logs to `biorand.log` and skips patching without crashing the game. Grep `biorand.log` for `patches:` (file-level summary/validation skip) and `patch[` (`patch[N] 0xADDRESS (N bytes, .section): applied (...)`).
 
 ### Verified in game (#22)
 
-Jan 28 2025 exe, loader from `staging` at `b24876d`. Each `patches.dat` was written with `MemoryPatchFile.Write` (the generator's writer), except the overlap, overflow and truncated cases: the writer refuses those, so they were written byte by byte. After start-up the patched bytes were read back with `ReadProcessMemory`.
+Jan 28 2025 exe, loader from `staging` at `b24876d`, before #109: `patches.dat` was read from `<game>\biorand\`, and the log lines below still say `biorand\patches.dat` (they now say `patches.dat`, after `patches: patches.dat from <mod>`). Each `patches.dat` was written with `MemoryPatchFile.Write` (the generator's writer), except the overlap, overflow and truncated cases: the writer refuses those, so they were written byte by byte. After start-up the patched bytes were read back with `ReadProcessMemory`.
 
 The test patch replaces the UTF-16 string `Resident Evil 0` at `.rdata 0x00CB49F8` (30 bytes, the start of `Resident Evil 0 / biohazard 0　HD REMASTER`) with `BIORAND PATCH 0`. The window title did **not** change, so the title comes from somewhere else (the same text is in `.rsrc`, in the version info). The ASCII `Resident Evil 0` at `0x00CE7978` is only pushed at `0x0061334B`, and patching it didn't change the title either. Nothing visible depends on either string, so the check is the bytes in memory plus a normal new game.
 
@@ -79,7 +110,7 @@ The test patch replaces the UTF-16 string `Resident Evil 0` at `.rdata 0x00CB49F
 | Out of range | title string + `0xFFFFFFF0` (32 bytes) | `patches: invalid biorand\patches.dat (patch address + size overflows 32-bit address space, 164 bytes); skipping all patches` | unchanged |
 | Truncated | one entry cut after 40 bytes | `patches: invalid biorand\patches.dat (truncated patch byte payload, 40 bytes); skipping all patches` | unchanged |
 
-In every case the patch pass ran at `deferred init (game code running)`, about 0.7 s after load. Because `patches.dat` sits in `biorand\`, the overlay also lists it at start-up (`overlay file: patches.dat (N bytes)`); the game never opens it. That is harmless.
+In every case the patch pass ran at `deferred init (game code running)`, about 0.7 s after load.
 
 ## `biorand.log`
 
@@ -87,18 +118,23 @@ Written to the game folder and truncated at each start. Each line has the second
 
 ```
 [     0.000  1417136] exe build: MasterRelease Jan 28 2025 16:45:59 (supported)
-[     0.000  1417136] overlay folder: <game>\biorand\ (present)
-[     0.000  1417136] overlay file: arc\room\tr\tr07.arc (1162082 bytes)
+[     0.000  1417136] mods: biorand.zip: extracting to <game>\mods\.cache\biorand
+[     0.000  1417136] mods: biorand.zip: extracted 3 files (2214805 bytes)
+[     0.000  1417136] mods: 1. biorand.zip (zip, 3 files)
+[     0.000  1417136] mod file: nativePC\arc\arrange\loctbl.arc (biorand.zip)
+[     0.000  1417136] mods: 1 mods, 3 files
 [     0.000  1417136] hook CreateFileA: ok
 [     0.578  1421812] deferred init (game code running)
-[    39.718  1426708] GetFileAttributesA <game>\nativePC\arc\room\tr\tr07.arc -> overlay <game>\biorand\arc\room\tr\tr07.arc
-[    39.718  1430248] redirect <game>\nativePC\arc\room\tr\tr07.arc -> <game>\biorand\arc\room\tr\tr07.arc
-[    39.718  1430248] room arc: tr\tr07.arc
+[     0.578  1421812] patches: no mod has a patches.dat
+[    39.718  1426708] GetFileAttributesA <game>\nativePC\arc\arrange\loctbl.arc -> overlay <game>\mods\.cache\biorand\nativePC\arc\arrange\loctbl.arc
+[    39.718  1430248] redirect <game>\nativePC\arc\arrange\loctbl.arc -> <game>\mods\.cache\biorand\nativePC\arc\arrange\loctbl.arc
 [    39.734  1421812] room load: tr07
 [    48.422  1421812] room=tr07
 ```
 
-Lines you can grep for: `exe build:`, `overlay file:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `spawn:` (debug spawn log), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
+(Illustrative; the numbers vary. At the next start with the same zip, `mods: biorand.zip: cache is up to date` replaces the two extraction lines.)
+
+Lines you can grep for: `exe build:`, `mods:` (mod list, cache, conflicts, errors), `mod file:` (the first 200 files the mods provide), `warning:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `spawn:` (debug spawn log), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
 
 ## Room tracking (always on)
 
@@ -120,24 +156,24 @@ Other addresses (Jan 28 2025):
 * `sPlayer*` at `0xDCBF3C`. The focused player is at `+0x2C`, and its position (`float[3]`) is at player `+0x40`. The position is in world units: an arrange (`.loc2`) record's position plus a per-room offset. In `tr05` that offset is about `x + 2667`, with `z` unchanged. The partner is at `sPlayer+0x3C` (0 when alone). The player's rotation is a quaternion `(x, y, z, w)` at player `+0x50`: heading `yaw = 2·atan2(y, w)`, and **W** moves along `(sin yaw, cos yaw)` in `(x, z)`; **A** raises the heading, **D** lowers it. Verified while testing doors ([#32](https://github.com/biorand/re0/issues/32)).
 * Room phase while playing: `*(int*)(sRoomControl+0xCC)` is `1` (Main); it changes to `4` as soon as a door is opened, before `room load:` is logged. Useful to detect that a door started.
 
-## Seed start room (`biorand/start.ini`)
+## Seed start room (`start.ini`)
 
-The door randomizer ([[Graph Design]] § Door randomization) writes `biorand/start.ini` into the mod:
+The door randomizer ([[Graph Design]] § Door randomization) writes `start.ini` at the root of the mod (`mods/biorand.zip`):
 
 ```
 # BioRand: where a new game starts (door randomizer)
 start=<room>:<entry>
 ```
 
-`start.ini` is part of a seed, not a debug option. The loader reads it at startup whether or not `debug.ini` exists (`LoadStartConfig` in `room.cpp`). On a new game, it does the following:
+`start.ini` is part of a seed, not a debug option. The loader reads it from the mods (the last mod in load order that has one, logged as `start: start.ini from <mod>`) at startup, whether or not `biorand-debug.ini` exists (`LoadStartConfig` in `room.cpp`). On a new game, it does the following:
 1. When the player can play in `tr07` (the New Game room) for 1 s, it warps to `pl0f:0`. The entry event there (the plant rejoin) brings Billy into the party.
 2. When the player can play in `pl0f` for 1 s, it warps to the start room.
 
 Both warps use the same mechanism as the debug warp (see "How the warp works"). Without `start.ini`, nothing changes. Log lines start with `start:`.
 
-## Debug options (`debug.ini`)
+## Debug options (`biorand-debug.ini`)
 
-These are for automated in-game tests only. They are **off** unless `<game>\biorand\debug.ini` exists, or the environment variable `BIORAND_DEBUG_INI` names an ini file. The environment variable only helps when you start `re0hd.exe` directly, because Steam does not pass the environment on. Seed zips never contain `debug.ini`: `ModBuilder.AddFile` refuses `biorand/debug.ini`. The harness writes and deletes the file (`Set-Re0Debug`, `Clear-Re0Debug`, `boot-new-game.ps1 -Warp`, see [[Workflow]]).
+These are for automated in-game tests only. They are **off** unless `<game>\biorand-debug.ini` exists (before [#109](https://github.com/biorand/re0/issues/109): `<game>\biorand\debug.ini`), or the environment variable `BIORAND_DEBUG_INI` names an ini file. The environment variable only helps when you start `re0hd.exe` directly, because Steam does not pass the environment on. The file is **never read from a mod**, so no seed or other mod can turn these options (or the [[Bot Channel]]) on. Seed zips never contain it anyway: `ModBuilder.AddFile` refuses any file named `biorand-debug.ini`. The harness writes and deletes the file (`Set-Re0Debug`, `Clear-Re0Debug`, `boot-new-game.ps1 -Warp`, see [[Workflow]]).
 
 The file has `key=value` lines. `#` and `;` comments and `[sections]` are ignored. A room is a code from [[Room IDs]] (`tr05`, `ch0d`) or an index (`5`, `0x70`).
 
@@ -174,8 +210,8 @@ The door load then calls `sRoomControl::changeRoom` (`0x610C60`, `__thiscall(sRo
 **Variant ids** ([#83](https://github.com/biorand/re0/issues/83)): a warp to a `bgchange` variant id (`tr1f:4`) is sent to its base room (`0x61FF70`, logged as `debug: tr1f is a bgchange variant of tr07; warping to tr07:4`), the way doors target rooms. Passing the variant id to `sDoorLoad::request` crashed in `0x401F50` when that variant was already loaded. A warp into the room being played is refused when a flag change since it loaded selects another variant (`skipped (tr07 is loaded as tr07; warp to another room first)`). Details: [Debug Menu § Variant ids](Debug-Menu#variant-ids-83).
 
 **Entry check** ([#71](https://github.com/biorand/re0/issues/71), [#75](https://github.com/biorand/re0/issues/75)): an entry index the room doesn't have used to crash the game. `pl11:1` hit the fatal-error routine `0x401F50` ("array index out of range"; `APPCRASH` at `re0hd.exe+0x1F78`), because `0x61ED50` only checks `entry < 16`. Warps (`warp`, `warp_list`, the debug menu's room jump) now check the entry in two places:
-* **Before `sDoorLoad::request`.** `RequestRoomWarp` first resolves the active `bgchange.bct2` variant via `0x61FE90` (`int __cdecl(int room)`) under SEH, gated on `*0xDCFFFC` (`+0x28` RB-tree head → `+0x04` root) and `*0xDCC014` (`sFlag*`). It checks `WarpRoomProblem` (rejecting missing scene archives such as stub `tr03` → `tr14`) and `SceneEntryCount` (`biorand\scene\<resolved>.bscn` or `nativePC\scene\<resolved>.bscn`, `src/loader/src/scene_format.h`) against that resolved variant, then still passes the canonical `room` to `sDoorLoad::request` (`0x552AE0`). This allows valid entries in expanded variants (`tr07:3..4` via `tr1f`, `sh07:4..5` via `sh20`) and catches out-of-range entries in shrunk variants (`bt02` → `bt06`) even on `0x61E2C0`'s same-room fast path. When `resolved != room`, logs include `(variant <code>)` (for example `debug: warp to tr07:3 (variant tr1f)` or `debug: entry 3 out of range for bt02 (variant bt06, 2 entries in scene\bt06.bscn); using entry 0`).
-* **In the room transition.** After the target scene is loaded, the entry is checked against the loaded scene's count. That count is at `scene+0x9F24` and also catches `bgchange` variants or overlay `.bscn` mismatches on cross-room transitions.
+* **Before `sDoorLoad::request`.** `RequestRoomWarp` first resolves the active `bgchange.bct2` variant via `0x61FE90` (`int __cdecl(int room)`) under SEH, gated on `*0xDCFFFC` (`+0x28` RB-tree head → `+0x04` root) and `*0xDCC014` (`sFlag*`). It checks `WarpRoomProblem` (rejecting missing scene archives such as stub `tr03` → `tr14`) and `SceneEntryCount` (`nativePC\scene\<resolved>.bscn` from the mods, else from the game folder, `src/loader/src/scene_format.h`) against that resolved variant, then still passes the canonical `room` to `sDoorLoad::request` (`0x552AE0`). This allows valid entries in expanded variants (`tr07:3..4` via `tr1f`, `sh07:4..5` via `sh20`) and catches out-of-range entries in shrunk variants (`bt02` → `bt06`) even on `0x61E2C0`'s same-room fast path. When `resolved != room`, logs include `(variant <code>)` (for example `debug: warp to tr07:3 (variant tr1f)` or `debug: entry 3 out of range for bt02 (variant bt06, 2 entries in scene\bt06.bscn); using entry 0`).
+* **In the room transition.** After the target scene is loaded, the entry is checked against the loaded scene's count. That count is at `scene+0x9F24` and also catches `bgchange` variants or mod `.bscn` mismatches on cross-room transitions.
 
 Where the entry list lives, and how the second check hooks the transition: [Debug Menu § Entry points](Debug-Menu#entry-points-71). Verified: `warp=pl11:1` now loads `pl11:0` and the game keeps running.
 
@@ -184,7 +220,7 @@ Where the entry list lives, and how the second check hooks the transition: [Debu
 
 ## Debug menu (always on)
 
-F5 opens a menu over the game in every seed, with or without `debug.ini`: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/debugmenu.cpp` and `debugdraw.cpp`. For it, the loader always installs:
+F5 opens a menu over the game in every seed, with or without `biorand-debug.ini`: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/debugmenu.cpp` and `debugdraw.cpp`. For it, the loader always installs:
 
 * the `sGameTool::move` slot (`0xCB4CB4 + 0x24`), for the menu logic;
 * `IDirect3DDevice9::Present` and `Reset`, for drawing;
@@ -196,7 +232,7 @@ The log shows `debug menu: on (key 0x74) ...` and one line per hook, then one `d
 
 ## Spawn log (debug only)
 
-With `debug.ini`, the loader logs what the game placed in each room: once per room load, after the room has been playable for `spawn_log_delay_ms` (default 1000; time in events doesn't count), so that enemies a room script turns on at entry are included. `spawn_log=0` turns it off. Source: `src/loader/src/spawn.cpp`, called from the `cRoomPhaseMain::update` hook on the game thread. Without `debug.ini` nothing of this runs.
+With `biorand-debug.ini`, the loader logs what the game placed in each room: once per room load, after the room has been playable for `spawn_log_delay_ms` (default 1000; time in events doesn't count), so that enemies a room script turns on at entry are included. `spawn_log=0` turns it off. Source: `src/loader/src/spawn.cpp`, called from the `cRoomPhaseMain::update` hook on the game thread. Without `biorand-debug.ini` nothing of this runs.
 
 ```
 spawn: begin tr05 records=7 units=5 table_units=4 other_units=0
@@ -227,7 +263,7 @@ All reads are bounds-checked and done under SEH; a fault logs `spawn: error: rea
 ## How the engine opens files (observed)
 
 * All game data goes through **`CreateFileA` with absolute paths** (`<game>\nativePC\...`). `CreateFileW` and `FindFirstFileA` were not called during boot or a new game.
-* For each resource the **main thread** first calls `GetFileAttributesA`, then a **loader thread** opens the file with `CreateFileA`. The overlay therefore has to answer `GetFileAttributesA` too, and it does.
+* For each resource the **main thread** first calls `GetFileAttributesA`, then a **loader thread** opens the file with `CreateFileA`. The mod redirection therefore has to answer `GetFileAttributesA` too, and it does.
 * The engine probes some optional files that don't exist, e.g. `sa\DX9\Startup.arc`, `sa\DX9\Title.arc`, `sa\DX9\Game.arc`, `sa\DX9\StageTr.arc`, `sound\se\system\snd_dummy.srqr`. These are harmless.
 * Settings live in `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini` (display, key bindings). The game checks that folder at startup.
 

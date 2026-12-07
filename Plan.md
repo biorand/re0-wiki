@@ -35,7 +35,7 @@ biorand/re0 (standalone, public)
 * **Modelled on biorand/classic `staging` branch** (RE1 cloud port): Inventory → Door → Lock → Key+Item → Enemy pipeline, the config keys `items/distribution/*`, `enemies/*`, `doors/segments`, and the tags `save`, `box`, `safe`, `segment-end`. Classic's classes are copied and adapted, not referenced.
 * **Key-item logic**: the map JSON is converted to a graph with `GraphBuilder` and solved with `GenerateRoute(seed)` from BioRand.Common.
 * **Billy / Rebecca**: new `character(rebecca|billy)` requirement kind, plus "together" flags for split and rejoin story beats. See [[Graph Design]].
-* **Output**: `biorand-re0-<seed>.zip` (`dinput8.dll` plus a `biorand/` overlay that mirrors `nativePC/`) and `log.html`.
+* **Output**: `biorand-re0-<seed>.zip` (`dinput8.dll` plus the mod `mods/biorand.zip`, whose `nativePC/` mirrors the game's; originally a `biorand/` overlay, changed in [#109](https://github.com/biorand/re0/issues/109), see [Loader § Mods](Loader#mods)) and `log.html`.
 
 ## Loader (`dinput8.dll`)
 

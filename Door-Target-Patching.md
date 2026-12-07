@@ -11,7 +11,7 @@ The engine loads `.bes2` room scripts (`rEventScript`, type hash `0x714EC77C`) *
 
 * As established in [Game Data Layout § Loose files vs arc contents](Game-Data-Layout#loose-files-vs-arc-contents-answered-biorandre07) (`biorand/re0#7`), `sResource::create` (`0x74D5E0`) registers every `.arc` entry via `sResource::getOrCreate` (`0x74F620`) when `arc\scene\<room>.arc` loads, and returns the already-registered resource without ever probing loose `nativePC/event/*.bes2`.
 * Across all **2,903** `.arc` archives in `nativePC/` (**2,728** under `nativePC/arc/` and **175** under `nativePC/sa/`), `.bes2` files exist **only** inside `nativePC/arc/scene/*.arc` (**218** entries across **159** gameplay scene archives: **159** main-game + **59** Leech Hunter `*b.bes2`). All **152** unique `.bes2` scripts (`109` main-game + `43` Leech Hunter) are byte-identical between `nativePC/event/*.bes2` and `nativePC/arc/scene/*.arc`.
-* **Overlay delivery (`[[Loader]]`)**: Patch the `.bes2` entry inside the scene `.arc` via `ArcFile.Builder` (keeping all untouched entries' compressed streams byte-identical) and write the rebuilt archive to `<game>\biorand\arc\scene\<room>.arc`. Loose files in `biorand\event\*.bes2` are ignored.
+* **Overlay delivery (`[[Loader]]`)**: Patch the `.bes2` entry inside the scene `.arc` via `ArcFile.Builder` (keeping all untouched entries' compressed streams byte-identical) and write the rebuilt archive to `nativePC/arc/scene/<room>.arc` in the mod (`mods/biorand.zip`, see [Loader § Mods](Loader#mods); before [#109](https://github.com/biorand/re0/issues/109) this was `<game>\biorand\arc\scene\<room>.arc`). Loose `nativePC\event\*.bes2` files are ignored.
 
 ---
 
