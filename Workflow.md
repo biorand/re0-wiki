@@ -69,6 +69,31 @@ Then run, and stop it with Ctrl+C:
 
 The script builds `src/biorand-re0` (Release) and runs `biorand-re0 agent <apiUrl> -k <key> -i <game dir> --beta`. On start the agent registers with the server, which stores the randomizer's config definition on the game and creates a **Default** profile. It then sends heartbeats, takes queued seeds, generates them and uploads the assets. Check that it is connected with the beta admin generator list, or queue a seed on the site and watch the agent's log.
 
+### Hosted beta agent (`staging` branch)
+
+A beta agent also runs on the BioRand server, so seeds can be generated without a local agent. It is deployed by hostorca from the `staging` branch: every push to `staging` is picked up by the server's poller within a minute, rebuilt and restarted. A build or start that fails is rolled back to the previous deployment.
+
+```sh
+git push origin main:staging     # deploy what is on main
+```
+
+`staging` is a deploy branch. It normally points at `main`. To try a change on beta before merging, push that branch to `staging` instead (`git push -f origin <branch>:staging`), and put `main` back afterwards.
+
+The image is described in the repository:
+- `Dockerfile` builds `biorand-re0` (single file, Alpine). The build context is the repo root including the `lib/biohazard-utils` submodule.
+- `.hostorca/compose.yml` runs `biorand-re0 agent "$AGENT_ENDPOINT" -k "$AGENT_KEY" -i "$AGENT_DATA" $AGENT_BETA`. The four values are instance settings kept in the server's hostorca configuration, never in the repository. `AGENT_ENDPOINT` is the beta API, `AGENT_BETA` is `--beta`, `AGENT_KEY` is the generator API key, and `AGENT_DATA` is `/root/.biorand/re0`.
+- The loader `dinput8.dll` is embedded from `src/BioRand.RE0/data/dinput8.dll` if it is in the build context. How the server build gets it is tracked in [#36](https://github.com/biorand/re0/issues/36).
+
+**Game data.** The agent reads vanilla game files from `AGENT_DATA`, a directory laid out like the game folder. It lives in the instance's persistent `.biorand` volume on the server, which is mounted at `/root/.biorand`. Game files are never put in the image or the repository. Today it holds only:
+
+```
+.biorand/re0/nativePC/arc/arrange/loctbl.arc
+```
+
+To add a file (for example `nativePC/arc/scene/*.arc` for door randomization), copy it from a vanilla install to the same relative path under `.biorand/re0/` in the instance's directory on the server, then restart the instance (`hostorca restart <instance>`). This needs access to the server; ask an admin. Nothing in the repository changes.
+
+**Checking it.** The container log shows `Registered as agent <id>` and `Waiting for next rando to generate...`, then one line per seed. The beta admin generator list shows it like any other agent.
+
 ### Walking the train route (`tr07` → `tr06` → `tr02` → `tr05`)
 
 Used to check pickups near the start of a Normal game. Generate the seed with `--test-only-remove-enemies tr06` (see `tools/README.md`) so the walk is safe.
