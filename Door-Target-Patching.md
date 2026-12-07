@@ -1,7 +1,7 @@
 # Door Target Patching
 
 > [!NOTE]
-> **Verification status (Jan 28 2025 build, `MasterRelease Jan 28 2025 16:45:59`, base `0x400000`, no ASLR)**: All script opcodes, `.arc` duplications, `.bds2`/`.bscn`/`bgchange.bct2` formats, and byte-clean `.arc` rebuilds are verified statically against the shipped game files and `IntelOrca.Biohazard.Mt.EventScript` ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13), follow-up [biohazard-utils#16](https://github.com/biorand/biohazard-utils/pull/16)). **In-game:** the door randomizers patched scripts were verified in game ([#32](https://github.com/biorand/re0/issues/32)): within and across stages, `bgchange` variants, paired returns, coop partner, solo, save/load. See [Graph Design § Verified in game](Graph-Design#verified-in-game).
+> **Verification status (Jan 28 2025 build, `MasterRelease Jan 28 2025 16:45:59`, base `0x400000`, no ASLR)**: All script opcodes, `.arc` duplications, `.bds2`/`.bscn`/`bgchange.bct2` formats, and byte-clean `.arc` rebuilds are verified statically against the shipped game files and `IntelOrca.Biohazard.Mt.EventScript` ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13), follow-up [biohazard-utils#16](https://github.com/biorand/biohazard-utils/pull/16)). **In-game:** the door randomizers patched scripts were verified in game ([#32](https://github.com/biorand/re0/issues/32)): within and across stages, `bgchange` variants, paired returns, coop partner, solo, save/load. See [Graph Design § Verified in game](Graph-Design#verified-in-game). **Sealing a door** (§ 10) is checked statically only and still needs an in-game check.
 
 ---
 
@@ -204,3 +204,35 @@ EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneA
    * `biorand.log` logs the redirect of `arc\scene\tr07.arc`.
    * The transition loads `tr05` (`mEntry[0]`) instead of `tr06`.
    * Observe whether leaving `tr07` T01's `Flag 73 == 0` prelude (`PlayerPause`, `CharPause`, `FadeOut_Wait 0.5`, `scene_disp_off`) intact produces a clean arrival in `tr05` (confirming `changeRoom` resets display/pause state automatically) or leaves display/controls paused (requiring prelude bypass on unguarded `door` rewiring).
+
+---
+
+## 10. Sealing a door
+
+The door randomizer ([[Graph Design]] § Door randomization, [#101](https://github.com/biorand/re0/issues/101)) leaves some doors with nowhere to go in a seed. Such a door is **sealed**: examining it shows the game's common "It is locked." message and nothing else.
+
+> [!WARNING]
+> **Not verified in game yet.** Everything below is checked statically against the shipped files of the Jan 28 2025 build. What to check in game is listed in [Graph Design § Verified in game](Graph-Design#verified-in-game).
+
+### Method
+
+1. The sealed door must be run by **exactly one trigger**, with condition `31` (`DoorInteract`, the player examines the door), and that trigger must reach **no other door** (`EventScriptFile.Builder.FindDoorsReachableFromTrigger`). Every slot the door randomizer can seal satisfies this (game-data test `Slots_RunByOneExaminedTrigger_LockedAsInTheTable`); the patcher throws otherwise.
+2. Two instructions are **appended** at the end of the bytecode:
+
+   ```text
+   mes_common 14, 0   ; 0x033, U1U1: 00 33 0E 00
+   exit               ; 0x005
+   ```
+
+3. The trigger's code offset (`+0x04` of its 16-byte entry in the trigger table) is pointed at the `mes_common`.
+
+Nothing else changes: the door's own opcode and every other instruction stay at their offsets (appending moves nothing), the header and the trigger count are unchanged, and only the 4 code-offset bytes of the sealed door's trigger differ in the existing bytes. Key checks, `UseKey`, flag writes and the door animation of the old trigger body no longer run, so a sealed locked door never asks for its key. Retargeted doors in the same script are patched as before (§ 3); the message block is added once per script, whatever the number of sealed doors in it.
+
+### Why `mes_common 14`
+
+* `mes_common` (`0x033`, handler `0x578580`, signature `U1U1`) shows a message from `message_commonmsg` instead of the room's own message file (`mes`, `0x031`, handler `0x5780B0`). The common message file is `message\message_commonmsg_<lang>` (`.gmd`) in `nativePC/arc/message/msg_<lang>.arc`, 153 messages in every language.
+* Message **14** is the plain lock message in all 8 languages: `<CNTR>It is locked.` (eng), `C'est fermé.` (fre), `Verschlossen.` (ger), `È chiusa.` (ita), `No se puede abrir.` (spa), `カギが掛かっている` (jpn), `锁住了。` (chS), `鎖住了。` (chT).
+* Vanilla scripts only use `mes_common 16, 0` (the "You don't seem to need this key anymore. Throw it away?" prompt after a key's last use), 9 times: `ch04` `0x34D`, `sh01` `0x28A`, `sh0c` `0x289`, `sh15` `0x22A`, `tr02` `0x34C`, `tr07` `0x227`, `tr0c` `0x14C`, and the Leech Hunter `sh01b` `0x1F5`, `sh0cb` `0x204`. So the opcode works from a door trigger, and the second operand is `0` in every use. Message 14 itself is not used by any script; vanilla locked doors show their room's own line with `mesSE`. A generic message that any room can show is what a sealed door needs, since it is in a room whose own text has no line for it.
+* A trigger with code offset `0` is disabled ([[Room Script Format]]), which would also make the door do nothing, but silently: the player could not tell a sealed door from scenery. Showing a message keeps the door examinable.
+
+Library: `DoorScriptPatcher.Patch` (`src/BioRand.RE0/Mod/DoorScriptPatcher.cs`) does all of this with `EventScriptFile.Builder` (`EventScriptBuilderInstruction.Create(EventScriptOpcode.mes_common, (byte)14, (byte)0)`, `trigger.Target = message`). Unit test: `DoorScriptPatcherTests.Patch_SealedDoor_PointsItsTriggerAtTheLockedMessage`; game-data test: `DoorGameDataTests.PatchedSceneArcs_OnlyChangeDoorTargetsAndSealedTriggers`.

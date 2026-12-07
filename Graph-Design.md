@@ -140,7 +140,7 @@ Fixed keys use group bits too, above the split side bits. With `S` splits, bit `
 
 `Re0Randomizer` → `Re0Generator.Generate(map, config, seed)`:
 
-0. **Door randomizer** (only with `doors/randomize`): reconnects doors and returns a copy of the map with the new targets. The key randomizer runs on that copy. See [Door randomization](#door-randomization).
+0. **Door randomizer** (only with `doors/randomize`): builds a new map from room nodes and returns a copy of the map with only the seed's rooms, the new targets and without sealed doors. Keys, items and enemies are placed on that copy. See [Door randomization](#door-randomization).
 1. **Key randomizer**: `KeyGraph.Build(map)` (validates the map first), then `graph.GenerateRoute(seed, RouteFinderOptions)`. It fails with `RandomizerUserException` after 1000 dead ends, if not all nodes are visited, or if `RouteSolver` reports a possible softlock. Output: key placements in route order.
 2. **Item randomizer** (classic `ItemRandomizer`): one weapon per enabled weapon group, skipping groups already in a starting inventory. The rest is ammo, health and ink by distribution weight, with ammo only for weapons that are placed or in an inventory, stack sizes from config, and anything left empty. Optional locations come last.
 3. **Enemy randomizer**: in-place type changes of the vanilla Normal enemy records (see [Enemy randomizer](#enemy-randomizer)).
@@ -248,81 +248,132 @@ The behaviour still needs to be checked in game.
 
 ## Door randomization
 
-Experimental and off by default. Code: `src/BioRand.RE0/Doors` (`DoorRules`, `DoorRandomizer`, `DoorTable`) and `src/BioRand.RE0/Mod/DoorScriptPatcher.cs`. It is modelled on classic `staging`'s `DoorRandomizer`, adapted to what RE0 allows.
+Experimental and off by default. Code: `src/BioRand.RE0/Doors` (`DoorRules`, `DoorNodes`, `DoorRandomizer`, `DoorTable`), `src/BioRand.RE0/Mod/DoorScriptPatcher.cs` and `src/BioRand.RE0/Randomization/RouteCheck.cs`. It follows classic BioRand's door randomizer (`staging`): the map is cut into room nodes, and each story segment is rebuilt from its start node to its end node with as many other nodes as the options ask for ([#101](https://github.com/biorand/re0/issues/101)). The first version ([#69](https://github.com/biorand/re0/issues/69)) only swapped doors inside the vanilla topology, and small `doors/rooms` values changed nothing.
 
 | Key | Default | |
 |-----|---------|-|
 | `doors/randomize` | `false` | Turns door randomization on. |
-| `doors/mode` | `coop` | `coop` uses every eligible room. `solo` only uses rooms where Rebecca alone is needed (see below). |
-| `doors/rooms` | `1.0` | Fraction of the eligible rooms whose doors are shuffled. A door is shuffled when both of its rooms are picked. |
+| `doors/mode` | `coop` | `coop` uses every slot. `solo` only reconnects rooms where Rebecca alone is needed (see below). |
+| `doors/rooms` | `1.0` | Fraction of the nodes that can be left out (not a segment's start or end node, and not needed by one) that the seed includes. `0` is the smallest map that still has every story room, `1` uses as many rooms as fit. |
+
+With `doors/randomize` off the door stage does not run, and the zip, spoiler log and spoiler JSON are byte-identical to a build without it (apart from the build version).
 
 ### What RE0 allows, compared with classic
 
-A door can only be retargeted: the target room and entry operands of its `door` opcode in the room's `.bes2` (see [[Door Target Patching]]). It can not be locked, sealed or given a new lock without rewriting the room's script logic. So, unlike classic:
+* **Retarget**: the target room and entry operands of a `door` opcode in the room's `.bes2` (see [[Door Target Patching]]).
+* **Seal**: a door that leads nowhere in a seed has its trigger pointed at "It is locked." ([[Door Target Patching]] § 10). This needs an in-game check.
+* **No new locks**: a lock is a script's key or flag check, which can not be added to a door without rewriting its logic. So there is no `locks/random` and no classic `DistributeLocks`. A lock moves with its door: the side whose script checks the key or flag keeps the requirement wherever that door now leads; the other side opens freely.
+* **Segments are the story's**: the no-return points (the train crash, the cable car split, the plant rejoin, the escape) can not move, so there is no `doors/segments` option.
 
-* Every room stays in the game, and every shuffled door is connected to another shuffled door. There are no sealed doors and no `locks/random`.
-* Locks stay on their vanilla doors. A locked door is never shuffled, and the key randomizer runs again on the new graph. Classic's lock priority (a lock on the way to the segment end) has nothing to do here.
-* Segments are fixed by the story, at the no-return points. Classic's `doors/segments` picks which `segment-end` rooms end a segment. RE0 can not move those, so there is no `doors/segments` option.
+### Slots: the doors that can be reconnected
 
-### Eligible doors (the safe set)
+A slot is one side of a vanilla door. A door gives two slots (one per side) only if, on both sides:
 
-A door is shuffled only if all of these hold, on both sides of the door:
-
-* Both sides are plain doors (`kind` none, no `requires`) between two different rooms, and each room has exactly one door to the other.
-* The script door is one `door` opcode (not `door_camera` or `door_no_fade_out`), with a door model (model 0 is a fade, lift, vent or cutscene), run by a trigger the player examines (condition 31). Its target is the other room, so the two doors pair up, and the entry next to each door is the entry the other side leads to.
+* It is a door of the map (`kind` none, with a door id) between two different rooms that are not excluded, and each room has exactly one door to the other.
+* The script door is one `door` opcode (not `door_camera` or `door_no_fade_out`) with a door model (model 0 is a fade, lift, vent or cutscene), run by one trigger the player examines (condition 31). No other door shares the trigger's zone (`sh07`'s one trigger picks `sh1d` or `sh1c` by story flag). The trigger runs no cutscene, pause or partner opcode first. Five doors that do are listed in `DoorRules.ExcludedDoors`: `sh12` → `sh11` (`InRoomCheck`), `sh1f` → `sh00` (first-visit cutscene), `dm04` → `dm05` (`scene_disp_off`), `dm09` → `dm0a` (`InRoomCheck`) and `dm0a` → `dm09` (`SubAreaCheck`).
+* Every map requirement is explained by a lock in exactly one side's own script (`kind: locked` or a `lockFlag` in the door table). A requirement no script checks is the room's geometry (water, a fence, a bridge) and stays with the vanilla door. A lock both sides check (`dm00` ↔ `dm01`, the basement power) is one shared lock, so that door stays too.
+* The door is not on a timed run. Billy's 5:00 run to the basement rescue goes `dm0b` → `dm03` → `dm00` → `sh00` → `sh01` → `sh06` → `dm04` → `dm05`, and the doors between those rooms stay.
 * Neither room is excluded:
-  * **Whole stages.** The **train**: the New Game doors run cutscenes, Billy joins in `tr0f`, and the timed brake run (3:30) goes back through the train from `tr00` to `tr0a`. The **factory** (`bt*`): Rebecca's side of the cable car split, the elevator and turntable rooms, and `bt02`'s variants have fewer entry points (see [[Door Target Patching]] § 5).
-  * **Story, boss, lift and elevator rooms**: `sh07` (one trigger goes to `sh1d` or `sh1c` by story flag), `sh09` (cargo lift), `sh0e` (two floors joined by Billy's lift), `sh1d` (Centurion and the cage split), `sh1e` (crash arrival and factory elevator), `dm02`, `dm05`, `dm0b` (basement split), `ch00` (gate and elevator), `ch01` (bat boss and Hookshot), `ch03` and `ch0c` (cable car), `ch04` (three floors not connected inside the room), `ch05` (cage and ladder bay), `ch20` (elevator), `pl0b`, `pl11`, `pl13`, `pl19`, `pl20` (gondolas, platform lifts and elevators), `pl0f` (rejoin cutscene), `pl16` (changes with the floodgate), `pl17` (Queen Leech), `pl18` (end) and `pl21` (cutscene door before the final boss).
-  * **Rooms split into several map nodes** (`tr0c`, `tr11`, `ch00`, `ch05`, `sh09`, and the plant rooms Rebecca visits alone during the cable car split): one script serves several nodes.
-  * The begin and end rooms, rooms tagged `segment-end`, and single-character (`character` or `split`) rooms.
-* The door is not on a **timed run**. Billy's 5:00 run to the basement rescue goes `dm0b` → `dm03` → `dm00` → `sh00` → `sh01` → `sh06` → `dm04` → `dm05`, and the doors between those rooms stay vanilla so the run is no longer than in vanilla.
-* The door's trigger runs no cutscene, pause or partner opcode first. Five doors that do are listed in `DoorRules.ExcludedDoors`: `sh12` → `sh11` (`InRoomCheck`), `sh1f` → `sh00` (first-visit cutscene), `dm04` → `dm05` (`scene_disp_off`), `dm09` → `dm0a` (`InRoomCheck`) and `dm0a` → `dm09` (`SubAreaCheck`). A game-data test checks that no shuffled door's trigger reaches `scene_disp_off`, any pause, `FadeOut_Wait`, `anim_stop`, `TraceOn`/`TraceOff`, `SubAreaCheck`, `CharChange2`, `SubDelete`, `SubMove`, `InRoomCheck`, `PlayerCheck`, `TimeAttack`, `PlayMovie` or `Demo_Start`.
+  * **Whole stages.** The **train** (New Game cutscene doors, Billy joining in `tr0f`, the 3:30 brake run from `tr00` to `tr0a`) and the **factory** (`bt*`, Rebecca's side of the cable car split, the elevator and turntable rooms).
+  * **Story, boss, lift and elevator rooms**: `sh0e` (two floors joined by Billy's lift), `sh1e` (crash arrival and factory elevator), `dm02`, `dm05`, `dm0b` (basement split), `ch00` (gate and elevator), `ch01` (bat boss and Hookshot), `ch03` and `ch0c` (cable car), `ch04` (three floors not connected inside the room), `ch05` (cage and ladder bay), `ch20` (elevator), `pl0b`, `pl11`, `pl13`, `pl19`, `pl20` (gondolas, platform lifts and elevators), `pl0f` (rejoin cutscene), `pl16` (changes with the floodgate), `pl17` (Queen Leech), `pl18` (end) and `pl21` (cutscene door before the final boss).
+  * Rooms whose game room has a single-character (`character` or `split`) part: one script serves the room for one character and for both.
+  * The begin and end rooms, and rooms tagged `segment-end`.
 
-On the current map that is 23 door pairs in coop (the 1F/2F facility rooms around `sh00`, the `sh16`/`sh17` wing, the basement around `dm04`/`dm09`, `ch06`–`ch08`, `ch07`–`ch0e`, and the plant corridors `pl02`–`pl0a`) and 20 in solo.
+Each side keeps its own entry: the slot's entry is where the other side's door arrives in vanilla, so wherever a slot is connected, the door that leads into its room arrives next to it. Rooms split into several map rooms (`sh09` and `sh09-1f`) keep their slots only while all their map rooms are in one node, because one script serves them all; the change names the map room, and `DoorChange.ScriptRoom` the game room whose script is patched.
 
-**Solo** also leaves out rooms with any edge that needs Billy (`character(billy)`) or the partners together (`together(...)`), the rooms where a character joins or a split starts, and split rooms. That removes for example `dm04` (the Lighter door), `sh1a` (the piano) and `pl14` (the shelf boost).
+On the current map: **66 slots in coop (8 of them locked), 54 in solo (7 locked)**, in 41 rooms (the 1F and 2F facility rooms around `sh00`, the `sh16`/`sh17` wing, the basement around `dm04`/`dm09`, `ch06`–`ch09`, `ch0e`, and the plant corridors `pl02`–`pl0a`). Locked slots: `ch08#1` (Gr. Leech Charm), `sh00#2` and `sh0b#2` (`knight-doors`), `sh00#7` and `sh04#2` (`clock`), `sh01#1` and `sh0c#2` (Fire Key), `sh15#0` (Water Key).
 
-### Segments, pieces and clusters
+**Solo** also leaves out rooms with any edge that needs Billy (`character(billy)`) or the partners together (`together(...)`), the rooms where a character joins or a split starts, and split rooms. That removes for example `dm04` (the Lighter door), `sh1a` (the piano) and `sh09` (the cargo lift).
 
-1. **Segments**: rooms joined by doors other than `noreturn` and `blocked` doors. A segment starts at the begin room, a no-return target or a split side's first room. On the real map: the train, the facility and lab up to the cable car, Rebecca's side of the cable car split, the treatment plant, and the end. Doors are only reconnected within a segment, so every no-return edge stays where it is.
-2. **Pieces**: rooms joined by plain doors without requirements that stay.
-3. **Clusters**: pieces joined by the shuffled doors in vanilla. Inside a cluster every room is reached from every other without a key. Clusters are joined to each other only by doors that stay (locks, flags, one-way doors). In vanilla every cluster is a tree of pieces.
-4. **Hubs and filler**: a cluster is rebuilt as a random tree. From a root piece (an anchor, see below), a random open door of the pieces placed so far is connected to a door of a piece not placed yet. While only one open door is left, only pieces with several doors (hubs) may be taken, so the tree never closes before every piece is placed (classic's "ensure free door"). A door is never connected to its own room, or to a room it already has a door to. Doors left over, which only happens if a cluster has more doors than a tree needs, are paired up.
-5. **Filler rooms move between clusters.** A piece with nothing but shuffled doors (a dead end or a corridor) is filler. Everything else is an anchor: pieces with a door that stays (lock, flag, one-way, from another segment), the segment start, typewriters, fixed keys (the key randomizer can not move them later in the route) and rooms named by a `room(...)` requirement. Fillers with the same number of doors trade clusters, so each cluster keeps as many doors as a tree needs.
+### Nodes
 
-Because anchors stay in their clusters and each cluster stays connected without keys, every lock, flag and one-way door still guards the same rooms. Only filler items move earlier or later in the route. A first version that grouped pieces across locked doors could hang the main area behind a lock, and most of its layouts could not be routed.
+A **node** is a group of rooms joined by plain two-way doors that are not slots (`DoorNodes`). One-way doors and doors unlocked from one side (`unlock`) do not join rooms; they **attach** the node behind them, which is always placed with the node in front. No-return and blocked doors are segment boundaries and walls. Each node knows its **dependencies**: the nodes that set a flag, hold a fixed key or are a `room(...)` that its fixed doors, items and flags need.
+
+On the current map: 43 nodes in coop (28 of them optional, 34 rooms), 37 in solo (23 optional, 25 rooms).
+
+### Segments
+
+Segments follow the story. A segment starts at the begin room, a no-return target or a split side's first room, and ends at a no-return source, a split's `from` room or the `segment-end` room. Its **start node** holds the start room and its **end node** the room it leaves from:
+
+| # | Start room | Start node → end node | Rebuilt |
+|---|------------|-----------------------|---------|
+| 1 | `tr07` | train | no (no slots) |
+| 2 | `sh1e` | `dm00` + 12 rooms → `ch00` + 14 rooms (coop); one 37-room node in solo | yes |
+| 3 | `ch0c` | cable car → factory (Rebecca's side) | no |
+| 4 | `cable-car-billy` | Billy's side | no |
+| 5 | `pl0f` | `pl00` + 7 rooms (with `pl03`, attached by the Handle door) → `pl0a` + 8 rooms | yes |
+| 6 | `pl18` | final arena | no |
+
+### Building a layout
+
+1. **Pick the nodes.** Every start and end node, the nodes attached to them and the nodes they depend on are in the seed, in their segment. Of the other nodes, `doors/rooms` of them are picked (hubs with three or more slots first), each with the nodes it depends on or has attached. A node goes into the segment of the nodes it depends on, or a random rebuilt segment: past a no-return door the route finder only keeps what every way there needs, so a segment must give its own flags, fixed keys and used-up keys.
+2. **Grow the graph from the start node.** Repeatedly, an open slot that can be reached (from the segment start, see below) is connected to a free slot of a part of the graph not reached yet, or of a node not placed yet. Unreached parts come first, then the nodes the graph or the end node needs, then the rest. While nodes are left, a door is kept open (classic's "ensure free door").
+3. **Connect the end node** to an open slot as far from the start as possible (classic's `PickUnconnectedDoorForSegmentEnd`), then place what is left.
+4. **One-way doors get a way back.** Past a one-way door the route finder has only the keys that are not used up and the flags found past it. If the far side can not walk back to the door's room or to a room every way there passes through, an open slot past it is connected to one that leads back.
+5. **Connect back doors.** Leftover slots are connected to each other (classic's `ConnectBackDoors`), never a room to itself or to a room it already has a door to.
+6. **Seal** every slot still open.
+7. **Check the segment.** From its start, with keys that are not fixed taken to be found in time, every room, item and flag can be reached, every door opened, and every one-way door has a way back. Otherwise the attempt is dropped (up to 200 attempts).
+
+Nodes a segment does not use pass on to the next one, and are left out after the last. Left-out rooms are removed from the seed's map: no door leads to them, and keys, items and enemies are only placed in the seed's rooms. A slot is only connected to a node's free slot, so a node is always entered through a door that opens from the outside; a locked slot leads out of its node once its key or flag is in the segment.
 
 ### Guarantees
 
-* **Typewriter**: a layout is kept only if a typewriter (`save`) can be reached from each segment start through doors without any requirement, wherever vanilla allows it (the train, the facility after the crash, Rebecca's side of the cable car split, the plant). Otherwise the next layout is tried.
-* **Beatable**: the key randomizer runs on the new graph. If it can not route a layout, the next layout is tried (up to 20; then generation fails with an error).
-* **Two-way**: when door A in room R1 is connected to door D in room R3, A leads to R3 at the entry next to D, and D leads to R1 at the entry next to A. Door model and direction stay, so the opening animation matches the door the player used.
+* **Typewriter**: a layout is kept only if a typewriter (`save`) can be reached from each segment start through doors without any requirement, wherever vanilla allows it (the train, the facility after the crash, Rebecca's side of the cable car split, the plant).
+* **Beatable**: the key randomizer routes the new map. A layout it can not route is replaced by the next one (up to 20). The route is also played through by `RouteCheck`, which unlike `Route.Solve` makes an edge wait for the flags and rooms it needs when it takes a key: on these graphs the route finder can count a flag as reached after a one-way fork (its "what every way there needs" pass shares one visited set over the whole graph), and `Route.Solve` would then pass a placement that needs the flag before the key that sets it. Only the door pipeline runs it, so seeds without doors are unchanged.
+* **Two-way**: when slot A in room R1 is connected to slot D in room R3, A leads to R3 at the entry next to D, and D leads to R1 at the entry next to A. Door model and direction stay, so the opening animation matches the door the player used.
+* **Not near vanilla**: about 95% of the door sides in a seed lead somewhere new or are sealed (at least 73% in 200 seeds of each mode and size).
+
+| Mode | `doors/rooms` 0 | 0.5 | 1 |
+|------|-----------------|-----|---|
+| coop | 102 rooms | 111 | 118 (115–122) |
+| solo | 107 rooms | 113 | 117 (115–119) |
+
+Of the 123 map rooms, 36 are in segments that are not rebuilt (the train, the split sides, the final arena). At 1 a few dead-end rooms do not fit. Sealed doors: about 2 per seed (at most 7).
 
 ### Patching
 
 For each room with changed doors, `DoorScriptPatcher` reads the script from the room's own scene archive, patches it once and writes it into every archive that holds a copy: the room's own `arc/scene/<room>.arc` and its `bgchange` variants from `data/map.draft.json` (`tr14`, a shadow-only stub with no archive, is skipped). All copies must be identical. Other archive entries keep their compressed data. The archives go to `biorand/arc/scene/` in the mod zip.
 
-* Doors are found by their **vanilla offsets** (all opcodes of a door, `PatchDoorsByTarget`-style), all before anything is patched, and each must still lead to its vanilla target. This is the review note on [biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13): a `door_camera` → `door` conversion moves later instructions, so offsets are resolved first.
-* Only the target room and entry change (3 bytes per opcode). A `door_camera` would become a plain `door`, because its camera cut belongs to its vanilla target room. No `door_camera` is in the safe set today; the patcher handles it for later.
-* **Game data**: door randomization reads `nativePC/arc/scene/*.arc`. Generation fails with a clear error before doing anything if that folder is missing, and the build lists any archive a seed needs that is missing. A generator agent's data folder needs `arc/scene/` next to `arc/arrange/loctbl.arc`.
+* Doors are found by their **vanilla offsets** (all opcodes of a door), all before anything is patched, and each must still lead to its vanilla target. A `door_camera` → `door` conversion moves later instructions, so offsets are resolved first ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13)).
+* A door that leads somewhere new only changes its target room and entry (3 bytes per opcode).
+* A **sealed** door keeps its opcode; its one trigger is pointed at `mes_common 14, 0; exit` added at the end of the script ([[Door Target Patching]] § 10).
+* **Game data**: door randomization reads `nativePC/arc/scene/*.arc`. Generation fails with a clear error if that folder is missing.
 
 ### Spoiler log
 
-A **Doors** section (text and HTML) lists every changed door: room, door id, vanilla target and new target. It only appears with door randomization on. `generate --spoiler-json` also writes changed doors to its `doors` array (`room`, `door`, `oldTarget`, `oldTargetEntry`, `newTarget`, `newTargetEntry`, `offsets`; empty `[]` when door randomization is off).
+A **Rooms** section lists each rebuilt segment's room count and the rooms left out, and a **Doors** section (text and HTML) every changed door: room, door id, vanilla target and new target, or `sealed`. Both only appear with door randomization on. The HTML's item list leaves out rooms that are not in the seed. `generate --spoiler-json` writes changed doors to its `doors` array (`room` (game room), `door`, `oldTarget`, `oldTargetEntry`, `newTarget`, `newTargetEntry`, `sealed`, `offsets`; `newTarget` and `newTargetEntry` are `null` for a sealed door), and only lists items in the seed's rooms.
 
 ### Tests
 
-`DoorRandomizerTests`, `DoorScriptPatcherTests` and `DoorGameDataTests`:
+`DoorRandomizerTests`, `DoorSoundnessTests`, `DoorScriptPatcherTests` and `DoorGameDataTests`:
 
-* 1000 seeds each in coop and solo are completed by the independent playthrough checker, run on the **vanilla map plus the door changes** (not the randomizer's copy). It also checks that every change is a shuffled door, matches the script operands and is two-way.
-* A typewriter can be reached without keys from each segment start.
-* Solo never changes a door in or to a room with a Billy, two-character, join or split action.
-* With door randomization off, keys, items, enemies and the spoiler log are the same as without the door stage.
-* With game data: the door table matches every script's opcodes and the archives that hold each script; no shuffled door's trigger runs a cutscene or partner opcode; patched scripts round-trip, only the target bytes of the intended opcodes change, other archive entries are byte-identical, and every variant archive is written.
+* **Completable**: 1000 seeds each for coop and solo at `doors/rooms` 1, 0.5 and 0.25 are played through by the independent playthrough checker on the **vanilla map plus the door changes** (sealed doors removed, a moved door with its own script's lock), with the seed's keys. Rooms left out can not be reached and hold no key. Every change is a slot, matches the script operands and is two-way.
+* **Size**: the average room count rises with `doors/rooms` (0, 0.25, 0.5, 0.75, 1) in both modes.
+* **Not near vanilla**: in 1000 seeds per mode at `doors/rooms` 1 and 0, at least two thirds of the door sides lead somewhere new or are sealed.
+* Nodes cover the map once and are joined inside by doors that stay; attached nodes match the one-way and unlock doors; segments follow the story.
+* A typewriter can be reached without keys from each segment start; no new one-way traps (with every key, a room reached from a segment start can get back, unless it could not in vanilla); solo never touches a Billy, two-character, join or split room.
+* With door randomization off, keys, items, enemies and the spoiler logs are the same as without the door stage.
+* Patcher: retargeting only changes target bytes; sealing only changes the trigger's code offset and adds the message at the end; a door that shares its trigger can not be sealed.
+* With game data: the door table matches every script; each slot's door has exactly one examined trigger that runs only that door, no cutscene or partner opcode, and checks a flag or key exactly when the table says it is locked; message 14 of `message_commonmsg` is "It is locked."; patched archives only change door targets and sealed triggers, and every variant archive is written.
 
 ### Verified in game
 
-Verified on the Jan 28 2025 exe with the generator and loader from `staging` at `dfabd1f` ([#32](https://github.com/biorand/re0/issues/32)). Three local seeds with `doors/randomize=true`: coop 1101 and 2202, solo 3303 (Normal). For the walks, the same seeds were regenerated with `--test-only-remove-enemies` for the shuffled rooms; their door changes and every `arc/scene/*.arc` were byte-identical to the plain seeds. All doors were opened with keyboard input (F) through the harness, not by warps. How to drive it: [Workflow § Testing doors in game](Workflow#testing-doors-in-game).
+The patching itself (retargeted doors in base rooms and `bgchange` variants, arrival position, facing, camera and partner, door animation, paired returns, coop and solo, save and load) was verified on the Jan 28 2025 exe with the first door randomizer ([#32](https://github.com/biorand/re0/issues/32)); retargeting works the same way in the rebuilt layouts. Details below.
+
+**Not yet verified in game** (the rebuilt layouts, [#101](https://github.com/biorand/re0/issues/101)):
+
+* A **sealed** door shows "It is locked." when examined, does nothing else (no key prompt, no door animation), and can be examined again. Check one sealed door that was free in vanilla and one that was locked (for example `sh04#2`, the clock door, or `sh15#0`, the Water Key door), in coop and solo, and after a save and reload.
+* A **moved locked door** still asks for its key or checks its flag from its own side and opens to its new room once unlocked, and its new partner opens freely from the other side.
+* A **door between split map rooms** (`sh09-1f#0`, the 1F knight door) leads to its new room.
+* A walk through one rebuilt segment from its start to its end node, picking up the keys the spoiler lists.
+
+Notes:
+* On `dm06:0` the partner's spot is the doorway itself (`trans2 == trans0` in vanilla), so the partner stands in the door on arrival. Switch character (V) or walk round to open it again. Vanilla behaves the same.
+* `tools/verify-seed.ps1` reads `items` and `enemies` from the spoiler JSON; it does not check doors in game yet.
+
+#### First door randomizer ([#32](https://github.com/biorand/re0/issues/32))
+
+Verified on the Jan 28 2025 exe with the generator and loader from `staging` at `dfabd1f`. Three local seeds with `doors/randomize=true`: coop 1101 and 2202, solo 3303 (Normal). For the walks, the same seeds were regenerated with `--test-only-remove-enemies` for the shuffled rooms; their door changes and every `arc/scene/*.arc` were byte-identical to the plain seeds. All doors were opened with keyboard input (F) through the harness, not by warps. How to drive it: [Workflow § Testing doors in game](Workflow#testing-doors-in-game).
 
 | Check | Result |
 |-------|--------|
@@ -333,7 +384,3 @@ Verified on the Jan 28 2025 exe with the generator and loader from `staging` at 
 | Coop partner, solo | Pass. With Billy controlled and Rebecca following, she arrived next to him through every shuffled door (7 in a row), including across stages. Solo seed on a new game (Rebecca alone): `sh00#6 ↔ sh04#1`, `sh00#5 ↔ sh13#0` and `pl07#0 ↔ pl0a#0`. |
 | Save and load | Pass. After `sh00#1 → sh0b → sh13 → sh0b → sh00:1`, saved at the Main Hall typewriter (`sh29`, Ink Ribbon used), reloaded after a restart: same room, position, partner and items, and `sh00#1` still led to `sh0b:1`. |
 | Walk through a shuffled area | Pass. Seven consecutive shuffled doors in coop 2202: `sh29#1 → sh24:1`, `sh24#0 → sh26:0`, `sh26#0 → sh24:0`, `sh24#1 → sh29:1`, (stairs to 2F) `sh29#6 → sh04:0`, `sh04#1 → dm06:0`, `dm06#0 → sh04:1`. |
-
-Notes:
-* On `dm06:0` the partner's spot is the doorway itself (`trans2 == trans0` in vanilla), so the partner stands in the door on arrival. Switch character (V) or walk round to open it again. Vanilla behaves the same.
-* `generate --spoiler-json` now lists door changes in its `doors` array ([#77](https://github.com/biorand/re0/issues/77)); `tools/verify-seed.ps1` does not check doors in game yet.

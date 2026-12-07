@@ -114,6 +114,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `0x006` | `0x576570` | `U2` | `je` | Jump if comparison equal (`CmpRegImm` / `CmpResult`) |
 | `0x00D` | `0x576850` | `U2` | `gosub` | Subroutine call to absolute file offset (`sh0e.bes2` `0x899` has an unused `gosub 0`) |
 | `0x00E` | `0x5768A0` | `""` | `ret` | Return from `gosub` |
+| `0x033` | `0x578580` | `U1U1` | `mes_common` | `(u8 message, u8 0)`: shows message `message` of `message_commonmsg` (`nativePC/arc/message/msg_<lang>.arc`). Vanilla only uses `16` (the key-discard prompt); `14` is "It is locked.", which the door randomizer uses to seal doors ([[Door Target Patching]] § 10) |
 | `0x014` | `0x576B60` | `Fn` | `ResFlag` | Read story flag (`sFlagManager` bit `0x000 + flag`) |
 | `0x015` | `0x576BF0` | `FnU1` | `ResFlagMB` | Read `U1` multi-bit field starting at story flag `Fn` (e.g. `pl19` `[0x109, 4]`) |
 | `0x01F` | `0x577220` | `U2FnU1` | `ParamFlagMB` | Write `Param` slot `U2` into `U1` story flags starting at `Fn` |
