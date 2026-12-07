@@ -15,6 +15,7 @@ Verified from unpacked `.text` disassembly of the **Jan 28 2025** `re0hd.exe` bi
 * **On-disk source**: Every room enemy spawn is stored in unified `rArrange` (`.loc2`, type hash `0x059BC928`) files inside **`nativePC/arc/arrange/loctbl.arc`**. Neither `.bscn` (`rSceneInfo`) nor `.bes2` (`rEventScript`) defines new spawn records; dynamic child spawns (Centurion's captive Rebecca `0x3b`, Infected Bat's Small Bats `0x35`, Mimicry Marcus's leech units `0x41`/`0x44`/`0x45`) are spawned directly in C++ via `sGameChara::create` (`0x51FA40`).
 * **On-disk & runtime structs**: Exact 32-byte (`0x20`) little-endian `Loc2Entry` layout (`rArrange::load` `0x40EB50`, `rArrange::save` `0x40EF00`), the in-memory `state`/`param` field swap, and the `0x5C`-byte `ArrangeNode` runtime/save record inside `sArrange` (`[0xDCC010]`, 1,000 serialized slots + 256 fixed slots).
 * **Automatic asset & sound loading**: `sArrange::preloadRoom` (`0x411A70`) / `sArrange::preloadForFlag` (`0x411720`) call `sGameChara::requestResource` (`0x5203D0`) to load `emXX.arc` models, motions, effects, and child dependencies automatically; `sGameChara` (`0x51F570`) calls `sSound::requestEnemySEBank` (`0x645790`) + `sSound::commitBankRequests` (`0x647E60`) via `0xDB4120` to load `sound\se\enemy\emXX.arc`.
+* **No edits needed outside `.loc2`**: Scanning all 32 placeable `nativePC/arc/game/em/emXX/*.arc` archives confirms each bundles its own `.mod`, `.lmt`, and `.epv`; all 230 `arc/room/*/*.arc` and 220 `arc/scene/*.arc` archives contain `0` enemy assets or SE strings; and scanning all 312 `.bes2` opcodes at `0x00CD57D8` confirms only the 7 documented enemy/flag opcodes exist. Changing an enemy's type therefore requires no changes outside `.loc2` inside `loctbl.arc` (subject to the caveats below).
 * **Cross-family swap caveats**: Single-slot enemy SE bank allocation (slot `6`), `Enemy_Life_tbl` (`0xD79E78`) HP tier bounds (`param`), class-specific `state` values, `0x3e` lacking a model, pool caps, and `.bes2` `EnemyDeathTypeAll` coupling.
 
 ### Verified in game
@@ -75,7 +76,8 @@ In-game testing has **not** been run yet because no Windows, Wine, or Proton run
 | `arrange\locfix03` | 3,010 B | 37 | 89 | 0 | `0` (`[]`) | Unused on disk |
 
 > [!NOTE]
-> All **345** enemy records across `arrange\loctbl0000` (Easy), `arrange\loctbl0100` (Normal), and `arrange\loctbl0200` (Hard) are **byte-for-byte identical** (only `0x71` floor item placements differ; enemy HP difficulty scaling is applied at runtime inside `calcEnemyHP` `0x4CA860`). Tools modifying campaign enemy spawns should patch all three difficulty `.loc2` files.
+> * All **345** enemy records across `arrange\loctbl0000` (Easy), `arrange\loctbl0100` (Normal), and `arrange\loctbl0200` (Hard) are **byte-for-byte identical** across **76** enemy rooms (only `0x71` floor item placements differ; enemy HP difficulty scaling is applied at runtime inside `calcEnemyHP` `0x4CA860`). Tools modifying campaign enemy spawns should patch all three difficulty `.loc2` files.
+> * All **128** enemy records across the five **Leech Hunter** variants (`arrange\loctbl0300`–`loctbl0304`, **36** enemy rooms, **17** distinct types) are likewise **byte-for-byte identical**. Note a vanilla Leech Hunter quirk: `0x2F` Hunter spawns in `sh08`, `sh18`, `sh1e`, and `dm04` carry `param = 1` (indexing into the adjacent `emTblNo = 7` Lurker row `[100..130]` at `0x00CBBC28`), and `0x39` Eliminators in `dm03`/`dm0b` use `param = 1..2`.
 
 ### 2. Dynamic / scripted non-`.loc2` enemy spawns
 
@@ -371,14 +373,14 @@ Because `getEnemyLifeRow` does **not** bounds-check `param`, leaving `param = 1.
 
 If a room's `.bes2` script executes **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)**, changing that enemy's `type` prevents the death check from ever succeeding (blocking combat BGM stop or room/boss progression):
 
-| Affected `.bes2` rooms (218 scanned) | `EnemyDeathTypeAll(type, subId)` check | Script role |
-|---|---|---|
-| `tr09` | `(0x2A, 0)` | Cerberus combat BGM stop |
-| `sh05`, `sh16`, `sh17`, `sh1b`, `ch0b`, `ch1b` | `(0x43, 0)` | Mimicry Marcus combat BGM / event state |
-| `sh13`, `sh26` | `(0x2B, 0)` | Crow combat BGM stop |
-| `dm08` | `(0x2C, 0)`, `(0x2D, 0)`, `(0x2E, 0)` | Plague Crawler encounter check |
-| `ch01`, `ch11`, `ch1f` | `(0x3C, 0)` | Infected Bat boss progression / cutscene |
-| `pl17` | `(0x46, 0)` | Queen Leech 1 boss progression (`Demo_Start`) |
+| Affected `.bes2` rooms (218 scanned) | Room ID (canonical) | `EnemyDeathTypeAll(type, subId)` check | Script role |
+|---|---|---|---|
+| `tr09` | `0x09` (9) | `(0x2A, 0)` | Cerberus combat BGM stop |
+| `sh05`, `sh16`, `sh17`, `sh1b`, `ch0b`, `ch1b` | `0x29` (41), `0x3A` (58), `0x3B` (59), `0x3F` (63), `0x6E` (110), `0x7E` (126 → `0x6E` via `bgchange.bct2` flag `0xE9`) | `(0x43, 0)` | Mimicry Marcus combat BGM / event state |
+| `sh13`, `sh26` | `0x37` (55), `0x4A` (74 → `0x37` via `bgchange.bct2` flag `0x98`) | `(0x2B, 0)` | Crow combat BGM stop |
+| `dm08` | `0x5E` (94) | `(0x2C, 0)`, `(0x2D, 0)`, `(0x2E, 0)` | Plague Crawler encounter check |
+| `ch01`, `ch11`, `ch1f` | `0x64` (100), `0x74` (116 → `0x64` flag `0xD6`), `0x82` (130 → `0x64` flag `0xD5`) | `(0x3C, 0)` | Infected Bat boss progression / cutscene |
+| `pl17` | `0xA4` (164) | `(0x46, 0)` | Queen Leech 1 boss progression (`Demo_Start`) |
 
 * **Slot-based `EnemyDeath(slot)` (`0x0B1`)**: Used in `tr02`, `tr10`, `tr1b` (slot `2`) and `tr07`, `tr0b`, `tr16`, `tr1f` (slot `0`). Because `0x40FF00` checks the active unit by room slot order rather than `type`, swapping `type` preserves `EnemyDeath(slot)` as long as the room's entry ordering is preserved.
 * See also [[Enemy IDs#5-room-script-bes2-dependencies]] for geometry/navigation (`*e.sbc` / `mEnemyPassPoint`) notes.
@@ -388,3 +390,13 @@ If a room's `.bes2` script executes **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)**, c
 * **`sGameChara` (`[0xDCC0D0]`)**: Maximum **90 (`0x5A`)** simultaneous character/unit instances (`0x51FE90`), with headroom reservations checked in `sGameChara::create` (`0x51FA40`: `35` reserved slots for general units, `31` for items/projectiles/players, `25` for demo actors; `0x41` and `0x45` reserve up to `15` additional free slots).
 * **`sEnemy` (`[0xDCDC78]`)**: **7 family pools × 20 slots (`0x14`)** = 140 max handles (`+0x4B0` Zombies, `+0x5F0` Cerberus `0x2A`, `+0x730` Stinger `0x31`, `+0x870` Crow `0x2B`, `+0x9B0` Plague Crawler `0x2C`, `+0xAF0` Giant Spider `0x34`, `+0xC30` Lurker `0x30`). Never turn a 30-Leech swarm (`0x40` in `pl09`, `pl0e`) into 30 pooled enemies.
 * **`sArrange` (`[0xDCC010]`)**: **980** persistent save slots (`0..979`), **20** overflow slots (`980..999`), and **256** non-saved fixed slots (`1000..1255`).
+
+---
+
+## C# implementation (`biorand/biohazard-utils`)
+
+Enemy placement read/write support is built on top of `IntelOrca.Biohazard.Mt.Arrange` ([`biorand/biohazard-utils#12`](https://github.com/biorand/biohazard-utils/pull/12), `re0` branch):
+
+* **Typed enemy properties** on `ArrangeEntry` and `ArrangeBuilderEntry`: `EnemySubId`, `EnemyFlag`, `ActFlag`, `DisplayFlag`, `EnemyState`, `EnemyParam` / `EnemyHpTier`, plus `LocTbl.Campaign` (`Easy`, `Normal`, `Hard`) and `ArrangeEntityType.InternalEnemies` (`0x3B`, `0x3E`, `0x41`, `0x42`, `0x44`, `0x45`).
+* **Safe enemy construction & swapping**: `ArrangeBuilderEntry.CreateEnemy(...)` and `ArrangeBuilderEntry.SetEnemyType(newType, floorY)` reject non-placeable / no-model classes (including `0x3E`), reset `EnemySubId = 0`, `EnemyParam = 0` (preventing `Enemy_Life_tbl` OOB reads), reset `EnemyState` to the target default (`0x01` for `0x46`, `0x00` otherwise), and normalize `Position.Y` across ground/elevated (`0x2B`, `0x34`, `0x35`, `0x3C`) transitions while preserving flags and transforms.
+* **Compatibility metadata**: `ArrangeEnemyInfo` and `ArrangeEnemyScriptCheck` expose all 38 `uEnemy*` classes (32 placeable, 25 randomizable, 19 standard randomizable, 7 bosses, 6 internal), `HpTierCount`, `SeFamily` / `CausesSeBankEviction` / `GetSameSeFamily`, `sEnemy` 20-slot pools, `ChildDependencyTypes`, `ArcPath` / `SeArcPath`, and all 14 `.bes2` `EnemyDeathTypeAll` room checks.
