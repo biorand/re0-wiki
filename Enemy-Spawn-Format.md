@@ -35,11 +35,50 @@ So:
 * `sArrange::preloadRoom` really does load the `arc\game\em\emXX\emXX.arc` of any enemy type found in the room's active records (seen in the loader log). A room needs no `.bscn` or `.bes2` change to host a zombie type it never had. Only the room-entry path (`enemyFlag = 0`) was tested; spawns gated by `SetEnemyFlag` (`preloadForFlag`) were not.
 * `actFlag` (`+0x03`) behaves as documented: with a non-zero value whose flag (`0x612 + n`) is not set yet, the enemy is spawned but stays passive.
 * Sound was not checked. `em16` shares the `em10` SE bank with the `tr07` zombies, so this test does not cover the single-slot SE caveat for cross-family swaps.
-* Cross-family swaps (e.g. Cerberus `0x2A`) and the same-family `tr06` swap below were not run.
+* Cross-family swaps were checked later with the randomizer; see [Cross-family swaps verified in game](#cross-family-swaps-verified-in-game-60).
 
-### Still pending in-game verification
+### Cross-family swaps verified in game (#60)
 
-In-game testing has **not** been run yet because no Windows, Wine, or Proton runner is available on the Linux analysis host. To verify in-game on Windows (e.g. via the harness described on [[Workflow]]):
+Tested on Windows with the Jan 28 2025 exe and `staging` at `d72607a`. Three local seeds were generated with **Mix enemy families** on (`{"enemies/cross-family":true,"enemies/rooms":1.0}`; for 71002 and 71003 also zombie weight 0 and the other families at 1) and `--spoiler-json`.
+
+**Records (`tools/verify-seed.ps1`):**
+
+| Seed | Rooms reached | Records | Mismatches | Swapped enemies spawned | Cross-family edits |
+|---|---|---|---|---|---|
+| 71001 | 90/90 | 350 | 0 | 75 | 103 |
+| 71002 | 90/90 | 353 | 0 | 78 | 137 |
+| 71003 | 89/89 | 352 | 0 | 79 | 136 |
+
+* Every swapped record that spawned had the spoiler's type, `state` (0 after a cross-family swap) and `param` (0).
+* The live HP read at unit `+0x1030` was always inside the new family's tier-0 range from [`Enemy_Life_tbl`](#hp-values-per-tier-enemy_life_tbl-jan-28-2025-static-read): Cerberus 30–40, Hunter 110–130, Plague Crawler 100–150, Eliminator 100–150, Lurker 100–130.
+* No room crashed on load, including rooms that load a family's `emXX.arc` and SE bank for the first time.
+* The only failure was the known `pl11` warp hang (see [Loader § How the warp works](Loader#how-the-warp-works)).
+
+**Behaviour.** In these runs the debug menu's invincibility was on, the handgun fired with Shift+Space, and unit HP and position were read from memory every ~2 s. Gated records were spawned by setting their enemy flag in memory before warping in (see [Loader § Room tracking](Loader#room-tracking-always-on) for the flag layout).
+
+| Room (vanilla) | New family | Result |
+|---|---|---|
+| `sh14` (4 zombies) | Hunter | Three Hunters chase, leap (y +120 then back to floor), attack (a Hunter decapitated Rebecca through invincibility), take 15 HP per handgun hit and die (body stays at floor height). `sh14/0` never moved in four launches; a Cerberus on the same record (seed 71003) did not move either, so that record is an idle spot, not a geometry problem. Two Hunters stand next to entry 0 on arrival. |
+| `ch07`, `ch08`, `tr06`, `sh14` | Cerberus | Move, attack, die. `ch07/1` has act flag 164 and still engaged. |
+| `sh19`, `pl03`, `dm06` (250 cm ceiling), `ch07` (610 cm wide) | Plague Crawler | Take damage and die at floor height. They move in `dm06` and `ch07`. In `sh19` (`sh19/1`) and `pl03` (`/3`, `/4`) some never moved within 60 s, and `sh19/1` was not visible from the camera next to it. Vanilla Plague Crawlers in `sh15` (state 0) closed in and grabbed Rebecca within 25 s, through invincibility. |
+| `pl03`, `ch08` | Hunter | Move towards the player, take damage. |
+| `pl05` (`pl05/0`, zombie state `0x80`) | Hunter | **Stuck**: spawns inside the billiard table and never moves, even next to the player ([#82](https://github.com/biorand/re0/issues/82)). |
+| `tr02` (`/0` zombie, `/1` and `/2` Cerberus with state `0x08`/`0x04`) | Eliminator | Flags 24/10/11 set. All three spawn with state 0. `/0` attacks and dies. `/1` and `/2` stay passive until act flags 9/10, as in vanilla. Story triggers `T06`/`T10`/`EnemyDeath(2)` were not played through. |
+| `tr06` waves | Eliminator (71002), Cerberus (71003) | `tr06/0..2` and `/9..11` spawn on entry. The Cerberus wave fights and dies. |
+| `tr01`, `tr07/4..6` | Eliminator | Spawn passive (act flags 22, 7, 120), as the vanilla zombies do. |
+| `tr07` with flags 1, 2, 31 | Eliminator next to fixed Edward | **Mixed sound banks**: only `em39.arc` loaded, and the game re-requested `em10` about once a second (`sound\se\enemy\em10\em10.srqr` probes, 118 in one fight) without loading it. No crash; Edward takes damage. Fixed by keeping `tr07` zombie ([#81](https://github.com/biorand/re0/issues/81)). |
+| `pl0a/1` (zombie), `pl0f/2` (Hunter) | Lurker | **Broken**: the Lurker goes to the room's water anchor, not to the record's position, and lands on the kept vanilla Lurker. In `pl0f` both rose without stopping (y up to 104,690). The vanilla control stayed at y = 150. Lurkers are now never placed ([#80](https://github.com/biorand/re0/issues/80)). |
+| `dm0a`, `pl14` | — | Kept vanilla by #70: `dm0a/0,1` are `0x2F` (flags 100/101) and `pl14/0,1` are `0x2C` (flag 91). |
+
+**Which families are safe** (with [#84](https://github.com/biorand/re0/pull/84)):
+* **Cerberus and Eliminator**: safe in every room the randomizer allows, including train cars.
+* **Hunter and Plague Crawler**: work. A zombie record next to furniture can trap them (#82). Hunters placed by the door can kill on entry.
+* **Lurker**: excluded.
+* **Mixed sound families in one room**: avoided (`tr07` stays zombie). Vanilla rooms that already mix families are unchanged.
+
+### Original test plan (before the in-game checks)
+
+The plan below was written on a Linux host without the game. The cross-family cases are now covered by the in-game results above; the byte-level tests A/B were not run as written:
 
 1. Unpack **`nativePC/arc/arrange/loctbl.arc`** (for example with `IntelOrca.Biohazard.Mt.Arc.ArcFile` in `biorand/biohazard-utils`, `re0` branch).
 2. Extract **`arrange\loctbl0100`** (Normal difficulty — note that byte offsets differ in `loctbl0000` Easy and `loctbl0200` Hard because floor item counts differ).
@@ -52,7 +91,7 @@ In-game testing has **not** been run yet because no Windows, Wine, or Proton run
 
 #### Static audit of cross-family cases (`biorand/re0#60`, Jan 28 2025 data)
 
-Before Windows testing, all 4 cross-family risk areas in `biorand/re0#60` were audited statically against `loctbl0100`, all 218 `.bes2` scripts, and room `*e.sbc` AABBs:
+Results in game are [above](#cross-family-swaps-verified-in-game-60). Before Windows testing, all 4 cross-family risk areas in `biorand/re0#60` were audited statically against `loctbl0100`, all 218 `.bes2` scripts, and room `*e.sbc` AABBs:
 
 1. **Mixed SE families in one room (slot-6 eviction)**: `15` non-boss rooms mix vanilla SE families, `8` of which pair fixed enemies with replaceable records (`tr07`, `tr0f`, `sh05`, `sh1b`, `ch00`, `pl04`, `pl0a`, `pl0f`).
    * **Guaranteed simultaneous overlap (`tr07`)**: Fixed Edward (`entry[2]`, `0x14`, `EF = 31`, Zombie SE bank `19`) and replaceable `entry[3]` (`0x50`, `EF = 31`, `AF = 31`) share `EF 31` (`tr01` `0x015D`). Turning `tr07` into another family guarantees two active SE families simultaneously.
@@ -336,6 +375,7 @@ Enemy SE banks are **not** statically tied to rooms or `.bscn`. Every time `sGam
 > **Critical single-slot enemy SE bank caveat (`slot 6`)**: `sSound::requestEnemySEBank` (`0x645790`) hardcodes **bank slot `6`** (`[sSound + 0x1EFC..0x1F04]`, `minSlot = 6`, `maxSlot = 7`). Whenever a new enemy spawns with a different `bankId`, `sSound::commitBankRequests` (`0x647E60`) calls `0x647560(6)` -> `0x648A00` -> `0x647A10`, which **unloads (`0x64B970`)** the previous slot-`6` enemy bank!
 > * Swapping **all** enemies in a room to a single new sound family works with audio automatically.
 > * Mixing **two different SE families** in the same room causes the last-spawned family to evict the earlier family's SE bank (`sSound::playSE` at `0x644A00` -> `0x64A960` returns `-1`, muting the earlier family's sound effects unless patched at runtime).
+> * **Seen in game** ([#81](https://github.com/biorand/re0/issues/81)): `tr07` with Eliminators (`em39`) and the fixed Edward (`em10`) live together. On room load only `arc\sound\se\enemy\em39.arc` was opened, and the game then probed `sound\se\enemy\em10\em10.srqr` about once a second for as long as the room was played, without loading `em10.arc`. The randomizer therefore keeps a room in the sound family of any kept record that spawns together with its replaceable records (only `tr07` in the vanilla data).
 
 ### 3. `param` (`+0x06`) HP-tier out-of-bounds pitfall
 

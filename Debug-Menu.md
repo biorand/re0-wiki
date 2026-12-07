@@ -26,6 +26,7 @@ Verified on a new game on Normal with vanilla data, using the harness:
 * **Room jump:** `tr07` → `tr05:0` lands at the door. `tr05:3` (tr05 has one entry) logs `entry 3 out of range for tr05 (1 entries in scene\tr05.bscn); using entry 0` and lands at entry 0. `warp=pl11:1`, the crash in [#71](https://github.com/biorand/re0/issues/71), now loads `pl11:0`. The room is black there, for the reasons given in #71.
 * **Save anywhere** in `tr05`, which has no typewriter: the save screen opened, no Ink Ribbon was needed, and the save went to an empty slot as "Rebecca/01/Cabin". After a restart, Load Game with that slot put Rebecca back in `tr05` at the same position with the same bag.
 * **Invincibility** in `tr06` while zombies grab and bite: HP stayed at 150 for 30 s. The same test without invincibility went 150 → 76 → 39 → 2 → 0 (game over).
+  * It does **not** stop instant kills: a Hunter's decapitation (`sh14`) and a Plague Crawler's grab (`sh15`) ended the game with HP still at 150 (#60). These deaths do not go through the two HP writers.
 * **Inventory:** the following showed up in the game's own inventory screen:
   * a Green Herb added;
   * Handgun Ammo changed from 30 to 99;
@@ -69,6 +70,12 @@ Verified on a new game on Normal with vanilla data, using the harness:
 The loader checks the original bytes of both functions, then puts a `jmp` at their start to a replacement that does the same. The only difference: while invincibility is on, the HP of `sPlayer+0x2C` or `+0x3C` can go up but not down.
 
 ## Entry points (#71, #75)
+
+**Verified in game** ([#76](https://github.com/biorand/re0/pull/76), new game on Normal, flags set in memory):
+* Flag 64 set (`tr07` → `tr1f`): `warp_list` `tr07:4` logs `debug: warp to tr07:4 (variant tr1f)`, then `room=tr1f`. Rebecca lands at entry 4 (`(4710, 0, −16)`), not at entry 0 (`(4773, 0, 188)`), and the room renders.
+* Flag 242 set and 243/247/282 clear (`bt02` → `bt06`): from `bt06`, `bt02:3` logs `entry 3 out of range for bt02 (variant bt06, 2 entries in scenet06.bscn); using entry 0`. There is no crash on the same-room fast path.
+* Warping to the **variant id itself** (`tr1f:4`, `tr1f:0`) crashes in `0x401F50` (`re0hd.exe+0x1F78`) once the `trc1f` room arcs load ([#83](https://github.com/biorand/re0/issues/83)). Use the canonical room (`tr07:N`).
+* Setting flag 64 while already in base `tr07` and then warping to `tr07:0` loads `tr1f`'s room arcs, logs `room=tr07` and leaves the screen black (#83).
 
 A room's entry points (`mEntry`, see [Door Target Patching § 5](Door-Target-Patching#5-destination-spawn-orientation-camera-and-partner-placement-bscn-mentry)) live in three places:
 
