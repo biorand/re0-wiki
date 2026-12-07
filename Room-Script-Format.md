@@ -13,7 +13,7 @@ Both `nativePC/event/*.bes2` and `nativePC/arc/scene/*.arc` contain the **exact 
 | `.evc2` | `rEventCollision` | `0x2B399B97` | 530 (`arc/scene/*.arc`) | 550 (`scene/event/*.evc2`) | 550 | 0 | Trigger volume triangle meshes (`b`/`c`/`d`/`f` suffixes; 20 loose-only unused) |
 | `.mloc` | `rMapLocate` | `0x44C8AC26` | 175 (`arc/map/maploc.arc`) | 0 | 175 | — | Per-camera-cut map floor IDs |
 | `.bscn` | `rSceneInfo` | `0x0B2FACE7` | 220 (`arc/scene/*.arc`) | 220 (`scene/*.bscn`) | 220 | 0 | Scene cameras, `mEntry` spawn points, shadows, sound tables (XFS v15.1) |
-| `.bct2` | — | — | 0 | 1 (`scene/bgchange.bct2`) | 1 | — | Dynamic room variant override table (38 rooms) |
+| `.bct2` | `rBgChangeTable` | `0x405FF76E` | 1 (`arc/game_systems/resident.arc`) | 1 (`scene/bgchange.bct2`) | 1 | 0 | Dynamic room variant override table (38 rooms) |
 
 * **109 main-game `.bes2` scripts**: `tr` (17), `sh` (31), `dm` (12), `ch` (17), `bt` (5), `pl` (27). Together they contain **249** door opcode instances representing **245** logical door links across 108 rooms (`pl18` Helipad has 0 outgoing doors).
 * **43 Leech Hunter `.bes2` scripts** (`sh*b.bes2` and `dm*b.bes2`): separate scripts packed into the `sh*`/`dm*` scene archives (e.g. `sh00.arc` carries both `event\sh00` and `event\sh00b`), containing 93 door opcode instances.
@@ -102,6 +102,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 * `targetRoomId` is always a canonical base room ID (`0..174`); dynamic variants are resolved by `bgchange.bct2`.
 * `targetEntry` indexes `mEntry` in the target room's `.bscn`.
 * `doorModelId` and `doorDir` (`0` or `1`) select `door\scene\d%02x%d` inside `nativePC/arc/game/d/d%02x.arc`. `doorModelId == 0` is used for non-door transitions (fades, lifts, vents, gondolas, cutscenes).
+* See [[Door Target Patching]] for rewiring `.bes2` door targets, `bgchange` scene `.arc` duplication, `.bds2`/`mEntry` rules, and pre-door cutscene caveats.
 
 ### Control flow, items, flags, co-op, and saves
 
@@ -265,4 +266,4 @@ Verified across all 109 main-game `.bes2` scripts, `*a.sbc` floor meshes, `*b.ev
   * Verified lossless byte-identical round-trip (both directly and when rebuilt from typed operands) and disassembly in `IntelOrca.Biohazard.Mt.EventScript` (`biorand/biohazard-utils#11`) across all `152` loose `.bes2` files (`1,484` triggers, `24,461` instructions, `255/314` distinct opcodes used, `32/45` distinct condition types used, `7` `-0.0f` float operands preserved bit-for-bit) and all `218` `.bes2` entries in `nativePC/arc/scene/*.arc`.
   * Parsed all `179` `.bds2` files, `175` `.mloc` files, `220` `.bscn` files, and `bgchange.bct2` (`376` bytes) cleanly to EOF.
   * Extracted all `109` main-game rooms, `245` logical doors (`249` opcode offsets), and `12` save points into `data/map.draft.json`, confirming every `targetEntry < target.entryCount`, every `doorModel` exists in `nativePC/arc/game/d/`, all non-vehicle bidirectional pairs have symmetric `target` IDs, and all `109` rooms form `1` weakly connected component.
-* **Runtime verification**: Modifying a `.bes2` door target or lock via an overlay `.arc` in-game is pending loader/overlay support (M2/M5).
+* **Runtime verification**: Modifying a `.bes2` door target or lock via an overlay `.arc` in-game is pending Windows verification (see [[Door Target Patching]]).

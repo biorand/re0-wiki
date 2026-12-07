@@ -17,6 +17,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Game Data Layout]] | `nativePC` structure |
 | [[ARC Format]] | MT Framework `.arc` v7 |
 | [[Room Script Format]] | `.bes2` room scripts, opcode table, `.bds2`, `.evc2`, `.mloc`, `bgchange.bct2` |
+| [[Door Target Patching]] | Rewiring `.bes2` door targets, `bgchange` scene `.arc` duplication, `.bds2`/`mEntry` rules, edge cases |
 | [[Item Placement Format]] | `.loc2` (`loctbl.arc`) and `.bes2` item placements |
 | [[Enemy Spawn Format]] | `.loc2` (`loctbl.arc`) and `sArrange` enemy spawns, fields, asset/SE loading |
 | [[Graph Design]] | Map / key-item graph schema (incl. Billy/Rebecca) |
