@@ -221,6 +221,23 @@ All three campaign tables have **18** `0x78` records (Leech Hunter has none). Ea
 | `0x99` (153) | `pl0c` | `76` | Keycard | (664, 0, 8) |
 | `0xA1` (161) | `pl14` | `129` | Empty Battery | (364, 247, 52) |
 
+### Placeholder and event-spawned floor pickups (`loctbl0100`)
+
+* **Unreachable placeholder (`bt02/5`)**: All 220 `0x71` entries in `loctbl0100` have world coordinates inside their rooms except **`bt02/5`** (`Dial` `118`, `spawnFlag = 0`, `param3 = 0`, `pos = (0.0, -50000.0, 0.0)`), a dummy record deleted on load/event by `bt02` T05 (`ObjDeleteType 113, 118`). The real obtainable `Dial` (`118`) is **`ch0a/2`** at `(570.0, 6.0, 644.0)`.
+* **Spawn-flag audit**: All 220 `0x71` entries in `loctbl0100` have `visibleFlag == 0`, and **24** have `spawnFlag != 0`:
+  * **9 bonus unlockables** (`spawnFlag` `160`–`162` / `0xA0`–`0xA2`), never written by `.bes2` scripts.
+  * **9 script-linked pickups** (`param3 = 1`, table above), initialized `= 1` at new game in `tr07` T07 (`pl14/2` also set in `bt00` T04) and cleared by `Sub_ReadyGet`.
+  * **6 event-spawned floor pickups** (`param3 = 0`, non-bonus):
+
+| Location | Item ID | Item Name | `spawnFlag` (`+0x312`) | Position | Script Trigger |
+|---|---:|---|---:|---|---|
+| `tr0b/1` | `82` | Panel Opener | `97` | `(175, 50, 265)` | `tr0b` T06 when `Flag 120 == 1` (`tr0c` T07 `cond=10` for `Ice Pick` `125`) |
+| `sh19/2` | `80` | Obedience Tablet | `57` | `(84, 72, 169)` | `sh19` T05/T06 (`Vise Handle` `83`, `item_sub 83, 1`) |
+| `ch03/1` | `93` | Output Reg. Coil | `198` | `(62, 0, 560)` | `ch03` T05 (lever pull; also sets `Flag 22 = 1`) |
+| `ch05/15` | `93` | Output Reg. Coil | `157` | `(943, 0, 303)` | **`ch03` T02 (`0x026a`)** during cable car collapse, which simultaneously clears `Flags 224, 216, 23 = 0`; solo Rebecca must re-collect `93` here and re-insert it in `ch05` T10 to board `ch0c` |
+| `pl17/1` | `102` | Shaft Key | `159` | `(912, 0, 375)` | `pl17` T10 (`cond=25, p1=70`, Queen Leech Form 1 defeated) |
+| `pl17/2` | `127` | Shaft Key | `159` | `(853, 0, 326)` | `pl17` T10 (`cond=25, p1=70`, Queen Leech Form 1 defeated) |
+
 ### Start room and the nearest pickups
 
 A new game starts in `tr07` ([[Workflow]], [[Game Data Layout]]). In all three campaign tables, `tr07` holds only enemies (`0x10`, `0x14` Edward, `0x50`, `0x51`) and the Rebecca/Billy records; it has **no** `0x71` pickups. The route to the first floor pickups comes from the `.bes2` door opcodes, with door zone positions from each room's `*b.evc2`:
