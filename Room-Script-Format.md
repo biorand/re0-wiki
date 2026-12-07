@@ -137,6 +137,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `0x084` / `0x085` | `0x569E80` / `0x569F00` | `""` | `TraceOff` / `TraceOn` | Disable / enable partner following |
 | `0x0DD` | `0x5714C0` | `U4` | `EventExec` | Fork parallel script thread at PC `U4` |
 | `0x0E1` | `0x571710` | `FnU1` | `SetDisplayFlag` | Display bitset (`0x712 + flag`) |
+| `0x0F1` | `0x572CA0` | `U2U2S4F4F4F4F4` | `ObjPosSetOff` | Reposition entity `(type, subId, index, x, y, z, rotY)`; returns `1` without advancing PC if no arrange record matches, hanging the `0x5835A0` dispatch loop (`do { r = dispatch(); } while (r == 1);`) forever (e.g. `dm0a` `T08` `0x03FA` if `0x2F` Hunters are swapped) |
 | `0x0FA` | `0x5733B0` | `U2U2` | `wait_cancel` | `(u16 cancelOffset, u16 frames)` |
 | `0x130` | `0x575A40` | `U4` | `UseKey` | Key-item usage feedback / animation (`itemId`) |
 | `0x138` / `0x139` | `0x5761D0` / `0x576260` | `F4` | `SetDeltaTimer` / `CheckDeltaTimer` | Frame-delta timer (beyond the 312 entries in earlier notes) |
@@ -158,7 +159,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `12` (`0x0C`) | `0x564D00` | Room init / continuous | `0` | Room state setup / continuous check |
 | `14` (`0x0E`) | `0x564F40` | Zone index (`*b.evc2`) | `0` | Either character inside zone |
 | `18` (`0x12`) | `0x5653C0` | `0` | `0` | Room load initialization |
-| `25` (`0x19`) | `0x565DF0` | Enemy entity type | Sub-ID (`0`) | All enemies of `(type, subId)` in the room are dead (`EnemyDeathTypeAll`; 18 triggers across 14 canonical rooms + 4 `bgchange` variants) |
+| `25` (`0x19`) | `0x565DF0` | Enemy entity type | Sub-ID (`0`) | Evaluates true when no record of `(type, subId)` is alive or dying in the room (false only while a matching record is alive or dying, so swapping the type makes the trigger fire immediately; 18 triggers across 14 canonical rooms + 4 `bgchange` variants) |
 | `30` (`0x1E`) | `0x566600` | Zone index (`*b.evc2`) | `104` (Hookshot) | Direct prompt/use of Hookshot (`104`) in zone (`ch01`, `ch03`, `ch0d`) |
 | `31` (`0x1F`) | `0x566790` | Zone index (`*b.evc2`) | `0` | Standard door interact zone (220 occurrences across main-game scripts) |
 | `35` (`0x23`) | `0x566D70` | Camera bitmask / index | `0` | Camera cut trigger |

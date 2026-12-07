@@ -116,7 +116,7 @@ Scanning all callers of `sGameChara::create` (`0x51FA40`) and its enemy wrapper 
 | `0x02A` | `ActFlagCheck` | `Fn` | `0x577B60` | 8 | Reads `sFlagManager` flag `0x612 + n`. |
 | `0x0E1` | `SetDisplayFlag` | `FnU1` | `0x571710` | 15 | Sets `sFlagManager` flag `0x712 + n`; controls initial visibility at spawn (`0x410DF3..0x410E30`) and live toggling (`0x59BC82`). |
 | `0x0B1` | `EnemyDeath` | `U4` | `0x56DCD0` | 8 | Checks death of enemy at room slot index via `0x40FF00` (`tr02`, `tr07`, `tr0b`, `tr10`, `tr16`, `tr1b`, `tr1f`). |
-| `0x0B2` | `EnemyDeathTypeAll` | `U1U1` | `0x56DDB0` | 16 | Checks if all active enemies in the room matching `(type, subId)` are dead (see [`.bes2` script coupling](#5-bes2-script-coupling)). |
+| `0x0B2` | `EnemyDeathTypeAll` | `U1U1` | `0x56DDB0` | 16 | Evaluates true when no active record matching `(type, subId)` is alive or dying (see [`.bes2` script coupling](#5-bes2-script-coupling)). |
 
 ---
 
@@ -403,7 +403,7 @@ So the zombie tiers are not ordered by strength (weakest to strongest: 3, 1, 0, 
 
 ### 5. `.bes2` script coupling
 
-If a room's `.bes2` script executes **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)**, changing that enemy's `type` prevents the death check from ever succeeding (blocking combat BGM stop or room/boss progression):
+Both **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)** and trigger **`cond = 25` (`0x00565DF0`)** evaluate **true** when no record of `(type, subId)` is alive or dying in the room (returning false only while a matching record is alive or dying). Changing that enemy's `type` causes the check or trigger to fire **immediately** when reached (stopping combat BGM or unlocking doors/shutters/progression early), whereas **`ObjPosSetOff` (`0x0F1`, `0x572CA0`)** hangs the script VM if no matching arrange record exists:
 
 | Affected `.bes2` rooms (218 scanned) | Room ID (canonical) | `EnemyDeathTypeAll(type, subId)` check | Script role |
 |---|---|---|---|
@@ -416,8 +416,8 @@ If a room's `.bes2` script executes **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)**, c
 
 * **Slot-based `EnemyDeath(slot)` (`0x0B1`)**: Used in `tr02`, `tr10`, `tr1b` (slot `2`) and `tr07`, `tr0b`, `tr16`, `tr1f` (slot `0`). Because `0x40FF00` checks the active unit by room slot order rather than `type`, swapping `type` preserves `EnemyDeath(slot)` as long as the room's entry ordering is preserved.
 * **Trigger condition `cond = 25` (`0x00D97368[25] = 0x00565DF0`, `param1 = enemyType`, `param2 = subId`) & `ObjPosSetOff`**: Scanning all `218` `.bes2` scripts finds `18` triggers using `cond = 25` (`14` canonical rooms + `4` `bgchange` variants). Ten overlap `EnemyDeathTypeAll`, while the remaining scripts do **not** execute opcode `0x0B2`:
-  * **`dm0a`** (`T09`, `param1 = 0x2F` Hunter): checks `Flag 205` & `!Flag 206`, sets **`Flag 206 = 1`** (triggering `T17` shutter `anim_settypeoffsetend` and `T14`/`T15`/`T16` camera unlocks) and clears `SetBGMFlag(24, 0)`. `dm0a` `T08` also calls **`ObjPosSetOff(0x2F, ...)`** four times (`0x03FA`, `0x0414`, `0x04A4`, `0x04BE`) to drop the two Hunters from the cages onto the floor (`biorand/re0#63` — keep `dm0a` `0x2F` fixed).
-  * **`pl14` / `pl1e`** (`T07`, `param1 = 0x2C` Plague Crawler): checks `ResFlag(261)` & `GetBGMFlag(36)` and clears `SetBGMFlag(52, 0)` / `SetBGMFlag(36, 0)` (`biorand/re0#63`).
+  * **`dm0a`** (`T08`/`T09`, `0x2F` Hunter): **freezes the game** (not just a softlock) if even one of the two `0x2F` Hunters is swapped. When the locker button (`T08`) is pressed, `dm0a` executes **`ObjPosSetOff(0x2F, 0, idx, ...)`** (`0x572CA0`) four times (`0x03FA`, `0x0414`, `0x04A4`, `0x04BE`; `idx` `0` and `1`) to drop the two Hunters from the cages onto the floor. `0x572CA0` looks up the arrange record by `(type, subId, index)`; if no record matches, it returns `1` without advancing the PC, so the script dispatch loop (`0x5835A0`, `do { r = dispatch(); } while (r == 1);`) executes `0x03FA` forever (even swapping a single Hunter leaves `idx 1` unmatched). `dm0a` `T09` (`cond = 25`, `0x565DF0`) also checks `Flag 205` & `!Flag 206` to set **`Flag 206 = 1`** (opening `T17` shutters and unlocking `T14`–`T16` cameras) and clear `SetBGMFlag(24, 0)`, which would otherwise fire immediately on `Flag 205 = 1`, except the `T08` freeze happens first (`biorand/re0#63` — keep `dm0a` `0x2F` fixed).
+  * **`pl14` / `pl1e`** (`T07`, `param1 = 0x2C` Plague Crawler): checks `ResFlag(261)` & `GetBGMFlag(36)` and clears `SetBGMFlag(52, 0)` / `SetBGMFlag(36, 0)`. Swapping `0x2C` makes `T07` (`cond = 25`) fire **immediately** as soon as it is reached, stopping combat BGM early (`biorand/re0#63`).
   * `tr07` / `tr1f` (`T09`, `param1 = 0x14` Edward): checks `GetEnemyFlag(31)` and clears `SetBGMFlag(42, 0)` / sets `ActFlag(31, 1)` (already kept fixed).
   * `sh04` (`T11`, `param1 = 0x43`), `pl04` (`T07`, `param1 = 0x43`), `pl13` (`T06`, `param1 = 0x38`): already excluded (`SpecialCreature` / `Boss`).
   * By contrast, `cond = 38` (used in `tr06` `T09`/`T10`/`T11` slots `0..2` and `bt02` `T07`/`T08`) is slot-based / type-agnostic.
