@@ -8,15 +8,62 @@ All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR)
 
 * `re0hd.exe` imports `dinput8.dll`, so Windows loads our proxy before the SteamStub stub runs. The exports (`DirectInput8Create`, `DllCanUnloadNow`, `DllGetClassObject`, `DllRegisterServer`, `DllUnregisterServer`, `GetdfDIJoystick`) forward to `<system dir>\dinput8.dll`, which is loaded on first use.
 * SteamStub encrypts only `.text`. The **import table is intact**, so import (IAT) hooks can go in from `DllMain`. All hooks are IAT hooks on the exe (`src/loader/src/hook.cpp`).
-* Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0xC48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `DirectInput8Create` is the fallback trigger.
+* Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` (defers if OEP bytes are still encrypted) and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`.
 * Build check: the loader scans the exe's non-executable sections for `MasterRelease `. The Jan 28 2025 exe contains `MasterRelease Jan 28 2025 16:45:59`. If the build differs, the loader shows a message box once the game runs, still forwards DirectInput, and does nothing else.
-* `*.asi` files in the game folder are loaded during the deferred init.
+* During deferred init, the loader applies `<game>\biorand\patches.dat` (if present) and then loads `*.asi` files in the game folder.
 
 ## Overlay
 
 When the game reads `<game>\nativePC\<path>` and `<game>\biorand\<path>` exists, the overlay file is used. Writes are never redirected. Hooked: `CreateFileA`, `CreateFileW`, `GetFileAttributesA`, `FindFirstFileA` (exact names only, no wildcards). Delete `biorand\` and `dinput8.dll` to get vanilla back.
 
 Verified in game: a copy of `arc\room\tr\tr07.arc` with every entry recompressed by our ARC writer, placed at `biorand\arc\room\tr\tr07.arc`. The redirect is logged and the first room renders and plays normally.
+
+## Memory patches
+
+For data or code that lives inside `re0hd.exe` (Jan 28 2025, image base `0x00400000`, no ASLR), the generator writes `<game>\biorand\patches.dat` via `MemoryPatchFile` / `ModBuilder.MemoryPatches` (`src/BioRand.RE0/Mod/`) and the loader applies it from `src/loader/src/patches.cpp` during `RunDeferredInit()` (after SteamStub unpacks `.text`, before `*.asi` plugins load).
+
+**Status:** Format, validation, C++ Win32 MSVC build, and `.NET` tests (Linux + Windows) pass in CI; **live Windows in-game verification is still pending** (tracked in [#22](https://github.com/biorand/re0/issues/22)).
+
+### `biorand/patches.dat` binary format (`BRPT` v1)
+
+All multi-byte integers are **little-endian**. All addresses are 32-bit virtual addresses in `re0hd.exe` (`0x00400000` base).
+
+```c
+// Header: 16 bytes
+struct PatchFileHeader {
+    char magic[4];      // +0x00  "BRPT" (0x42 0x52 0x50 0x54)
+    u32  version;       // +0x04  1
+    u32  flags;         // +0x08  0 (reserved; must be 0 in v1)
+    u32  patchCount;    // +0x0C  number of PatchEntry records (0..65536)
+};
+
+// Entry flags
+#define PATCH_FLAG_HAS_EXPECTED 0x00000001u // expected[size] follows bytes[size]
+
+// Entry: 12 + size * (1 or 2) bytes
+struct PatchEntry {
+    u32 address;        // +0x00  32-bit VA in re0hd.exe (base 0x00400000)
+    u32 size;           // +0x04  byte length (1..1,048,576; address + size <= 0x100000000)
+    u32 flags;          // +0x08  0 or PATCH_FLAG_HAS_EXPECTED (bits 1..31 must be 0)
+    u8  bytes[size];    // +0x0C  replacement bytes to write
+    // Present only when (flags & PATCH_FLAG_HAS_EXPECTED) != 0:
+    // u8 expected[size];  // +0x0C + size: original bytes required at `address`
+};
+```
+
+Validation limits (enforced identically by `src/loader/src/patch_format.h` and `MemoryPatchFile.cs`):
+
+* Max file size: `16 MiB` (`16,777,216` bytes)
+* Max patch size: `1 MiB` (`1,048,576` bytes), min `1` byte
+* Max patch count: `65,536`
+* Rejects bad magic/version, non-zero header flags, unknown entry flags, `address + size` 32-bit overflow, truncated headers/payloads, and trailing bytes. `MemoryPatchFile.Write` also rejects overlapping address ranges (adjacent non-overlapping ranges are allowed).
+
+### Post-SteamStub timing and safety checks
+
+1. **Unpack gating**: When called from `Hook_CreateFileA` (`deferIfEncrypted = true`), `RunDeferredInit` checks `IsExeTextEncrypted` and defers without latching if OEP `0x00C48248` is still encrypted. Primary execution at `Hook_GetSystemTimeAsFileTime` (`__security_init_cookie` at OEP) runs once `.text` is unpacked.
+2. **Pre-flight exe checks (`ApplyMemoryPatches`)**: Requires `exe` base `0x00400000`, valid 32-bit PE headers, and `0x00C48248` inside a readable executable section (excluding `.bind` and `IMAGE_SCN_MEM_DISCARDABLE`) matching decrypted bytes `E8 54 B8 00 00 E9`.
+3. **Per-entry checks & write**: Each patch's `[address, address + size)` must lie wholly within a single readable, non-discardable, non-`.bind` PE section. If `PATCH_FLAG_HAS_EXPECTED` is set, current memory is compared first and mismatches are skipped. Writes use `WriteMemory` (`VirtualProtect` `PAGE_EXECUTE_READWRITE` → `memcpy` → restore protection → `FlushInstructionCache`).
+4. **Safe failure**: Missing or malformed `biorand\patches.dat` logs to `biorand.log` and skips patching without crashing the game.
 
 ## `biorand.log`
 
@@ -35,7 +82,7 @@ Written to the game folder and truncated at each start. Each line has the second
 [    48.422  1421812] room=tr07
 ```
 
-Lines you can grep for: `exe build:`, `overlay file:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
+Lines you can grep for: `exe build:`, `overlay file:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
 
 ## Room tracking (always on)
 

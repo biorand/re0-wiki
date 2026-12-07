@@ -13,7 +13,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Plan]] | The agreed plan, scope and decisions |
 | [[Workflow]] | How we work: issues, assignees, labels, milestones, wiki |
 | [[Executable]] | `re0hd.exe` facts and known addresses |
-| [[Loader]] | `dinput8.dll` proxy: hooks, overlay, `biorand.log`, how the engine opens files |
+| [[Loader]] | `dinput8.dll` proxy: hooks, overlay, `patches.dat` memory patches, `biorand.log`, how the engine opens files |
 | [[Game Data Layout]] | `nativePC` structure |
 | [[ARC Format]] | MT Framework `.arc` v7 |
 | [[Room Script Format]] | `.bes2` room scripts, opcode table, `.bds2`, `.evc2`, `.mloc`, `bgchange.bct2` |
