@@ -159,14 +159,15 @@ var oldTarget = new EventScriptDoorTarget(5, 0); // tr05:0
 var newTarget = new EventScriptDoorTarget(4, 0); // tr04:0
 
 // Finds tr02.arc, tr10.arc, and tr1b.arc, verifies their event\tr02.bes2 copies
-// are byte-identical, patches once, and emits rebuilt ARCs to the overlay folder:
+// are byte-identical, patches once, stages temp files, and emits rebuilt ARCs
+// to a separate overlay folder (rejects overwriting sceneArcDir in place):
 EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneArcDir, builder =>
 {
     builder.PatchDoorsByTarget(oldTarget, newTarget);
 });
 ```
 
-* **Batch patching by original offsets (`PatchDoorsAtOffsets`)**: `Builder.PatchDoorAtOffset` resolves `offset` against the builder's current layout (`ComputeInstructionOffsets()`), so sequential `door` ↔ `door_camera` conversions shift subsequent offsets by ±2 bytes. Pass a map of original file offsets to `PatchDoorsAtOffsets` (`EventScriptDoorPatch` or `EventScriptDoorTarget`) so all instructions are resolved before any mutation is applied.
+* **Batch patching by original offsets (`PatchDoorsAtOffsets`)**: `Builder.PatchDoorAtOffset` resolves `offset` against the builder's current layout (`ComputeInstructionOffsets()`), so sequential `door` ↔ `door_camera` conversions shift subsequent offsets by ±2 bytes. Pass a map of original file offsets to `PatchDoorsAtOffsets` (`EventScriptDoorPatch` or `EventScriptDoorTarget`) so all instructions are resolved before any mutation is applied; set `EventScriptDoorPatch.ExpectedTarget` so stale offsets fail atomically with offset plus expected and actual targets before any door is modified.
 * **Per-target camera-cut control (`EventScriptDoorPatch` + `PatchDoors`)**: Remapping a `door_camera` without clearing or overriding `CameraCut` keeps its old camera cut index (notably `tr0f.bes2` `0x011C` `tr0f → tr11:1`, `cut=4`, whereas `0x0193` and `0x01FF` `tr11:0` use `cut=0`). Use `EventScriptDoorPatch` with `PatchDoors(IReadOnlyDictionary<EventScriptDoorTarget, EventScriptDoorPatch>)` for per-target `ClearCameraCut`, `CameraCut`, `DoorModelId`, or `DoorDirection` overrides, or pass `clearCameraCut: true` to clear globally.
 
 ---
