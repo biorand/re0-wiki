@@ -83,10 +83,10 @@ The loader checks the original bytes of both functions, then puts a `jmp` at the
 
 Why (Jan 28 2025):
 * `sRoomControl::changeRoom` (`0x610C60`) passes the room id to the transition `0x61E2C0` as it is. It only converts it with `0x61FF70` afterwards, for its `id <= 0xAE` assert and a call to `0x67D950`.
-* `0x61E2C0` takes the same-room path only if the player's scene `+0x08` (the **base** room) equals the target. A variant id never does, so the full path runs. With no partner in the scene, it tears the current scene down with `0x61DDE0(mgr, scene)`.
+* `0x61E2C0` takes the same-room path only if the player's scene `+0x08` (the **base** room) equals the target. A variant id never does, so the full path runs. Unless the partner is in that scene, it tears the current scene down with `0x61DDE0(mgr, scene)`.
 * `0x61E0F0` resolves the target (`0x61FE90`, which gives `tr1f` for `tr1f` because only base rooms have rules) and looks up a scene by base room with `0x61DFF0`. If the scene it finds already has `+0x0C ==` the resolved room, it is returned as is (`0x61E171` → `0x61E2AA`), without `0x61B8E0` and without resetting `+0x10`. Otherwise it is reloaded in place.
 * So `tr1f:N` from `tr07` without flag 64 (scene `+0x0C` = `tr07`) reloaded the scene as `tr1f` and worked. From `tr1f` with flag 64 (scene `+0x0C` = `tr1f`) it got the torn-down scene back, and the cut index check failed. The last two steps are read from the code. The crash site and both outcomes were seen in game.
-* Doors always target base rooms (`0x61FF70` is also how `changeRoom` and the arrange tables map rooms), so the game never passes a variant id to `0x61E2C0` itself.
+* Doors target base rooms (all 245 door targets in `data/map.draft.json`; variants run their base room's scripts), so the game doesn't pass a variant id to `0x61E2C0` itself.
 
 `0x61FF70` (`int __cdecl(int room)`) walks the `bgchange.bct2` map (`*(0xDCFFFC)+0x28`, through `0x59FA50`). Each node has the base room at `+0x10` and a vector of 8-byte `{u16 flag, …; int variant}` rules at `+0x14`..`+0x18`. It returns the key of the first rule whose variant (`+4`) is `room`, or `room` itself. It doesn't read flags. No variant id is also a base room (51 variants, from [[Room IDs]]), so one lookup is enough.
 
