@@ -14,7 +14,7 @@ The menu exists only when `<game>\biorand\debug.ini` is present at launch (see [
 | Page | Rows |
 |------|------|
 | Main | room and name, player HP and position; Room jump..., Save game, Invincible ON/OFF, Inventory..., Close |
-| Room jump | Stage (the game's stage codes), Room (code and [[Room IDs]] name, plus `-> <variant>` when a `bgchange.bct2` variant is active; only rooms with `id < 175` and `arc\scene\<code>.arc`; the stage row skips the cutscene stages `dt` to `dp`), Entry 0–15 with the active variant/room's entry count (or `UNAVAILABLE` if the active variant has no scene archive), Jump |
+| Room jump | Stage (the game's stage codes), Room (code and [[Room IDs]] name, plus `-> <variant>` when a `bgchange.bct2` variant is active, or `(base <room> -> <variant>)` for a variant id, which a jump replaces with its base room; only rooms with `id < 175` and `arc\scene\<code>.arc`; the stage row skips the cutscene stages `dt` to `dp`), Entry 0–15 with the active variant/room's entry count (or `UNAVAILABLE` if the active variant has no scene archive), Jump |
 | Inventory | Character (Rebecca, Billy), slots 1–6 (name, amount, id), Add item... |
 | Item | Item id and name ([[Item IDs]], 2–179), Amount 0–999, Apply or Add, Remove |
 
@@ -69,13 +69,52 @@ Verified on a new game on Normal with vanilla data, using the harness:
 
 The loader checks the original bytes of both functions, then puts a `jmp` at their start to a replacement that does the same. The only difference: while invincibility is on, the HP of `sPlayer+0x2C` or `+0x3C` can go up but not down.
 
-## Entry points (#71, #75)
+## Entry points (#71, #75, #83)
 
 **Verified in game** ([#76](https://github.com/biorand/re0/pull/76), new game on Normal, flags set in memory):
 * Flag 64 set (`tr07` → `tr1f`): `warp_list` `tr07:4` logs `debug: warp to tr07:4 (variant tr1f)`, then `room=tr1f`. Rebecca lands at entry 4 (`(4710, 0, −16)`), not at entry 0 (`(4773, 0, 188)`), and the room renders.
 * Flag 242 set and 243/247/282 clear (`bt02` → `bt06`): from `bt06`, `bt02:3` logs `entry 3 out of range for bt02 (variant bt06, 2 entries in scene\bt06.bscn); using entry 0`. There is no crash on the same-room fast path.
-* Warping to the **variant id itself** (`tr1f:4`, `tr1f:0`) crashes in `0x401F50` (`re0hd.exe+0x1F78`) once the `trc1f` room arcs load ([#83](https://github.com/biorand/re0/issues/83)). Use the canonical room (`tr07:N`).
-* Setting flag 64 while already in base `tr07` and then warping to `tr07:0` loads `tr1f`'s room arcs, logs `room=tr07` and leaves the screen black (#83).
+* In `tr1f`'s scene table, entries 0 and 4 have the same position for the first player slot, `(4744, 0, 189)` (read from scene `+0x9AA4`), so the position alone doesn't tell them apart there. `sh20` does: entry 0 is at `(3050, 800, 1136)` and entry 5 at `(3156, 600, 616)`.
+* A warp to the **variant id itself** used to crash; see [Variant ids](#variant-ids-83).
+
+### Variant ids (#83)
+
+[#83](https://github.com/biorand/re0/issues/83): `warp_list` `tr1f:4` (or `tr1f:0`) with `tr1f` already loaded ended the game in `0x401F50` (`re0hd.exe+0x1F78`). A temporary hook on `0x401F50` that logged its caller showed the failing check: `tsl/array.h` line 50 ("array index out of range") in **`0x618C10`** (`__thiscall(mgr, int cut, bool)`, asserts `cut < 20`), called from the transition at `0x61E7A4` with the index at the player's scene `+0x10` (probably the camera cut; `0x61E0F0` sets it to 0 when it loads a scene).
+
+Why (Jan 28 2025):
+* `sRoomControl::changeRoom` (`0x610C60`) passes the room id to the transition `0x61E2C0` as it is. It only converts it with `0x61FF70` afterwards, for its `id <= 0xAE` assert and a call to `0x67D950`.
+* `0x61E2C0` takes the same-room path only if the player's scene `+0x08` (the **base** room) equals the target. A variant id never does, so the full path runs. With no partner in the scene, it tears the current scene down with `0x61DDE0(mgr, scene)`.
+* `0x61E0F0` resolves the target (`0x61FE90`, which gives `tr1f` for `tr1f` because only base rooms have rules) and looks up a scene by base room with `0x61DFF0`. If the scene it finds already has `+0x0C ==` the resolved room, it is returned as is (`0x61E171` → `0x61E2AA`), without `0x61B8E0` and without resetting `+0x10`. Otherwise it is reloaded in place.
+* So `tr1f:N` from `tr07` without flag 64 (scene `+0x0C` = `tr07`) reloaded the scene as `tr1f` and worked. From `tr1f` with flag 64 (scene `+0x0C` = `tr1f`) it got the torn-down scene back, and the cut index check failed. The last two steps are read from the code. The crash site and both outcomes were seen in game.
+* Doors always target base rooms (`0x61FF70` is also how `changeRoom` and the arrange tables map rooms), so the game never passes a variant id to `0x61E2C0` itself.
+
+`0x61FF70` (`int __cdecl(int room)`) walks the `bgchange.bct2` map (`*(0xDCFFFC)+0x28`, through `0x59FA50`). Each node has the base room at `+0x10` and a vector of 8-byte `{u16 flag, …; int variant}` rules at `+0x14`..`+0x18`. It returns the key of the first rule whose variant (`+4`) is `room`, or `room` itself. It doesn't read flags. No variant id is also a base room (51 variants, from [[Room IDs]]), so one lookup is enough.
+
+**Fix** ([`RequestRoomWarp`](https://github.com/biorand/re0/blob/staging/src/loader/src/room.cpp), shared by `warp=`, `warp_list` and the menu):
+1. A variant id is replaced with its base room (`0x61FF70`, under SEH like the `0x61FE90` call) and logged: `debug: tr1f is a bgchange variant of tr07; warping to tr07:4`. The usual checks then run on the active variant, so `tr1f:4` goes to the active variant's entry 4, as a door to `tr07` would.
+2. If the base room is the room being played (`sRoomControl+0x114`, mapped with `0x61FF70`) but a flag change since it loaded selects another variant, the warp is refused: `debug: warp to tr07:4 (variant tr1f) skipped (tr07 is loaded as tr07; warp to another room first)`. With the base room, the transition would take the same-room path, keep the old scene and load the other variant's room arcs (the black screen in #83). Warp to another room first.
+
+The Room jump page shows a variant id as `tr1f (base tr07 -> tr1f)`, and the status line says where the jump went (`Jump to tr1f:4 (as tr07, variant tr1f)`).
+
+**Verified in game** (new game on Normal, vanilla data, flags set in memory, positions of the first player slot):
+
+| Start | Flag | Warp | Log | Result |
+|-------|------|------|-----|--------|
+| `tr07` | 64 off | `tr1f:4` | `... warping to tr07:4`, `entry 4 out of range for tr07 (3 entries ...)`, `warp to tr07:0` | `room=tr07`, entry 0 |
+| `tr07` | 64 off | `tr1f:0` | `... warping to tr07:0`, `warp to tr07:0` | `room=tr07` |
+| `tr07` | 64 set in the room | `tr1f:4` | `skipped (tr07 is loaded as tr07; ...)` | stays, no warp |
+| `tr1e` | 64 on | `tr1f:4` | `warp to tr07:4 (variant tr1f)` | `room=tr1f` |
+| `tr1f` | 64 on | `tr1f:0` (the #83 crash) | `warp to tr07:0 (variant tr1f)` | `room=tr1f`, no crash |
+| `tr1f` | 64 on | `tr07:4` | `warp to tr07:4 (variant tr1f)` | `room=tr1f` |
+| `tr1f` | 64 cleared in the room | `tr1f:4` | `skipped (tr07 is loaded as tr1f; ...)` | stays, no warp |
+| `tr1f` | 64 on | F5 Room jump `tr1f:4` | `Jump to tr1f:4 (as tr07, variant tr1f)` | `room=tr1f`, no crash |
+| `tr07` | 129 off | `sh20:5` | `... warping to sh07:5`, `entry 5 out of range for sh07 (4 entries ...)` | `room=sh07`, `(3050, 800, 1136)` |
+| `sh00` | 129 on | `sh20:5` | `warp to sh07:5 (variant sh20)` | `room=sh20`, entry 5 `(3156, 600, 616)` |
+| `sh20` | 129 on | `sh20:0` (the #83 pattern) | `warp to sh07:0 (variant sh20)` | `room=sh20`, entry 0 `(3050, 800, 1136)`, no crash |
+| `sh20` | 129 on | `sh07:5` | `warp to sh07:5 (variant sh20)` | entry 5 |
+| `sh20` | 129 on | F5 Room jump `sh20:5` | `Jump to sh20:5 (as sh07, variant sh20)` | entry 5 |
+
+Without `debug.ini` the log has no `debug` lines, and F5 and F9 do nothing.
 
 A room's entry points (`mEntry`, see [Door Target Patching § 5](Door-Target-Patching#5-destination-spawn-orientation-camera-and-partner-placement-bscn-mentry)) live in three places:
 
@@ -89,7 +128,7 @@ A room's entry points (`mEntry`, see [Door Target Patching § 5](Door-Target-Pat
 The room transition is `0x61E2C0`, `__thiscall(mgr, room, entry, flags)`, called only from `changeRoom` (`0x610C99`). For cross-room transitions it gets the scene through the call to `0x61E0F0` at `0x61E576`, then places the players with `0x61ED50` (scene `+0x9AA4 + entry*0x48`) and `0x61E920`. When `flags` omits `0x10000` (as from `sDoorLoad`, `0x20001`) and `cScene+0x08 == room`, `0x61E39C` takes the same-room fast path (`0x61E6C2` → `0x61ED50`) without calling `0x61E0F0` at `0x61E576`. `0x61ED50` checks only `entry < 16`, and an entry past the room's count later ends the game in the fatal routine `0x401F50` ("array index out of range").
 
 The loader checks the target in three places (debug mode only):
-1. **The room.** `sRoomControl::changeRoom` (`0x610C60`) converts `room` with `0x61FF70` and asserts `id <= 0xAE`: the 175 slots of `tr`, `sh`, `dm`, `ch`, `bt` and `pl`. The slots after them (`dt`, `ds`, `dd`, `dc`, `dp`) are cutscene stages. 16 of the 175 have no `arc\scene\<room>.arc`, and loading one fails (`0x61B8E0` asserts on the missing scene). `RequestRoomWarp` rejects canonical rooms `>= 175`, then resolves the active `bgchange` variant and checks `WarpRoomProblem` against it (catching stub variants such as `tr03` → `tr14`, which has no `tr14.arc`), logging `debug: warp to <room>:<entry> [(variant <v>)] skipped (...)`. `warp=` / `warp_list` entries are checked when `debug.ini` is read; a bad `warp_list` entry is logged and skipped. The menu lists base rooms that pass so they stay selectable as flags change, and shows when the active variant is unavailable.
+1. **The room.** `sRoomControl::changeRoom` (`0x610C60`) converts `room` with `0x61FF70` and asserts `id <= 0xAE`: the 175 slots of `tr`, `sh`, `dm`, `ch`, `bt` and `pl`. The slots after them (`dt`, `ds`, `dd`, `dc`, `dp`) are cutscene stages. 16 of the 175 have no `arc\scene\<room>.arc`, and loading one fails (`0x61B8E0` asserts on the missing scene). `RequestRoomWarp` rejects canonical rooms `>= 175`, then resolves the active `bgchange` variant and checks `WarpRoomProblem` against it (catching stub variants such as `tr03` → `tr14`, which has no `tr14.arc`), logging `debug: warp to <room>:<entry> [(variant <v>)] skipped (...)`. A variant id is first replaced with its base room ([Variant ids](#variant-ids-83)). `warp=` / `warp_list` entries are checked when `debug.ini` is read; a bad `warp_list` entry is logged and skipped. The menu lists base rooms that pass so they stay selectable as flags change, and shows when the active variant is unavailable.
 2. **Before the request.** `RequestRoomWarp` resolves the active `bgchange` variant via `0x61FE90` under SEH (checking `*0xDCFFFC`, `+0x28` → `+0x04`, and `*0xDCC014` are non-null) and reads the resolved room's count from `biorand\scene\<resolved>.bscn` (the overlay) or `nativePC\scene\<resolved>.bscn` (`scene_format.h`, a minimal XFS reader). An entry the resolved room doesn't have is logged and replaced with 0 before calling `sDoorLoad::request` (`0x552AE0`) with the canonical `room`. Using the resolved variant handles expanded variants (`tr07` has 3, `tr1f` 5; `sh07` has 4, `sh20` 6) as well as shrunk variants (`bt02` has 7, `bt06` 2) on `0x61E2C0`'s same-room fast path. The Room jump menu displays and validates against the active variant via `ResolveRoomVariant`.
 3. **In the transition.** The call at `0x61E576` goes through a hook. Once the target scene is loaded, if the entry is ≥ `scene+0x9F24`, the hook sets the transition's entry argument to 0 and logs `entry N out of range for <room> (M entries in the loaded scene); using entry 0`. The argument is on the stack at `0x2C` above the stack pointer after the prologue. The hook checks its return address (`0x61E57B`) before writing it, and reads under SEH. This acts as a safety net for cross-room transitions (for example when an overlay `.bscn` differs). It was verified with a fake `biorand\scene\tr05.bscn` that claims 6 entries: `warp=tr05:3` passed the first check and was caught by this one.
 
