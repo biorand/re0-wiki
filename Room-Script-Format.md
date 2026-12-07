@@ -82,6 +82,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 
 * **Branch/call targets**: `jmp` (`0x004`), `je` (`0x006`), `jl` (`0x007`), `jg` (`0x008`), `loop` (`0x009`), `loopReg` (`0x00A`), `gosub` (`0x00D`), `SubItemJp` (`0x041`), `EventExec` (`0x0DD`), and the skip targets of `wait_movie` (`0x003` arg 0) and `wait_cancel` (`0x0FA` arg 0) are all **absolute byte offsets from the start of the `.bes2` file**.
 * **CFG reachability caveat**: Several scripts contain unreferenced blocks or leftover subroutines after `exit`/`ret` (for instance `tr0c.bes2` at `0x0144` has an unreferenced `key_check 64`). Always traverse the control-flow graph from active trigger `codeOffset`s (including `wait_movie` / `wait_cancel` skip edges) rather than linearly associating opcodes by byte proximity.
+* **Case-sensitive opcode names**: `0x0B6` (`NotOnSomeBody`, `U4U4`) and `0x0BA` (`NotOnSomebody`, `U4`) differ only in casing, so opcode name lookups must be case-sensitive.
 
 ---
 
@@ -128,6 +129,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `0x040` | `0x579610` | `U2` | `key_check` | Check key item and prompt discard check |
 | `0x041` | `0x579710` | `U2` | `SubItemJp` | Jump target used on item-use probe failure (`0x567E90`) |
 | `0x051` | `0x57A9D0` | `U1` | `save_point` | Opens save prompt (`u8 saveLocationId`, 12 main-game rooms) |
+| `0x074` | `0x568B80` | `U2S2` | `Sub_ReadyGet` | Grants script item `(itemId, count)` |
 | `0x07E..0x080` | `0x5696C0`..`0x5697D0` | `""` | `CharChange*` | Switch active character (`CharChange`, `CharChangeNC`, `CharChange2`) |
 | `0x081` | `0x569C30` | `""` | `PlayerCheck` | Returns active character (`0` = Rebecca, `1` = Billy) |
 | `0x083` | `0x569DA0` | `""` | `SubAreaCheck` | Check if partner is in the same room / area |
@@ -241,6 +243,7 @@ struct Bct2Room {             // little-endian
 * **Static verification (Jan 28 2025 build)**:
   * Compared all `.bes2` (`152`), `.evc2` (`550` loose vs `530` ARC), and `.bscn` (`220`) files across `nativePC/` and all `2,903` `.arc` archives (`0` content differences).
   * Parsed all `314` opcode rows at `0xCD57D8` and disassembled all `152` `.bes2` scripts with `0` parse errors; verified all `jmp`/`je`/`gosub`/`SubItemJp`/`wait_movie`/`wait_cancel` targets resolve to valid instruction offsets (`1` unused `gosub 0` in `sh0e.bes2` at `0x899`).
+  * Verified lossless byte-identical round-trip (both directly and when rebuilt from typed operands) and disassembly in `IntelOrca.Biohazard.Mt.EventScript` (`biorand/biohazard-utils#11`) across all `152` loose `.bes2` files (`1,484` triggers, `24,461` instructions, `255/314` distinct opcodes used, `32/45` distinct condition types used, `7` `-0.0f` float operands preserved bit-for-bit) and all `218` `.bes2` entries in `nativePC/arc/scene/*.arc`.
   * Parsed all `179` `.bds2` files, `175` `.mloc` files, `220` `.bscn` files, and `bgchange.bct2` (`376` bytes) cleanly to EOF.
   * Extracted all `109` main-game rooms, `245` logical doors (`249` opcode offsets), and `12` save points into `data/map.draft.json`, confirming every `targetEntry < target.entryCount`, every `doorModel` exists in `nativePC/arc/game/d/`, all non-vehicle bidirectional pairs have symmetric `target` IDs, and all `109` rooms form `1` weakly connected component.
 * **Runtime verification**: Modifying a `.bes2` door target or lock via an overlay `.arc` in-game is pending loader/overlay support (M2/M5).
