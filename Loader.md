@@ -8,7 +8,7 @@ All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR)
 
 * `re0hd.exe` imports `dinput8.dll`, so Windows loads our proxy before the SteamStub stub runs. The exports (`DirectInput8Create`, `DllCanUnloadNow`, `DllGetClassObject`, `DllRegisterServer`, `DllUnregisterServer`, `GetdfDIJoystick`) forward to `<system dir>\dinput8.dll`, which is loaded on first use.
 * SteamStub encrypts only `.text`. The **import table is intact**, so import (IAT) hooks can go in from `DllMain`. All hooks are IAT hooks on the exe (`src/loader/src/hook.cpp`).
-* Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` (defers if OEP bytes are still encrypted) and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`.
+* Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`; all triggers defer without latching while `.text` is still encrypted.
 * Build check: the loader scans the exe's non-executable sections for `MasterRelease `. The Jan 28 2025 exe contains `MasterRelease Jan 28 2025 16:45:59`. If the build differs, the loader shows a message box once the game runs, still forwards DirectInput, and does nothing else.
 * During deferred init, the loader applies `<game>\biorand\patches.dat` (if present) and then loads `*.asi` files in the game folder.
 
@@ -37,17 +37,13 @@ struct PatchFileHeader {
     u32  patchCount;    // +0x0C  number of PatchEntry records (0..65536)
 };
 
-// Entry flags
-#define PATCH_FLAG_HAS_EXPECTED 0x00000001u // expected[size] follows bytes[size]
-
-// Entry: 12 + size * (1 or 2) bytes
+// Entry: 12 + size * 2 bytes
 struct PatchEntry {
     u32 address;        // +0x00  32-bit VA in re0hd.exe (base 0x00400000)
     u32 size;           // +0x04  byte length (1..1,048,576; address + size <= 0x100000000)
-    u32 flags;          // +0x08  0 or PATCH_FLAG_HAS_EXPECTED (bits 1..31 must be 0)
+    u32 flags;          // +0x08  0 (reserved; must be 0 in v1)
     u8  bytes[size];    // +0x0C  replacement bytes to write
-    // Present only when (flags & PATCH_FLAG_HAS_EXPECTED) != 0:
-    // u8 expected[size];  // +0x0C + size: original bytes required at `address`
+    u8  expected[size]; // +0x0C + size  required original bytes at `address`
 };
 ```
 
@@ -56,14 +52,16 @@ Validation limits (enforced identically by `src/loader/src/patch_format.h` and `
 * Max file size: `16 MiB` (`16,777,216` bytes)
 * Max patch size: `1 MiB` (`1,048,576` bytes), min `1` byte
 * Max patch count: `65,536`
-* Rejects bad magic/version, non-zero header flags, unknown entry flags, `address + size` 32-bit overflow, truncated headers/payloads, and trailing bytes. `MemoryPatchFile.Write` also rejects overlapping address ranges (adjacent non-overlapping ranges are allowed).
+* Rejects bad magic/version, non-zero header or entry flags, `address + size` 32-bit overflow, truncated headers/payloads, trailing bytes, and overlapping address ranges (adjacent non-overlapping ranges are allowed).
 
 ### Post-SteamStub timing and safety checks
 
-1. **Unpack gating**: When called from `Hook_CreateFileA` (`deferIfEncrypted = true`), `RunDeferredInit` checks `IsExeTextEncrypted` and defers without latching if OEP `0x00C48248` is still encrypted. Primary execution at `Hook_GetSystemTimeAsFileTime` (`__security_init_cookie` at OEP) runs once `.text` is unpacked.
-2. **Pre-flight exe checks (`ApplyMemoryPatches`)**: Requires `exe` base `0x00400000`, valid 32-bit PE headers, and `0x00C48248` inside a readable executable section (excluding `.bind` and `IMAGE_SCN_MEM_DISCARDABLE`) matching decrypted bytes `E8 54 B8 00 00 E9`.
-3. **Per-entry checks & write**: Each patch's `[address, address + size)` must lie wholly within a single readable, non-discardable, non-`.bind` PE section. If `PATCH_FLAG_HAS_EXPECTED` is set, current memory is compared first and mismatches are skipped. Writes use `WriteMemory` (`VirtualProtect` `PAGE_EXECUTE_READWRITE` → `memcpy` → restore protection → `FlushInstructionCache`).
-4. **Safe failure**: Missing or malformed `biorand\patches.dat` logs to `biorand.log` and skips patching without crashing the game.
+1. **Unpack gating**: Every `RunDeferredInit()` trigger checks `IsExeTextEncrypted` first and returns without latching if OEP `0x00C48248` is still encrypted. Primary execution at `Hook_GetSystemTimeAsFileTime` (`__security_init_cookie` at OEP) runs once `.text` is unpacked.
+2. **Pre-flight exe checks (`ApplyMemoryPatches`)**: Requires `exe` base `0x00400000`, valid 32-bit PE headers, and `0x00C48248` inside an allowed executable section (`.text`) matching decrypted bytes `E8 54 B8 00 00 E9`.
+3. **Two-pass all-or-none validation and apply**:
+   * **Pass 1 (validate)**: Checks every entry is non-overlapping, lies wholly within a single readable non-discardable `.text`, `.rdata`, or `.data` section, does not overlap `IMAGE_DIRECTORY_ENTRY_IAT`, and matches its mandatory `expected` bytes in memory. Any failure logs `patches: entry N ...; skipping all M patches` and writes nothing.
+   * **Pass 2 (apply)**: Writes each validated patch via `WriteMemory` (`VirtualProtect` `PAGE_EXECUTE_READWRITE` → `memcpy` → restore protection with warning log on failure → `FlushInstructionCache`) and logs `patch[N] 0x...` followed by `patches: applied all M patches` (rolling back earlier entries if a mid-apply write fails).
+4. **Safe failure & logs**: Missing or malformed `biorand\patches.dat` logs to `biorand.log` and skips patching without crashing the game. Grep `biorand.log` for `patches:` (file-level summary/validation skip) and `patch[` (`patch[N] 0xADDRESS (N bytes, .section): applied (...)`).
 
 ## `biorand.log`
 
