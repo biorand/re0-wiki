@@ -27,6 +27,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Billy and Rebecca Splits]] | Billy/Rebecca split & rejoin points, character-only actions, item transfer limits |
 | [[Item IDs]] | Item ID table |
 | [[Debug Menu]] | The loader's in-game debug menu (F5): room jump, save, invincibility, inventory; entry points (#71) |
+| [[Bot Channel]] | Loader named-pipe bot channel (`debug.ini` `bot=1`), binary snapshot/input protocol, C# & PowerShell clients (#95) |
 | [[Room IDs]] | Room / stage table |
 | [[Enemy IDs]] | Enemy type table |
 | [[References]] | Third-party projects and docs used as reference |

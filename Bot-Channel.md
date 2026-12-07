@@ -1,0 +1,116 @@
+# Bot Channel
+
+The loader provides an opt-in named-pipe automation channel (`\\.\pipe\biorand-re0-bot`) implemented in `src/loader/src/bot.cpp` and `src/loader/src/bot_format.h` with a typed .NET client in `tools/bot/Channel/` (`BioRand.RE0.BotChannel`) and PowerShell helpers in `tools/Re0Harness.psm1` (#95, Step 3 of [[Room Data and Bot Plan]]).
+
+## Security Gating (`debug.ini`)
+
+Everything in the bot channel is strictly **off by default**:
+
+- `<game>\biorand\debug.ini` (or the `BIORAND_DEBUG_INI` environment variable override) must explicitly contain `bot=1` (case-insensitive `1`, `true`, `yes`).
+- When `debug.ini` is missing or `bot=0`:
+  - `InstallBotChannel()` is never called.
+  - `\\.\pipe\biorand-re0-bot` is never created.
+  - No extra runtime hooks (`0x610C99` room transition entry capture, `0xCE4600` `sGameKeyboard::move`, DirectInput `Acquire`/`Poll`) or background keep-alive writes (`sApp+0x20`) are installed.
+  - Normal loader features and the `F5` [[Debug Menu]] continue working unchanged.
+- `ModBuilder` (`AddFile`, `BuildFiles`, `ModBuilder.IsDebugIni`) refuses any path resolving to `biorand/debug.ini`, ensuring randomized seed zips can never enable the bot pipe or debug options.
+- Optional game-speed multiplier (`bot_speed=1` or floating-point `0.25`–`8.0`) also defaults to **off** (`1.0x`), and `SetSpeedMultiplier` requests are rejected unless `bot_speed` is enabled in `debug.ini`.
+
+## Wire Protocol (`RBOT` v1)
+
+Every message on `\\.\pipe\biorand-re0-bot` starts with a 16-byte `MessageHeader` followed immediately by `payloadSize` little-endian packed bytes (`#pragma pack(push, 1)` in `src/loader/src/bot_format.h`, `[StructLayout(LayoutKind.Sequential, Pack = 1)]` in `tools/bot/Channel/BotProtocol.cs`):
+
+| Offset | Type | Field | Notes |
+|---|---|---|---|
+| `0` | `u32` | `magic` | `0x544F4252` (`"RBOT"`) |
+| `4` | `u16` | `version` | `1` |
+| `6` | `u16` | `type` | Request or reply message type |
+| `8` | `u32` | `seq` | Client sequence number (echoed if needed) |
+| `12` | `u32` | `payloadSize` | Byte length of following payload |
+
+### Message Types
+
+| Value | Name | Payload | Reply |
+|---|---|---|---|
+| `1` | `Ping` | `0` bytes | `AckReply` (80 B) |
+| `2` | `GetSnapshot` | `0` or `8` bytes (`SnapshotRequest`) | `SnapshotReply` (3564 B) |
+| `3` | `WaitNextFrame` | `8` bytes (`afterFrame`, `timeoutMs`) | `SnapshotReply` (3564 B) or `AckReply` (`Status.Timeout = 1`) |
+| `4` | `SetInput` | `280` bytes (`InputCommand`) | `AckReply` (80 B) |
+| `5` | `ClearInput` | `0` bytes | `AckReply` (80 B) |
+| `6` | `DebugAction` | `48` bytes (`DebugAction`) | `AckReply` (80 B, includes queued `actionId`) |
+| `0x8001` | `AckReply` | `80` bytes (`Ack`) | — |
+| `0x8002` | `SnapshotReply` | `3564` bytes (`Snapshot`) | — |
+| `0x80FF` | `ErrorReply` | `80` bytes (`Ack` with `status < 0`) | — |
+
+### Wire Struct Sizes & Snapshot Offsets
+
+| Struct | Size (bytes) | Notes |
+|---|---|---|
+| `MessageHeader` | `16` | Framing header |
+| `SnapshotRequest` | `8` | `afterFrame`, `timeoutMs` (default `1000`, max `30000`) |
+| `Ack` | `80` | `status`, `frameNumber`, `actionId`, `reserved`, `message[64]` |
+| `InputCommand` | `280` | `flags`, `ttlFrames`, `keys[256]`, XInput pad state |
+| `DebugAction` | `48` | `kind`, `flags`, `i0..i3`, `f0..f3`, `reserved0..1` |
+| `ItemSlot` | `8` | `itemId`, `count` |
+| `BagState` | `68` | `ownerCharId`, `slots[6]`, `personalId`, `personalCount`, `equippedSlot`, `valid` |
+| `PlayerUnit` | `56` | `present`, `controlled`, `poisoned`, `dying`, `charId`, `hp`, `maxHp`, `arrangeSlot`, `unitFlags`, `posX/Y/Z`, `yaw`, `roomId`, `cameraCut`, `statusMask` |
+| `UiState` | `64` | Sub-menu mode, message/choice cursor & IDs, inventory/partner cursors, save state, file/map/pause/door/movie/event/skippable/dead/fade flags |
+| `CharaUnit` | `36` | Live `sGameChara` slot (`slotIndex`, `valid`, `isPlayer`, `charId`/`arrangeType`, `state`, `hp`, `posX/Y/Z`, `yaw`, `flags`) |
+| `PickupItem` | `36` | Active `sItemPut` slot (`slotIndex`, `valid`, `hasWorldPos`, `itemId`, `amount`, `roomId`, `cameraCut`, `putFlags`, `posX/Y/Z`) |
+| `Snapshot` | `3564` | Full frame snapshot: scalar header (`0..79`), `sceneCode[8]` (`80`), `units[2]` (`88`), `bags[2]` (`200`), `ui` (`336`), `flagWords[71]` (`400`, `0x11C` bytes = 2,272 flags), `charas[48]` (`684`), `pickups[32]` (`2412`) |
+
+## Snapshot Capture & Phases
+
+Snapshots are captured inside POD-only Windows SEH (`__try / __except`) guards from **both**:
+
+1. `cRoomPhaseMain::update` (`0xCE6BAC` / `0x608AD0`): drains room-playable queued debug setup actions, refreshes invincibility, and publishes the room snapshot.
+2. `sGameTool::move` (`0xCB4CB4 + 0x24 = 0xCB4CD8`, called late every frame at `0x67CF09`): runs across **every** game area and phase (startup, logos, title, menus, doors, loading, events, movies, pause, game over). When `cRoomPhaseMain` did not already publish in the current frame, `BotOnLateFrame()` advances `frameNumber` and wakes any `WaitNextFrame` caller; when `cRoomPhaseMain` already ran, `BotOnLateFrame()` refreshes UI/phase fields without double-incrementing `frameNumber`.
+
+`Snapshot.entryIndex` is recorded by hooking the room transition call site at `0x00610C99` (`sRoomControl::changeRoom` calling `0x0061E2C0(sSceneInfo*, room, entry, flags)`), with `sDoorLoad+0x24` (`0x00DCBEB8`) as fallback.
+
+## Unfocused Input Injection & Tank Controls
+
+Resident Evil 0 HD normally pauses the engine when unfocused (`sApp+0x20 == 0 && sApp+0x2551 == 0` at `0x00755D94`), uses `DISCL_FOREGROUND` (`0x16`) DirectInput keyboard cooperative level (`0x00807691`), and skips DirectInput polling (`0x00807E10`) whenever `sApp+0x2551 == 0` (`0x00807A76`).
+
+When `bot=1`:
+- While a bot client is connected or an input TTL is active, `sApp+0x20` is set to `1` (restored on disconnect/unload) so frames continue ticking in the background.
+- `sGameKeyboard::move` (`0xCE4600` -> `0x005F5CF0`) is hooked to temporarily set `sApp+0x2551 = 1` across keyboard polling while bot input is active.
+- DirectInput device hooks wrap `Acquire` (`vtable+7`), `Poll` (`vtable+25`), `GetDeviceState` (`vtable+9`), and `GetDeviceData` (`vtable+10`), returning `S_OK` and writing bot key state even when unfocused.
+- `XInputGetState` (`xinput1_3.dll` ordinal `2`) injects virtual controller 0 state (`PadButtons`, triggers, thumbsticks) when `kInputPad` is set.
+- **Anti-stick safety**: `ttlFrames` defaults to `4` (max `300`) and decrements once per late frame; reaching `0`, sending `ClearInput` / `kInputClear`, disconnecting the pipe, or unloading `dinput8.dll` immediately clears all injected keys and pad inputs.
+
+### Tank Controls Configuration for Bots
+
+Configure in-game **Control Type A / Original Tank Controls** for deterministic movement:
+
+- Forward / Backward move strictly along `unit.yaw`, and Left / Right rotate in place without camera-cut sign flips or analog-angle ambiguity.
+- DirectInput keyboard arrow scan codes are **extended Set-1 codes** (prefixed with `0x80`):
+  - `Up = 0xC8` (do not use `0x48` Numpad 8)
+  - `Left = 0xCB` (do not use `0x4B` Numpad 4)
+  - `Right = 0xCD` (do not use `0x4D` Numpad 6)
+  - `Down = 0xD0` (do not use `0x50` Numpad 2)
+  - Confirm / Interact: `Return = 0x1C` / `Space = 0x39` / `F = 0x21`
+  - Cancel / Back: `Escape = 0x01` / `Q = 0x10`
+  - Run / Cancel in menus: `LShift = 0x2A` / `RShift = 0x36`
+  - Partner Switch: `X = 0x2D`, Team Mode toggle: `C = 0x2E`, Status/Inventory: `I = 0x17`, Map: `M = 0x32`
+- On XInput gamepad (`InputFlags.Pad`), drive movement via `BotXInputButtons.DPadUp / DPadDown / DPadLeft / DPadRight` (`0x0001..0x0008`), interact with `A` (`0x1000`), cancel/run with `B` (`0x2000`) / `X` (`0x4000`), and map/status with `Y` (`0x8000`) / `Back` (`0x0020`).
+
+## Input-Only Gameplay vs Debug Test Setup
+
+`tools/bot/Channel/` enforces the same boundary described in [[Room Data and Bot Plan]]:
+
+- **`IBotGameplayContext` / `BotGameplayClient`**: exposes `PingAsync`, `GetSnapshotAsync`, `WaitNextFrameAsync`, `SendInputAsync`, `ClearInputAsync`, and disposal only. Unit test `BotGameplayClient_HasNoStateChangingMethodExceptInput` verifies via reflection that no debug/state-mutation method can leak onto the gameplay API.
+- **`BotDebugSetupClient`**: separate test-setup client for automated scenario fixtures (`WarpRoomAsync`, `TeleportAsync`, `GiveItemAsync`, `SetBagSlotAsync`, `EquipSlotAsync`, `ClearBagAsync`, `SetFlagAsync`, `SaveSlotAsync`, `LoadSlotAsync`, `SwitchCharacterAsync`, `SetHpAsync`, `SetInvincibleAsync`, `SetTeamModeAsync`, `SetSpeedMultiplierAsync`).
+
+## PowerShell Harness (`tools/Re0Harness.psm1`)
+
+```powershell
+Import-Module ./tools/Re0Harness.psm1
+Set-Re0Debug -Bot                 # writes <game>\biorand\debug.ini with bot=1
+# ... launch RE0 with Start-Re0 ...
+$snap = Get-Re0Snapshot           # immediate snapshot read
+Send-Re0Input -Keys @('Up') -TtlFrames 8
+$next = Get-Re0Snapshot -AfterFrame $snap.FrameNumber -TimeoutMs 1000
+Send-Re0DebugAction -Action WarpRoom -I0 5 -I1 0
+Send-Re0DebugAction -Action SetFlag -I0 48 -I1 1
+Clear-Re0Debug                    # removes debug.ini when finished
+```

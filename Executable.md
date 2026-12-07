@@ -247,4 +247,46 @@ So for randomisation: edit `arrange\loctbl0M00` inside an overlay copy of `arc\a
 
 Inventory bag: `{ i32 unk; { i32 id; i32 count; } slots[6]; personal item; equipped index }`. Item ID 180 fills the second slot of two-slot items.
 
-See [[References]] for links.
+## Bot channel and runtime addresses (Jan 28 2025 static analysis)
+
+Statically verified in the unpacked Jan 28 2025 Steam `re0hd.exe` (image base `0x400000`, SHA-256 `67418c3a307b49e9bde8123df4cad1fa910f3a29adc3e4c0ba64eb96524bc14b`):
+
+### Frame loop, timing, areas, and unfocused input
+
+| Address / Offset | What | Notes |
+|---|---|---|
+| `0x0067CF09` | `sGameTool::move` call site | Calls `[sGameTool+0x24]` (`0x00CB4CB4 + 0x24 = 0x00CB4CD8`, stub `0x009E2AC0`) every frame across all phases before `sRender::flip` |
+| `0x00E2D904` | `sMain*` | `+0x20 u64 mTimer`, `+0x30 u32 mFrameTimer`, `+0x38 f32 mFps`, `+0x3C f32 mMaxFps`, `+0x40 u8 mFrameWait`, `+0x64 u8 mPause`, `+0x68 f32 mDeltaTime`, `+0x74 f32 mGlobalSpeed` (multiplied at `0x0075A1DB`, `1.0f` default), `+0x78 f32 mDelayFrame`; timing update `0x00759C70..0x0075A211` |
+| `0x00E2D82C` | `sApp*` | `+0x20 u8` run-in-background flag (`0x00755D94` skips frame + `Sleep(1)` when `+0x20 == 0 && +0x2551 == 0`); `+0x2551 u8` window focused flag (`0x00756CC0` `sApp::onActivate`) |
+| `0x00CE45E8` | `sGameKeyboard` vtable | `+0x18` (`0x00CE4600`) = `0x005F5CF0` (`sGameKeyboard::move`), calls `sKeyboard::move` (`0x00807A40`) |
+| `0x00807A40` | `sKeyboard::move` | Checks `sApp+0x2551` at `0x00807A76` before calling DI poll `0x00807E10`; DI keyboard initialized with `DISCL_NONEXCLUSIVE \| DISCL_FOREGROUND \| DISCL_NOWINKEY` (`0x16`) at `0x00807691`; `0x00807E10` calls `Poll` (`vtable+25`), `Acquire` (`vtable+7`), `GetDeviceState(256)` (`vtable+9`) |
+| `0x00E2D8C0` | `sArea*` | `+0x3824 u32 count`, `+0x382C void* areas[]`; `changeArea(MtDTI*)` at `vtable+0x28` |
+| `0x00CB5D20`..`0x00CB5B14` | Active `sArea` vtables (`*(u32*)areas[0]`) | `aStartup = 0x00CB5D20` (DTI `0x00DCC110`), `aLogo = 0x00CB5BC4` (`0x00DCC07C`), `aTitle = 0x00CB5DA0` (`0x00DCC140`), `aInGameStart = 0x00CB5A68` (`0x00DCBFE4`), `aGame = 0x00CB5968` (`0x00DCBFB0`), `aResult = 0x00CB5C54` (`0x00DCC0AC`), `aCredit = 0x00CB58D0` (`0x00DCBF7C`), `aStaffRoll = 0x00CB5CCC` (`0x00DCC0E4`), `aLeechHunterStartup = 0x00CB5AB8` (`0x00DCC024`), `aLeechHunterTitle = 0x00CB5B14` (`0x00DCC04C`) |
+
+### Room, scene, players, flags, and inventory helpers
+
+| Address / Offset | What | Notes |
+|---|---|---|
+| `0x00DCBEB4` | `sRoomControl*` | `+0xCC i32 phase` (`0..23`: Init=0, Main=1, Message=2, MessageImm=3, DoorLoad=4, SubScreen=5, Save=6, UpCut=7, Option=8, Change=9, EventDemo=10, Map=11, Movie=12, Event=13, Dead=14..), `+0xD0 i32 pendingPhase`, `+0x114 i32 loadedRoom` |
+| `0x00610C99` | `changeRoom` transition call site | Calls `0x0061E2C0` (`__thiscall(sSceneInfo*, room, entry, flags)`); captures `mEntry` entered by |
+| `0x00DCBF40` | `sSceneInfo*` | `+0x20 cScene*`: `+0x08` base room, `+0x0C` resolved room, `+0x10` `cameraCut`, `+0x9F24` entry count |
+| `0x0059B8D0` / `0x0059BD50` | `sFlag::getFlag` / `FlagSet` | `sFlag* = 0x00DCC014`, `+0x20` bitset `0x11C` bytes (71 `u32` words = 2,272 bits). `FlagSet`: `void __thiscall(sFlag*, u32 flagId, u32 val)`, `ret 8` (updates side tables for range `0x312..0x411`) |
+| `0x00DCBF3C` | `sPlayer*` | `+0x2C` controlled unit, `+0x3C` partner unit, `+0x40 u8 teamMode` (`1`=follow, `0`=stay) |
+| `0x00CCFD10` / `0x00CCF5A0` | Player vtables | Rebecca: `0x00CCFD10` (main), `0x00CCF900` (demo), max HP `150`. Billy: `0x00CCF5A0` (main), `0x00CCFA50` (demo), max HP `250`. Safe identification without `0x00522AF0` assert |
+| Unit offsets | `cUnit` / `uPlayer` | `+0x40 float pos[3]`, `+0x50 float quat[4]` (`yaw = 2*atan2f(qy, qw)`), `+0xFF0 i32 arrangeSlot`, `+0xFF4 cScene*`, `+0x1030 i32 hp`, `+0x68C4 u32 flags` (`0x0001` poison per `0x00517C24`, `0x4000` invincible) |
+| `0x0071AC90` | `cUnit::setYaw` | `void __thiscall(cUnit*, float yawRad)`, `ret 4` |
+| `0x004ECC30` / `0x004ECDF0` | `sPlayer::swapPlayer` / `setTeamMode` | `swapPlayer(mode)` (`0=toggle, 1=Rebecca, 2=Billy`, `ret 4`); `setTeamMode(u8 follow)` (`ret 4`) |
+| `0x004DB4C0` / `0x004DB2F0` | `BagAddItem` / `BagEquipSlot` | `BagAddItem(bag, id, count)` `ret 8`; `BagEquipSlot(bag, slot)` `ret 4` (`-1..5`). Two-slot table `0x00CE20C8` (8 `u32`s) |
+
+### UI, save/load, and fade states
+
+| Address / Offset | What | Notes |
+|---|---|---|
+| `0x00E2DAA4` | `sGUIMessage*` -> `+0x3B0 uGUIInGameMessage*` | `+0x278 i32 choiceType`, `+0x27C requestChoice`, `+0x284 i32 phase`, `+0x298 i32 choiceCount`, `+0x2A0 i32 selectedChoice`, `+0x2AC u8 visible`, `+0x2C0 cGUIObjMessageGame*` (`+0x184` group, `+0x188` msgId) |
+| `0x00DCEBD0` | `sSubMenu*` | `+0x2C i32 mode` (`13`=closed, `8`=map, `9`=pause), `+0x5C uGUIFile*` (`*(u32*)(+0x0C) & 0xC00`), `+0x60 uGUISubMenu*` (`+0x2B4` cursor, `+0x2B8` partnerCursor, `+0x2C8` onPersonal, `+0x2C9` partnerOnPersonal) |
+| `0x00DCBEA4` | `sFade*` -> `+0x20 uGUIFade*` | `+0x274 u32 colorARGB`, `+0x280 u8 fadeDone` (`0`=fading) |
+| `0x00DCBE98` | `sEventDemo*` | `+0x38 u32 flags` (`& 0x8` skippable per `0x00549AB6`) |
+| `0x00DCC018` | `sSaveManager*` | `+0x20 cSaveManager*` (`+0x04 op`, `+0x08 busy`, `+0x0C result`), `+0x24 i32 slot`, `+0x28 u8 savePoint`. `isBusy = 0x00613C30`, `getResult = 0x00613C10`, `requestSaveSlot(slot, 0) = 0x00613CB0` (`ret 8`), `requestLoadSlot(slot, 0) = 0x00613CC0` (`ret 8`) |
+| `0x00DCBE9C` | `sGameState*` | `setMode(mode) = 0x00A891F0` (`ret 4`, mode `2` before `sArea::changeArea(0x00DCBFE4)` after load completes) |
+
+See [[Bot Channel]] for pipe protocol and client details, and [[References]] for links.
