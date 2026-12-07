@@ -143,7 +143,8 @@ Fixed keys use group bits too, above the split side bits. With `S` splits, bit `
 1. **Key randomizer**: `KeyGraph.Build(map)` (validates the map first), then `graph.GenerateRoute(seed, RouteFinderOptions)`. It fails with `RandomizerUserException` after 1000 dead ends, if not all nodes are visited, or if `RouteSolver` reports a possible softlock. Output: key placements in route order.
 2. **Item randomizer** (classic `ItemRandomizer`): one weapon per enabled weapon group, skipping groups already in a starting inventory. The rest is ammo, health and ink by distribution weight, with ammo only for weapons that are placed or in an inventory, stack sizes from config, and anything left empty. Optional locations come last.
 3. **Enemy randomizer**: in-place type changes of the vanilla Normal enemy records (see [Enemy randomizer](#enemy-randomizer)).
-4. Output: placements (`location → item ID, count`) and a spoiler log (`biorand/log.txt` in the zip). Writing placements into game files is separate work that depends on the item format research.
+4. Output: placements (`location → item ID, count`), enemy edits, and a spoiler log (`biorand/log.txt` in the zip, plus `biorand-re0-<seed>-log.html`).
+5. **Mod builder** (`src/BioRand.RE0/Mod`): every non-fixed placement becomes an in-place edit (item id and amount) of its `0x71` record in `arrange\loctbl0100`; the location id is the record's index in its room's block. Empty locations get entity type 0. Enemy edits change type, state and param in place. Records are never added or removed, so save slots don't move, and Easy and Hard are left untouched. The edited `loctbl.arc` goes to `biorand/arc/arrange/loctbl.arc` in `biorand-re0-<seed>.zip`, next to `dinput8.dll`. Further `.loc2` changes plug in as more `ArrangeEdit`s.
 
 Seeds are derived per stage (`key`, `item`, `enemy`) with a stable hash, so changing item or enemy options does not move keys.
 
