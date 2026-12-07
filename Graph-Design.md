@@ -318,4 +318,20 @@ A **Doors** section (text and HTML) lists every changed door: room, door id, van
 * With door randomization off, keys, items, enemies and the spoiler log are the same as without the door stage.
 * With game data: the door table matches every script's opcodes and the archives that hold each script; no shuffled door's trigger runs a cutscene or partner opcode; patched scripts round-trip, only the target bytes of the intended opcodes change, other archive entries are byte-identical, and every variant archive is written.
 
-**Not yet verified in game.** The loader's `warp=<room>:<entry>` debug option (see [[Loader]], biorand/re0#62) can start next to a patched door to test it.
+### Verified in game
+
+Verified on the Jan 28 2025 exe with the generator and loader from `staging` at `dfabd1f` ([#32](https://github.com/biorand/re0/issues/32)). Three local seeds with `doors/randomize=true`: coop 1101 and 2202, solo 3303 (Normal). For the walks, the same seeds were regenerated with `--test-only-remove-enemies` for the shuffled rooms; their door changes and every `arc/scene/*.arc` were byte-identical to the plain seeds. All doors were opened with keyboard input (F) through the harness, not by warps. How to drive it: [Workflow § Testing doors in game](Workflow#testing-doors-in-game).
+
+| Check | Result |
+|-------|--------|
+| Patched scene arcs load, base room and `bgchange` variants | Pass. The log shows `redirect ...\nativePC\arc\scene\<room>.arc -> ...\biorand\arc\scene\<room>.arc` for the room actually loaded: `sh00`, `sh04`, `sh08`, `sh13`, `dm06`, `pl07`, `pl0a` (new game flags) and the variants `sh29` (`sh00`), `sh24` (`sh0b`), `sh26` (`sh13`) (from a facility save). Every variant had the same shuffled targets as its base room. |
+| Position, facing, camera, partner | Pass. Each arrival matched the target `mEntry`: the player at `trans0`, the heading `-rot0.y`, the room's normal camera for that spot. After a door to `X:e`, the position equals a debug warp to `X:e` (`sh00:6` → `(1930, 650, 3807)`, `pl07:0` → `(3697, 900, 2376)`). Within a stage: `sh00#1 → sh0b:1`, `sh00#6 → sh04:0`, `sh0b#0 → sh13:0`, `sh00#6 → sh08:0`. Across stages: `sh04#1 → dm06:0` and back. Plant: `pl07#0 → pl0a:0`. |
+| Door animation | Pass. The source door's model and direction play (single wooden door for `sh00#1`, the carved double door for `sh0b#0`), then the new room fades in. The animation is that of the door the player opened, so a facility door can lead into a stone basement room; that is by design. |
+| Paired door returns | Pass. `sh0b#1 → sh00:1`, `sh13#0 → sh0b:0`, `dm06#0 → sh04:1`, `sh04#1 → sh00:6`, `sh13#0 → sh00:5`, `pl0a#0 → pl07:0` all came back to the door they started from. |
+| Coop partner, solo | Pass. With Billy controlled and Rebecca following, she arrived next to him through every shuffled door (7 in a row), including across stages. Solo seed on a new game (Rebecca alone): `sh00#6 ↔ sh04#1`, `sh00#5 ↔ sh13#0` and `pl07#0 ↔ pl0a#0`. |
+| Save and load | Pass. After `sh00#1 → sh0b → sh13 → sh0b → sh00:1`, saved at the Main Hall typewriter (`sh29`, Ink Ribbon used), reloaded after a restart: same room, position, partner and items, and `sh00#1` still led to `sh0b:1`. |
+| Walk through a shuffled area | Pass. Seven consecutive shuffled doors in coop 2202: `sh29#1 → sh24:1`, `sh24#0 → sh26:0`, `sh26#0 → sh24:0`, `sh24#1 → sh29:1`, (stairs to 2F) `sh29#6 → sh04:0`, `sh04#1 → dm06:0`, `dm06#0 → sh04:1`. |
+
+Notes:
+* On `dm06:0` the partner's spot is the doorway itself (`trans2 == trans0` in vanilla), so the partner stands in the door on arrival. Switch character (V) or walk round to open it again. Vanilla behaves the same.
+* `generate --spoiler-json` does not list door changes yet. Door targets are only in the text/HTML spoiler log.

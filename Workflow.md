@@ -72,6 +72,18 @@ What it does:
 
 **Downloading beta assets.** `GET /rando/{id}/download/<key>` answers with a redirect to signed storage. Send the token only to the API, never across the redirect. The redirect URL has an unencoded space and quotes in `response-content-disposition`, which curl rejects ("URL rejected: Bad query"). Replace ` ` with `%20` and `"` with `%22` before fetching it.
 
+### Testing doors in game
+
+How the door randomizer was verified ([#32](https://github.com/biorand/re0/issues/32), results in [Graph Design § Verified in game](Graph-Design#verified-in-game)):
+
+* **Seeds**: `generate ... -c config.json` with `{"doors/randomize": true, "doors/mode": "coop"}` (or `"solo"`). The door changes are in the **Doors** section of `biorand/log.txt` in the zip. Add `--test-only-remove-enemies <room>` (once per room) for every room on the walk: it changes only `loctbl.arc`, the scene archives stay byte-identical. Without it, a zombie room behind a shuffled door kills Rebecca during a scripted walk.
+* **Solo**: `boot-new-game.ps1 -Warp <room>:<entry>`, with the entry next to the shuffled door. Rebecca is alone.
+* **Coop**: a new game has no partner until `tr0f`, so load a facility save where the partner follows. Loading a save with `debug.ini` that has `warp=` also fires the warp, and the partner may stay behind; use a `debug.ini` without `warp=` for that launch. Loading a save leaves the mod files and the game folder unchanged; save only to an empty slot.
+* **Walking to a door**: read the player's position and heading (see [Loader § Room tracking](Loader#room-tracking-always-on)), turn with A/D until the heading points at the target, walk with W, and stop when the distance stops shrinking (the partner and furniture block the way). Go to the target entry's `trans0` (from the `.bscn`, see [Door Target Patching § 9](Door-Target-Patching#9-windows-in-game-overlay-verification)), face the door (`-rot0.y + 180°`), step in and press F. A door started when `sRoomControl+0xCC` leaves `1`. Stop pressing F then, or the next press takes you straight back through the door you arrived at.
+* **Door animation**: start taking screenshots as soon as the phase changes. The door scene lasts about 3 s.
+* **Typewriter**: F at the typewriter gives "There is a typewriter.", F again "Record data?" (Yes is selected), then the Save Game list. It only asks if the controlled character has an Ink Ribbon (id 55). `give=55:3` in `debug.ini` puts ribbons in Rebecca's bag in the first room of the launch (also for a loaded save) if she has a free slot.
+* **Menus**: the main menu remembers the last row (Load Game or New Game), so select the row by its highlight. After choosing a save slot, the game asks **Continue / Restart / Back**; Continue loads the slot.
+
 ### What we learned about the game's front end (Jan 28 2025 build)
 
 * Default keyboard (from `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini`): **WASD** move (tank controls: A/D turn), **F** action (open doors, examine), **Space** run / attack / quick turn, **Shift** aim, **R** reload, **E** trace, **V** change character, **C** status, **Q** map/target, **arrow keys** move the partner. In menus the arrows move the cursor, **Enter** confirms and **Esc** cancels and skips.

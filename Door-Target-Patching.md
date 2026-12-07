@@ -1,7 +1,7 @@
 # Door Target Patching
 
 > [!NOTE]
-> **Verification status (Jan 28 2025 build, `MasterRelease Jan 28 2025 16:45:59`, base `0x400000`, no ASLR)**: All script opcodes, `.arc` duplications, `.bds2`/`.bscn`/`bgchange.bct2` formats, and byte-clean `.arc` rebuilds are verified statically against the shipped game files and `IntelOrca.Biohazard.Mt.EventScript` ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13), follow-up [biohazard-utils#16](https://github.com/biorand/biohazard-utils/pull/16)). **In-game runtime verification on Windows is pending** (see [§ 9](#9-windows-in-game-overlay-verification)).
+> **Verification status (Jan 28 2025 build, `MasterRelease Jan 28 2025 16:45:59`, base `0x400000`, no ASLR)**: All script opcodes, `.arc` duplications, `.bds2`/`.bscn`/`bgchange.bct2` formats, and byte-clean `.arc` rebuilds are verified statically against the shipped game files and `IntelOrca.Biohazard.Mt.EventScript` ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13), follow-up [biohazard-utils#16](https://github.com/biorand/biohazard-utils/pull/16)). **In-game:** the door randomizers patched scripts were verified in game ([#32](https://github.com/biorand/re0/issues/32)): within and across stages, `bgchange` variants, paired returns, coop partner, solo, save/load. See [Graph Design § Verified in game](Graph-Design#verified-in-game).
 
 ---
 
@@ -178,6 +178,10 @@ EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneA
 
 > [!IMPORTANT]
 > The checks below must be run on Windows against a Steam Jan 28 2025 installation with `dinput8.dll` installed in the game folder (`[[Loader]]`).
+
+**Result ([#32](https://github.com/biorand/re0/issues/32)):** done with door randomizer seeds rather than the hand-made patches below. Static `.bes2` patching in overlay `arc/scene/*.arc` is enough: the game loads the overlay copy for the base room and for its `bgchange` variant (`sh00`/`sh29`, `sh0b`/`sh24`, `sh13`/`sh26`), the door animation is the source door's `(doorModelId, doorDir)`, and the player and a following partner are placed at the target `mEntry` (§ 5) with no `changeRoom` hook. Details: [Graph Design § Verified in game](Graph-Design#verified-in-game).
+
+**`.bscn` `mEntry` in the file:** each `(trans, rot)` pair is `0x20` bytes: `float trans[3]`, `u32 1`, `float rot[3]`, `u32`. An entry is three pairs (`0x60` bytes). The entries are the last `mpArray` elements in the file; for example `sh00.bscn` entry 0 starts at `0x2849` with `trans0 = (1516, 0, 909)`. `rot.y` is in radians. In game the heading (yaw, see [[Loader]]) is `-rot0.y`, and the room's world offset is added to `trans` (for `sh00`/`sh29`: `x + 1850`, `y + 300`, `z + 2900`). The door an entry belongs to is behind the player on arrival (heading + 180°).
 
 ### Test 1 — Clean zero-prelude door rewire (`tr02 → tr05:0` redirected to `tr04:0` Save Room, or `sh00:0` for cross-stage)
 

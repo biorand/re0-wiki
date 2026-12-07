@@ -99,7 +99,8 @@ Other addresses (Jan 28 2025):
 * `sItem*` at `0xDCBF44`.
 * `sFlag*` at `0xDCC014`.
 * `bgchange.bct2` manager at `0xDCFFFC`: `std::map` RB-tree head at `+0x28` (root node at `+0x04`); `0x61FE90` (`int __cdecl(int room)`) resolves a canonical room to its active variant (testing flags with `sFlag::getFlag` `0x59B8D0`), and `0x61FF70` (`int __cdecl(int room)`) maps a variant back to its canonical room.
-* `sPlayer*` at `0xDCBF3C`. The focused player is at `+0x2C`, and its position (`float[3]`) is at player `+0x40`. The position is in world units: an arrange (`.loc2`) record's position plus a per-room offset. In `tr05` that offset is about `x + 2667`, with `z` unchanged.
+* `sPlayer*` at `0xDCBF3C`. The focused player is at `+0x2C`, and its position (`float[3]`) is at player `+0x40`. The position is in world units: an arrange (`.loc2`) record's position plus a per-room offset. In `tr05` that offset is about `x + 2667`, with `z` unchanged. The partner is at `sPlayer+0x3C` (0 when alone). The player's rotation is a quaternion `(x, y, z, w)` at player `+0x50`: heading `yaw = 2·atan2(y, w)`, and **W** moves along `(sin yaw, cos yaw)` in `(x, z)`; **A** raises the heading, **D** lowers it. Verified while testing doors ([#32](https://github.com/biorand/re0/issues/32)).
+* Room phase while playing: `*(int*)(sRoomControl+0xCC)` is `1` (Main); it changes to `4` as soon as a door is opened, before `room load:` is logged. Useful to detect that a door started.
 
 ## Debug options (`debug.ini`)
 
