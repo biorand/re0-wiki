@@ -427,7 +427,7 @@ Because `getEnemyLifeRow` does **not** bounds-check `param`, leaving `param = 1.
 | `10` | `0x34` (Giant Spider) | `0x00CBBC68` | `0x20` | **1** (`0`) | `0` |
 | `11` | `0x35` (Small Bat) | `0x00CBBC88` | `0x20` | **1** (`0`) | `0` |
 | `12` | `0x37` (Proto-Tyrant 1st) | `0x00CBBCA8` | `0x40` | **2** (`0..1`) | `0` |
-| `13` | `0x38` (Proto-Tyrant 2nd) | `0x00CBBCE8` | `0x20` | **1** (`0`) | `0` |
+| `13` | `0x38` (Proto-Tyrant 2nd) | `0x00CBBCE8` | `0x20` | **1** (`0`) | `0` *(vanilla `0x0047570B` reads `emTblNo = 12` — see below)* |
 | `14` | `0x39` (Eliminator) | `0x00CBBD08` | `0x80` | **4** (`0..3`) | `0` |
 | `15` | `0x3A` (Centurion), `0x3B` | `0x00CBBD88` | `0x20` | **1** (`0`) | `0` |
 | `16` | `0x3C` (Infected Bat) | `0x00CBBDA8` | `0x20` | **1** (`0`) | `0` |
@@ -453,11 +453,37 @@ Each tier row is 16 `u16` HP values; `calcEnemyHP` picks one with `rng() & 0xF` 
 | Plague Crawler (`3`) | 110–150 (131) | — | — | — |
 | Hunter (`6`) | 110–130 (119) | — | — | — |
 | Lurker (`7`) | 100–130 (111) | — | — | — |
+| Stinger (`8`) | 500 | — | — | — |
 | Giant Spider (`10`) | 89–119 (102) | — | — | — |
+| Small Bat (`11`) | 1 | — | — | — |
+| Proto-Tyrant 1st (`12`) | 300 | 500 | — | — |
+| Proto-Tyrant 2nd (`13`) | 300 | — | — | — |
 | Eliminator (`14`) | 100–150 (125) | 300–360 (308) | 350–420 (359) | 400–480 (410) |
+| Centurion (`15`) | 600 | — | — | — |
+| Infected Bat (`16`) | 600 | — | — | — |
+| Leech (`18..20`) | 1 | — | — | — |
 | Mimicry Marcus (`21`) | 300 | 200 | — | — |
+| Queen Leech 1 (`24`) | 500 | — | — | — |
+| Queen Leech 2 (`25`) | 500 | — | — | — |
 
 So the zombie tiers are not ordered by strength (weakest to strongest: 3, 1, 0, 2). The campaign tables only use Eliminator tier 0; Leech Hunter uses tiers 1–2 (`dm03`/`dm0b`). The randomizer's `enemies/difficulty` option picks among the zombie tiers in that order and writes tier 0 for every other family.
+
+#### Boss HP & `calcEnemyHP` callers (Jan 28 2025, static read)
+
+Disassembling decrypted `.text` confirms **all 21 `calcEnemyHP` (`0x004CA860`) callers** and **all 4 `getEnemyLifeRow` (`0x004171A0`) callers**:
+
+* **`calcEnemyHP(emTblNo, param)`** picks `u16` slot `rng() & 0xF`, multiplies by `0.4f` (Easy, `0x00CBD1B8`) / `1.0` (Normal, integer pass-through) / `1.2f` (Hard, `0x00CBD1BC`), clamps `<= 0` to `1`, and callers pass the result to `uUnit::setLife` (`0x00529310`, storing `int32` at `[this + 0x1030]`, read via `uUnit::getLife` `0x00522DF0`).
+* **Standard enemies (`uEnemy*::init`)**: Zombies (`0x00420D7E`), Cerberus (`0x004D785A` via `charaIdToEmTblNo` `0x004CA820`), Crow (`0x0043914E`), Plague Crawler (`0x0044356E`), Hunter (`0x0044D6A6`), Lurker (`0x004539A6`), Giant Spider (`0x00461002`), Small Bat (`0x0046CF46`), Eliminator (`0x00480A5A`), Leech (`0x0049F688`), Mimicry Marcus (`0x004B0ACC`, `0x004B0ADF` for split HP `[edi+0x6AB4]`, and `0x004B085A`). `uEnemy44` (`0x00CBBE48`) and `uEnemy45` (`0x00CBBE88`) have zero callers of `calcEnemyHP` or `getEnemyLifeRow`.
+* **Stinger (`0x31`, `emTblNo = 8`, `0x00CBBC48`)**: `uEnemy31::init` (`0x0045B2A1`) calls `calcEnemyHP(8, param)`. No hardcoded HP override (`[esi+0x6A20] = 200` is a separate state counter). Note `emTblNo = 9` (`0x32`, unused) shares `0x00CBBC48`.
+* **Centurion (`0x3A`, `emTblNo = 15`, `0x00CBBD88`)**: `uEnemy3a::init` (`0x00487C39`) calls `calcEnemyHP(15, param)` and caches initial `getLife()` into `[esi+0x6CC8]`.
+* **Infected Bat (`0x3C`, `emTblNo = 16`, `0x00CBBDA8`)**: `uEnemy3c::init` (`0x0049157D`) calls `calcEnemyHP(16, param)`. Phase checks at `0x0049012D` (`0.7f * calcEnemyHP(16, 0)`, float `0x00CC03C0`) and `0x004903CA` (`0.3f * calcEnemyHP(16, 0)`, float `0x00CBFB38`) re-call `calcEnemyHP(16, 0)`, so all 16 slots of `0x00CBBDA8` should hold the same HP value when patched.
+* **Proto-Tyrant 1st (`0x37`, `bt02`, `emTblNo = 12`, `0x00CBBCA8`) & Proto-Tyrant 2nd (`0x38`, `pl13`, `emTblNo = 13`, `0x00CBBCE8`)**:
+  * `uEnemy38` (vtable `0x00CC5AE8`) inherits `uEnemy37::start` (`0x00475600`) and `uEnemy37::init` (`0x00475650`, vtable `+0x90`) from `uEnemy37` (`0x00CC08C0`).
+  * `uEnemy37::start` (called during `sGameChara::create` at `0x0051FCD4` before `init`) already computes `[esi+0x67A0] = charaIdToEmTblNo(this)` (`12` for `0x37`, `13` for `0x38`).
+  * **Vanilla bug**: `uEnemy37::init` at `0x0047570B` hardcodes `push 0x0C` (`6A 0C`) before `call 0x004CA860`, ignoring `[esi+0x67A0]`. Because both `bt02` and `pl13` have `param = 0` across `loctbl0000/0100/0200`, both fights read `emTblNo = 12` tier 0 (`0x00CBBCA8`, `300` HP) in vanilla and `0x00CBBCE8` (`emTblNo = 13`) is unused.
+  * **Patch**: Replacing the 31-byte span `0x0047570B..0x0047572A` (`push 0x0C` through `ret 4` + 4 `0xCC` padding bytes) with `push dword ptr [esi+0x67A0]` (`FF B6 A0 67 00 00`) and shifting the epilogue +4 bytes into `0x00475726..0x00475729` (adjusting the two `rel32` calls by `-4`; zero branches target `0x00475700..0x0047572F`) makes Proto-Tyrant 2nd read `emTblNo = 13` (`0x00CBBCE8`).
+* **Queen Leech Form 1 (`0x46`, `emTblNo = 24`, `0x00CBBEA8`)**: `uEnemy46::init` (`0x004BB3F7`) calls `calcEnemyHP(24, param)`. The 50% phase transition (`0x004B9D79`) reads `getEnemyLifeRow(24, 0)[0]` multiplied by difficulty (`0.4f`/`1.0f`/`1.2f` at `0x00CC3A48..0x00CC3A50`) and `0.5f` (`0x00CBA410`), so uniform 16 slots keep the threshold aligned with spawned HP.
+* **Queen Leech Form 2 (`0x47`, `emTblNo = 25`, `0x00CBBEC8`)**: `uEnemy47::init` (`0x004C1F96`) calls `calcEnemyHP(25, param)` for Phase 1 HP. Phase 1 damage (`0x004C18DD`) clamps life to `>= 1` until `0x00583F6D` checks `getLife() <= 1` to advance to the roof-valve sequence (flag `0x179`, bit 6 `0x40` of `[edi+0x6A18]` at `0x004C4768`, with a separate valve-phase flinch accumulator `[edi+0x6A5C] > 100` at `0x004C4A6D`).
 
 ### 4. `state` (`+0x05`) and elevation compatibility
 
