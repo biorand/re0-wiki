@@ -76,7 +76,7 @@ In-game testing has **not** been run yet because no Windows, Wine, or Proton run
 | `arrange\locfix03` | 3,010 B | 37 | 89 | 0 | `0` (`[]`) | Unused on disk |
 
 > [!NOTE]
-> * All **345** enemy records across `arrange\loctbl0000` (Easy), `arrange\loctbl0100` (Normal), and `arrange\loctbl0200` (Hard) are **byte-for-byte identical** across **76** enemy rooms (only `0x71` floor item placements differ; enemy HP difficulty scaling is applied at runtime inside `calcEnemyHP` `0x4CA860`). Tools modifying campaign enemy spawns should patch all three difficulty `.loc2` files.
+> * All **345** enemy records across `arrange\loctbl0000` (Easy), `arrange\loctbl0100` (Normal), and `arrange\loctbl0200` (Hard) are **byte-for-byte identical** across **76** enemy rooms (only `0x71` floor item placements differ; enemy HP difficulty scaling is applied at runtime inside `calcEnemyHP` `0x4CA860`). Tools modifying campaign enemy spawns should patch all three difficulty `.loc2` files. Each enemy record also has the **same entry index** within its room record in all three tables (checked by `EnemyGameDataTests` in the randomizer), so an edit keyed by (room, entry index) applies unchanged to Easy, Normal and Hard.
 > * All **128** enemy records across the five **Leech Hunter** variants (`arrange\loctbl0300`–`loctbl0304`, **36** enemy rooms, **17** distinct types) are likewise **byte-for-byte identical**. Note a vanilla Leech Hunter quirk: `0x2F` Hunter spawns in `sh08`, `sh18`, `sh1e`, and `dm04` carry `param = 1` (indexing into the adjacent `emTblNo = 7` Lurker row `[100..130]` at `0x00CBBC28`), and `0x39` Eliminators in `dm03`/`dm0b` use `param = 1..2`.
 
 ### 2. Dynamic / scripted non-`.loc2` enemy spawns
@@ -355,6 +355,24 @@ Because `getEnemyLifeRow` does **not** bounds-check `param`, leaving `param = 1.
 | `25` | `0x47` (Queen Leech 2) | `0x00CBBEC8` | `0x20` (before `.rdata` strings) | **1** (`0`) | `0` |
 
 **Always reset `param = 0`** (or clamp to the target's valid tier count) when changing an enemy's type.
+
+#### HP values per tier (`Enemy_Life_tbl`, Jan 28 2025, static read)
+
+Each tier row is 16 `u16` HP values; `calcEnemyHP` picks one with `rng() & 0xF` and then applies the difficulty multiplier. Values read from the rows listed above (mean in brackets):
+
+| Family (`emTblNo`) | Tier 0 | Tier 1 | Tier 2 | Tier 3 |
+|---|---|---|---|---|
+| Zombies (`0`) | 85–118 (99) | 60–85 (70) | 150 (150) | 20–31 (25) |
+| Cerberus (`1`) | 30–40 (36) | — | — | — |
+| Crow (`2`) | 1 | — | — | — |
+| Plague Crawler (`3`) | 110–150 (131) | — | — | — |
+| Hunter (`6`) | 110–130 (119) | — | — | — |
+| Lurker (`7`) | 100–130 (111) | — | — | — |
+| Giant Spider (`10`) | 89–119 (102) | — | — | — |
+| Eliminator (`14`) | 100–150 (125) | 300–360 (308) | 350–420 (359) | 400–480 (410) |
+| Mimicry Marcus (`21`) | 300 | 200 | — | — |
+
+So the zombie tiers are not ordered by strength (weakest to strongest: 3, 1, 0, 2). The campaign tables only use Eliminator tier 0; Leech Hunter uses tiers 1–2 (`dm03`/`dm0b`). The randomizer's `enemies/difficulty` option picks among the zombie tiers in that order and writes tier 0 for every other family.
 
 ### 4. `state` (`+0x05`) and elevation compatibility
 
