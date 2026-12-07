@@ -97,6 +97,8 @@ Other addresses (Jan 28 2025):
 * `sRoomControl*` at `0xDCBEB4`. Its phase machine is at `+0xB8`: current phase at `+0xCC`, requested phase at `+0xD0` (`-1` when none). `0x610E00` requests a phase; phase `4` is the door load.
 * `sDoorLoad*` at `0xDCBEB8`.
 * `sItem*` at `0xDCBF44`.
+* `sFlag*` at `0xDCC014`.
+* `bgchange.bct2` manager at `0xDCFFFC`: `std::map` RB-tree head at `+0x28` (root node at `+0x04`); `0x61FE90` (`int __cdecl(int room)`) resolves a canonical room to its active variant (testing flags with `sFlag::getFlag` `0x59B8D0`), and `0x61FF70` (`int __cdecl(int room)`) maps a variant back to its canonical room.
 * `sPlayer*` at `0xDCBF3C`. The focused player is at `+0x2C`, and its position (`float[3]`) is at player `+0x40`. The position is in world units: an arrange (`.loc2`) record's position plus a per-room offset. In `tr05` that offset is about `x + 2667`, with `z` unchanged.
 
 ## Debug options (`debug.ini`)
@@ -133,9 +135,9 @@ The door load then calls `sRoomControl::changeRoom` (`0x610C60`, `__thiscall(sRo
 * `warp_list` with F9 went `tr04` → `tr02` → `tr05`.
 * `give=43:1` and `give=44:2` put a Green Herb and a Blue Herb in the bag.
 
-**Entry check** ([#71](https://github.com/biorand/re0/issues/71)): an entry index the room doesn't have used to crash the game. `pl11:1` hit the fatal-error routine `0x401F50` ("array index out of range"; `APPCRASH` at `re0hd.exe+0x1F78`), because `0x61ED50` only checks `entry < 16`. Warps (`warp`, `warp_list`, the debug menu's room jump) now check the entry in two places:
-* **Before `sDoorLoad::request`.** The loader reads the room's entry count from `biorand\scene\<room>.bscn` or `nativePC\scene\<room>.bscn` (`src/loader/src/scene_format.h`). An entry out of range is logged (`debug: entry 1 out of range for pl11 (1 entries in scene\pl11.bscn); using entry 0`) and replaced with 0.
-* **In the room transition.** After the target scene is loaded, the entry is checked against the loaded scene's count. That count is at `scene+0x9F24` and also covers `bgchange` variants with fewer entries.
+**Entry check** ([#71](https://github.com/biorand/re0/issues/71), [#75](https://github.com/biorand/re0/issues/75)): an entry index the room doesn't have used to crash the game. `pl11:1` hit the fatal-error routine `0x401F50` ("array index out of range"; `APPCRASH` at `re0hd.exe+0x1F78`), because `0x61ED50` only checks `entry < 16`. Warps (`warp`, `warp_list`, the debug menu's room jump) now check the entry in two places:
+* **Before `sDoorLoad::request`.** `RequestRoomWarp` first resolves the active `bgchange.bct2` variant via `0x61FE90` (`int __cdecl(int room)`) under SEH, gated on `*0xDCFFFC` (`+0x28` RB-tree head → `+0x04` root) and `*0xDCC014` (`sFlag*`). It checks `WarpRoomProblem` (rejecting missing scene archives such as stub `tr03` → `tr14`) and `SceneEntryCount` (`biorand\scene\<resolved>.bscn` or `nativePC\scene\<resolved>.bscn`, `src/loader/src/scene_format.h`) against that resolved variant, then still passes the canonical `room` to `sDoorLoad::request` (`0x552AE0`). This allows valid entries in expanded variants (`tr07:3..4` via `tr1f`, `sh07:4..5` via `sh20`) and catches out-of-range entries in shrunk variants (`bt02` → `bt06`) even on `0x61E2C0`'s same-room fast path. When `resolved != room`, logs include `(variant <code>)` (for example `debug: warp to tr07:3 (variant tr1f)` or `debug: entry 3 out of range for bt02 (variant bt06, 2 entries in scene\bt06.bscn); using entry 0`).
+* **In the room transition.** After the target scene is loaded, the entry is checked against the loaded scene's count. That count is at `scene+0x9F24` and also catches `bgchange` variants or overlay `.bscn` mismatches on cross-room transitions.
 
 Where the entry list lives, and how the second check hooks the transition: [Debug Menu § Entry points](Debug-Menu#entry-points-71). Verified: `warp=pl11:1` now loads `pl11:0` and the game keeps running.
 
