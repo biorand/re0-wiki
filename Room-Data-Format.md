@@ -27,7 +27,7 @@ dotnet run --project tools/rooms -- --game "<Resident Evil 0 install folder>" --
   * Embedded `src/BioRand.RE0/data/map.json`, `data/map.draft.json`, and optional `data/rooms/overrides.json`.
 * **Outputs**:
   * `data/rooms/index.json` (summary manifest sorted by `roomId`, `74,732` bytes).
-  * `data/rooms/<scene>.json` (`159` files, UTF-8 without BOM, LF line endings, trailing newline; `4,252,928` bytes formatted / `2,760,619` bytes compact JSON across the `159` scene files, `4,327,693` bytes formatted / `2,809,595` bytes compact JSON including `index.json` and `overrides.json`).
+  * `data/rooms/<scene>.json` (`159` files, UTF-8 without BOM, LF line endings, trailing newline; `4,253,478` bytes formatted / `2,761,164` bytes compact JSON across the `159` scene files, `4,328,243` bytes formatted / `2,810,140` bytes compact JSON including `index.json` and `overrides.json`).
   * Generated files are **never edited by hand**; manual annotations go in `data/rooms/overrides.json` and are preserved across regenerations.
 
 ---
@@ -79,7 +79,7 @@ dotnet run --project tools/rooms -- --game "<Resident Evil 0 install folder>" --
 | `variantFlag` | `int?` | Story flag activating this variant (`null` for canonical rooms) |
 | `variants[]` | `object[]` | On canonical rooms, `bgchange.bct2` rules (`{ scene, flag, hasSceneArc, self }`); note `tr03 -> tr14` (`flag 88`) has `hasSceneArc: false` (shadow-only stub), and `bt02` (`flag 282`) / `pl0d` (`flag 401`) have `self: true` |
 | `name` | `string` | Display name from `map.json` (variants append `"(variant <id>)"`) |
-| `tags` | `string[]` | Map tags (`"begin"`, `"end"`, `"save"`, `"safe"`, `"segment-end"`, plus `"variant"` on variants) |
+| `tags` | `string[]` | Map tags (`"begin"`, `"end"`, `"save"`, `"safe"`, `"segment-end"`, `"door-start"`, plus `"variant"` on variants) |
 | `translation` | `float[3]` | `.bscn` `mTrans` stage offset |
 | `bounds` | `{ min, max }` | `.sbc` collision AABB (`[x, y, z]`) |
 | `floor` | `object` | 2D walk grid + per-level heights and 2D primary wall segments (below) |
