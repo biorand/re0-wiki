@@ -22,13 +22,18 @@ A research finding counts as verified once it has been demonstrated in-game. For
 $env:RE0_GAME_DIR = '<Resident Evil 0 install folder>'
 $env:RE0_SHOT_DIR = '<screenshot folder>'      # default: ./shots
 ./tools/boot-new-game.ps1 -Walk -Close         # new game on Normal, screenshot of the first room
+./tools/boot-new-game.ps1 -Warp tr05:0 -Close  # ... then warp to tr05 entry 0, screenshot warp-tr05.png
 ```
+
+**Warping** needs the loader (`dinput8.dll`) in the game folder, e.g. from an extracted seed zip or a `src/loader/build.ps1` build. `-Warp <room>:<entry>` writes `<game>\biorand\debug.ini`. The loader then changes room the way a door does, about 1.5 s after the new game's first room becomes playable. The script waits for the loader's `room=<room>` log line, takes the screenshot and deletes `debug.ini` again. A boot plus warp takes about 50 s, and the target room has its normal scripts, enemies and pickups. For a warp hotkey (F9 cycles through a list) and giving items, call `Set-Re0Debug -WarpList ... -Give ...` before booting. See [Loader § Debug options](Loader#debug-options-debugini).
 
 `tools/Re0Harness.psm1` (`Import-Module ./tools/Re0Harness.psm1`):
 
 | Function | What it does |
 |----------|--------------|
-| `Start-Re0` | Launches `steam://rungameid/339340`, waits for the `re0hd` window. Refuses to start a second instance. |
+| `Start-Re0 [-Warp <room>:<entry>]` | Launches `steam://rungameid/339340`, waits for the `re0hd` window. Refuses to start a second instance. `-Warp` sets `warp=` in `debug.ini` first and keeps its other options. |
+| `Set-Re0Debug [-Warp] [-WarpList] [-Give] [-WarpDelayMs]` / `Clear-Re0Debug` | Write or delete the loader's `<game>\biorand\debug.ini`. The loader reads it at launch. |
+| `Wait-Re0Room [<code>] [-Skip n]` | Waits for the loader's `room=<code>` line (the room is playable) and returns the code. `-Skip` ignores earlier log lines. |
 | `Stop-Re0` | Closes the window, kills the process after a timeout. |
 | `Send-Re0Key <key> [-HoldMs] [-Count]` | Focuses the window and presses keys with `SendInput` hardware scan codes. DirectInput ignores window messages, so posting `WM_KEYDOWN` does not work. |
 | `Save-Re0Screenshot <name> [-Scale 0.5]` | Copies the window's client area from the screen to `<name>.png`. Use `-Scale 0.25` for cheap checks. |
@@ -96,9 +101,13 @@ To add a file (for example `nativePC/arc/scene/*.arc` for door randomization), c
 
 Used to check pickups near the start of a Normal game. Generate the seed with `--test-only-remove-enemies tr06` (see `tools/README.md`) so the walk is safe.
 
+**Prefer warping**: `./tools/boot-new-game.ps1 -Warp tr05:0` puts Rebecca at the `tr05` door without walking through `tr06`. The walk below is still useful for testing the doors themselves.
+
+To reach a pickup inside a room, read the player's position from memory: `sPlayer*` is at `0xDCBF3C`, the player at `+0x2C`, and its position at player `+0x40` (see [Loader § Room tracking](Loader#room-tracking-always-on)). Turn until the heading points at the target, then walk. Tank turns by a fixed hold time are not reliable.
+
 * Tank controls: holding A or D for about 600 ms turns roughly 90°. **W+Space** runs. `Send-Re0Key` presses one key at a time, so to run, call `KeyDown` for both scan codes (`0x11`, `0x39`) yourself.
 * `tr07`: walk down the aisle towards the camera to the end door, which leads to `tr06`. Pressing **F** while facing the door straight on does nothing. It opens when Rebecca comes at it from the right half: turn right, step, turn back left, step in, then press F. A cutscene follows; Esc skips it.
 * `tr06`: you arrive at the `tr07` door, next to the stairs. The door to `tr02` is at the other end, towards the first camera. Small turn-and-F sweeps at that door open it.
 * `tr02`: you arrive in the smoking corner. Turn around and walk down the corridor; the first cabin door on the left is `tr05`.
-* `tr05`: the Handgun Ammo spot (`tr05/4`) is on the floor next to the door, and the Passenger's Diary (`tr05/3`) is on the table by the window.
+* `tr05`: the Handgun Ammo spot (`tr05/4`) is on the floor in front of the bunk ladder (second camera), and the Passenger's Diary (`tr05/3`) is on the table by the window. The Ink Ribbon spot (`tr05/5`) is on the upper-bunk edge behind the ladder, and its model can't be seen. Stand just left of the ladder at about world `(2820, 0, 195)`, face the far wall and press F.
 * Check where you are from the `room arc: tr	rNN.arc` lines in the log. Watch where the pickup prompt screen comes up: F presses in a sweep can open it.

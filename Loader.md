@@ -31,9 +31,58 @@ Written to the game folder and truncated at each start. Each line has the second
 [    39.718  1426708] GetFileAttributesA <game>\nativePC\arc\room\tr\tr07.arc -> overlay <game>\biorand\arc\room\tr\tr07.arc
 [    39.718  1430248] redirect <game>\nativePC\arc\room\tr\tr07.arc -> <game>\biorand\arc\room\tr\tr07.arc
 [    39.718  1430248] room arc: tr\tr07.arc
+[    39.734  1421812] room load: tr07
+[    48.422  1421812] room=tr07
 ```
 
-Lines you can grep for: `exe build:`, `overlay file:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` (see [[Workflow]]).
+Lines you can grep for: `exe build:`, `overlay file:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
+
+## Room tracking (always on)
+
+`src/loader/src/room.cpp` hooks two places in the game. The hooks go in during the deferred init, after the loader checks the original bytes.
+
+| Hook | Address | What |
+|------|---------|------|
+| `cRoomPhaseMain::update` | the vtable `0xCE6B90` slot 7, i.e. the pointer at `.rdata 0xCE6BAC` (`0x608AD0`) | `__thiscall(this, int)`, `ret 4`. Runs on the game thread every frame while a room is played. `this+0x08` is the sub-state, and **2** is normal play (`0x608A70` checks it). The hook calls the original first and then does its own work, so it runs at the same point as the room scripts. |
+| `sRoomControl::loadRoom` | `0x611480`, called at `0x60F7EE` and `0x610047` (both `call rel32` are rewritten) | `__thiscall(sRoomControl*, int room)`, `ret 4`. Loads a room's arcs and stores the room it actually loaded (after `bgchange`) at `sRoomControl+0x114`. Logs `room load:`. |
+
+`room=<code>` is logged at the first `cRoomPhaseMain` update in sub-state 2 after each `loadRoom`, when no phase change is pending. Room codes come from the game's own tables (stage codes at `0xDB1110`, base indices at `0xDB0B70`, see [[Room IDs]]).
+
+Other addresses (Jan 28 2025):
+* `sRoomControl*` at `0xDCBEB4`. Its phase machine is at `+0xB8`: current phase at `+0xCC`, requested phase at `+0xD0` (`-1` when none). `0x610E00` requests a phase; phase `4` is the door load.
+* `sDoorLoad*` at `0xDCBEB8`.
+* `sItem*` at `0xDCBF44`.
+* `sPlayer*` at `0xDCBF3C`. The focused player is at `+0x2C`, and its position (`float[3]`) is at player `+0x40`. The position is in world units: an arrange (`.loc2`) record's position plus a per-room offset. In `tr05` that offset is about `x + 2667`, with `z` unchanged.
+
+## Debug options (`debug.ini`)
+
+These are for automated in-game tests only. They are **off** unless `<game>\biorand\debug.ini` exists, or the environment variable `BIORAND_DEBUG_INI` names an ini file. The environment variable only helps when you start `re0hd.exe` directly, because Steam does not pass the environment on. Seed zips never contain `debug.ini`: `ModBuilder.AddFile` refuses `biorand/debug.ini`. The harness writes and deletes the file (`Set-Re0Debug`, `Clear-Re0Debug`, `boot-new-game.ps1 -Warp`, see [[Workflow]]).
+
+The file has `key=value` lines. `#` and `;` comments and `[sections]` are ignored. A room is a code from [[Room IDs]] (`tr05`, `ch0d`) or an index (`5`, `0x70`).
+
+| Key | Value | Effect |
+|-----|-------|--------|
+| `warp` | `<room>[:<entry>]` | Once a new game's first room has been playable for `warp_delay_ms`, change to that room and `mEntry` (default entry 0). Happens once per launch. |
+| `warp_list` | `<room>:<entry>,...` | Each press of the warp key warps to the next room in the list, looping. Only while a room is being played and the game window has focus. |
+| `warp_key` | virtual-key code | Default `0x78` (F9). |
+| `warp_delay_ms` | ms | Default 1500. |
+| `give` | `<item id>[:<count>]`, repeatable | In the first room, puts the item in Rebecca's first empty bag slot (`sItem+0x20`, see [[Item IDs]]). One-slot items only. |
+
+The log shows each step, e.g. `debug: warp=tr05:0 (room 5) ...`, `debug: gave item 43 x1 (Rebecca's bag slot 2)`, `debug: warp to tr05:0`, then `room load: tr05` and `room=tr05`.
+
+### How the warp works
+
+The warp does what a room script's `door` opcode (`0x579010`) does. If `sRoomControl` exists, it calls **`sDoorLoad::request`** (`0x552AE0`, `__thiscall(sDoorLoad*, int room, int entry, int doorModel, int doorDir)`, `ret 0x10`) on `*(sDoorLoad**)0xDCBEB8`, with door model 0 and direction 0. That gives a fade with no door animation, as for vents. `request` stores the target in `sDoorLoad` (room at `+0x20`, entry at `+0x24`) and asks `sRoomControl` for phase 4 (door load).
+
+The door load then calls `sRoomControl::changeRoom` (`0x610C60`, `__thiscall(sRoomControl*, room, entry, flags = 0x20001)`, `ret 0xC`; its only caller is `0x552737`). `changeRoom` resolves `bgchange` variants and loads the room's arcs and scripts. So the room loads exactly as it does through a door, with its scripts, enemies and pickups. The loader requests the warp from the `cRoomPhaseMain::update` hook, only in sub-state 2 and only when no other phase change is pending.
+
+**Verified in game** (Normal, new game):
+* `warp=tr05:0` lands at the `tr05` door. The vanilla Handgun Ammo (`tr05/4`, "Take the Handgun Ammo?") and the Passenger's Diary are there.
+* `warp=ch0d:0` (Church & Lab stage) loads the Library, and Rebecca can walk.
+* With seed 51051 installed, `tr05/4` is a Gas Tank, and `tr05/5` gives "Take the Acid Grenades?" and puts Acid Grenades ×9 in the bag. Both match the spoiler log.
+* `tr05/5` sits on the upper-bunk edge behind the ladder. From about world `(2820, 0, 195)`, just left of the ladder, face the far wall and press F.
+* `warp_list` with F9 went `tr04` → `tr02` → `tr05`.
+* `give=43:1` and `give=44:2` put a Green Herb and a Blue Herb in the bag.
 
 ## How the engine opens files (observed)
 
