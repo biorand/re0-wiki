@@ -68,3 +68,14 @@ Then run, and stop it with Ctrl+C:
 ```
 
 The script builds `src/biorand-re0` (Release) and runs `biorand-re0 agent <apiUrl> -k <key> -i <game dir> --beta`. On start the agent registers with the server, which stores the randomizer's config definition on the game and creates a **Default** profile. It then sends heartbeats, takes queued seeds, generates them and uploads the assets. Check that it is connected with the beta admin generator list, or queue a seed on the site and watch the agent's log.
+
+### Walking the train route (`tr07` → `tr06` → `tr02` → `tr05`)
+
+Used to check pickups near the start of a Normal game. Generate the seed with `--test-only-remove-enemies tr06` (see `tools/README.md`) so the walk is safe.
+
+* Tank controls: holding A or D for about 600 ms turns roughly 90°. **W+Space** runs. `Send-Re0Key` presses one key at a time, so to run, call `KeyDown` for both scan codes (`0x11`, `0x39`) yourself.
+* `tr07`: walk down the aisle towards the camera to the end door, which leads to `tr06`. Pressing **F** while facing the door straight on does nothing. It opens when Rebecca comes at it from the right half: turn right, step, turn back left, step in, then press F. A cutscene follows; Esc skips it.
+* `tr06`: you arrive at the `tr07` door, next to the stairs. The door to `tr02` is at the other end, towards the first camera. Small turn-and-F sweeps at that door open it.
+* `tr02`: you arrive in the smoking corner. Turn around and walk down the corridor; the first cabin door on the left is `tr05`.
+* `tr05`: the Handgun Ammo spot (`tr05/4`) is on the floor next to the door, and the Passenger's Diary (`tr05/3`) is on the table by the window.
+* Check where you are from the `room arc: tr	rNN.arc` lines in the log. Watch where the pickup prompt screen comes up: F presses in a sweep can open it.
