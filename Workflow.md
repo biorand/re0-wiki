@@ -78,7 +78,9 @@ A beta agent also runs on the BioRand server, so seeds can be generated without 
 The image is described in the repository:
 - `Dockerfile` builds `biorand-re0` (single file, Alpine). The build context is the repo root including the `lib/biohazard-utils` submodule.
 - `.hostorca/compose.yml` runs `biorand-re0 agent "$AGENT_ENDPOINT" -k "$AGENT_KEY" -i "$AGENT_DATA" $AGENT_BETA`. The four values are instance settings kept in the server's hostorca configuration, never in the repository. `AGENT_ENDPOINT` is the beta API, `AGENT_BETA` is `--beta`, `AGENT_KEY` is the generator API key, and `AGENT_DATA` is `/root/.biorand/re0`.
-- The loader `dinput8.dll` is embedded from `src/BioRand.RE0/data/dinput8.dll` if it is in the build context. How the server build gets it is tracked in [#36](https://github.com/biorand/re0/issues/36).
+- The loader `dinput8.dll` (a Win32 MSVC build, not in git) comes from the rolling [`loader` release](https://github.com/biorand/re0/releases/tag/loader). On every push to `staging`, CI's `Loader release` job (after `Loader (Win32)`) replaces the release's `dinput8.dll` and `dinput8.dll.sha256`; the release notes name the commit. The `Dockerfile` runs `tools/fetch-loader.sh`, which downloads both files from the public release URL without auth, checks the checksum and puts the DLL at `src/BioRand.RE0/data/dinput8.dll`. It then publishes with `-p:RequireLoader=true`, so an image without the loader fails to build and hostorca keeps the previous deployment. The agent also refuses to start without it.
+  - A deploy can pick up the previous push's loader, because hostorca may build before that push's CI has replaced the release. That only matters when `src/loader` changes: push again (or wait for the next merge) after CI has finished to get the new loader.
+  - If the release is ever missing, recreate it from a successful CI run: `gh run download <run id> -R biorand/re0 --name dinput8`, then `sha256sum dinput8.dll > dinput8.dll.sha256` and `gh release create loader -R biorand/re0 --prerelease --title "Loader (rolling)" dinput8.dll dinput8.dll.sha256`. The next push to `staging` updates it as usual.
 
 **Game data.** The agent reads vanilla game files from `AGENT_DATA`, a directory laid out like the game folder. It lives in the instance's persistent `.biorand` volume on the server, which is mounted at `/root/.biorand`. Game files are never put in the image or the repository. Today it holds only:
 
@@ -88,7 +90,7 @@ The image is described in the repository:
 
 To add a file (for example `nativePC/arc/scene/*.arc` for door randomization), copy it from a vanilla install to the same relative path under `.biorand/re0/` in the instance's directory on the server, then restart the instance (`hostorca restart <instance>`). This needs access to the server; ask an admin. Nothing in the repository changes.
 
-**Checking it.** The container log shows `Registered as agent <id>` and `Waiting for next rando to generate...`, then one line per seed. The beta admin generator list shows it like any other agent.
+**Checking it.** The container log shows `Registered as agent <id>` and `Waiting for next rando to generate...`, then one line per seed. The beta admin generator list shows it like any other agent. For an end-to-end check, queue a seed on beta-re0 (or `POST /rando/generate` with a `re0:tester` token). It should reach status 3 (done), with `version` equal to `staging`'s 7-character head sha. The assets are `1-mod` (a zip with `dinput8.dll`, `biorand/arc/...` and `biorand/biorand-re0.json`) and `2-log` (the HTML spoiler log).
 
 ### Walking the train route (`tr07` → `tr06` → `tr02` → `tr05`)
 
