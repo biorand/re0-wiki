@@ -70,11 +70,32 @@ Tested on Windows with the Jan 28 2025 exe and `staging` at `d72607a`. Three loc
 | `pl0a/1` (zombie), `pl0f/2` (Hunter) | Lurker | **Broken**: the Lurker goes to the room's water anchor, not to the record's position, and lands on the kept vanilla Lurker. In `pl0f` both rose without stopping (y up to 104,690). The vanilla control stayed at y = 150. Lurkers are now never placed ([#80](https://github.com/biorand/re0/issues/80)). |
 | `dm0a`, `pl14` | — | Kept vanilla by #70: `dm0a/0,1` are `0x2F` (flags 100/101) and `pl14/0,1` are `0x2C` (flag 91). |
 
-**Which families are safe** (with [#84](https://github.com/biorand/re0/pull/84)):
-* **Cerberus and Eliminator**: safe in every room the randomizer allows, including train cars.
-* **Hunter and Plague Crawler**: work. A zombie record next to furniture can trap them (#82). Hunters placed by the door can kill on entry.
+**Which families are safe** (with [#84](https://github.com/biorand/re0/pull/84) and the [#82](https://github.com/biorand/re0/issues/82) clearance check):
+* **Cerberus and Eliminator**: safe in every room the randomizer allows, including train cars and tight zombie spots.
+* **Hunter and Plague Crawler**: work in open rooms; rooms where any replaceable record has `< 50 cm` horizontal clearance in `<room>a.sbc` (`ch09`, `dm01`, `pl02`, `pl03`, `pl05`, `sh05`) are excluded. Hunters placed by the door can still kill on entry.
 * **Lurker**: excluded.
 * **Mixed sound families in one room**: avoided (`tr07` stays zombie). Vanilla rooms that already mix families are unchanged.
+
+#### Per-record wide-enemy clearance audit (`biorand/re0#82`, Jan 28 2025 data)
+
+To choose between excluding `state & 0x80` poses vs. checking collision geometry around each record, all `345` campaign records (`111` wide-eligible replaceable records across `35` rooms) and all `62` vanilla wide spawns (`14` campaign + `23` Leech Hunter `0x2F` Hunters; `16` campaign + `9` Leech Hunter `0x2C` Plague Crawlers) were audited against `<room>a.sbc` and `<room>e.sbc` (`SBC\xff`, `obj_cnt = 1`):
+
+* **`<room>a.sbc` vs. `<room>e.sbc`**: Every campaign enemy room bundles byte-identical `scene\scr\<room>a.sbc` inside `arc/scene/<room>.arc` and loose `nativePC/scene/scr/<room>a.sbc`. **`<room>a.sbc`** is the simplified actor movement collision mesh in room-local coordinates matching `.loc2` `pos` (`layerMask`: `0x001` = primary movement floor/walls across all `166` rooms, `0x002` = stairs/ramps, `0x004` = enemy-only boundary walls in `30` rooms such as `sh05`, `pl04`, `sh1b`, `tr06`, `tr07`). **`<room>e.sbc`** is the denser effect/environment mesh (`643` vs. `76` faces in `pl05`): `pl05e.sbc` omits the `Z=470` movement boundary wall behind `pl05/0` (`58 cm` to table, `224 cm` span), whereas `ch07e.sbc` puts a non-blocking visual prop `0.7 cm` from `ch07/0` (`ch07a.sbc` is wide open and Plague Crawlers moved freely in `ch07` in game). In `pl05a.sbc`, `pl05/0` and `pl05/1` (`(573, 0, 425)`) sit in an `80 cm` pinch (`40.0 cm` half-width) between the billiard table (`Z=390`, `Y=0..90`, `35 cm`) and the room boundary wall (`Z=470`, `Y=0..370`, `45 cm`).
+* **Why `state & 0x80` fails**: Among the `111` wide-eligible replaceable records, only `6` records across `2` rooms set bit `0x80`: `pl05/0..2` (`0x80`) and `ch00/5..7` (`0x81`). Filtering on `0x80` has false positives in the open `ch00` church courtyard (`65–150 cm` clearance) and misses `4` zombies spawned outside/behind solid `<room>a.sbc` walls (`state = 0x03`/`0x06`) plus two tight corridors/chutes (`pl02/0`, `sh05/2`).
+* **Chosen rule (`WideClearance = 50 cm` radius / `100 cm` diameter)**: Extract floor-anchored wall segments from `<room>a.sbc` (`(layerMask & 0x5) != 0`, `|ny| <= 0.7`, `ymax >= y + 10 && ymin <= y + 55` to catch furniture like `pl05`'s `Y=0..90` billiard table and `dm01`'s `Y=0..65` desk while ignoring overhead beams like `sh10`'s `Y=100..200`). Clearance is `0` if outside walkable space, otherwise the largest wall-free horizontal disk radius (capped at `150 cm`) containing `(x, z)` reachable without crossing a wall.
+  * **Vanilla wide baseline**: all `14` campaign Hunters (`>= 52.5 cm`, tightest `bt01/0`), all `16` campaign Plague Crawlers (`>= 120.5 cm`, tightest `sh0e/0`), and all `32` Leech Hunter wide spawns (`>= 52 cm`) pass `>= 50 cm`.
+  * **Open spots verified in #60**: `sh14/0` (`66.5 cm`, `sh14`: `66.5–95.4 cm`), `sh19/1` (`68.5 cm`, `sh19`: `68.5–87.0 cm`), `dm06` (`56.7–99.5 cm`), `ch07` (`150.0 cm`), and `ch08` (`92.0–140.5 cm`) all pass (confirming `sh14/0` idle behaviour is not geometry-blocked).
+  * **Tight spots excluded (`< 50 cm`, `8` wide-eligible records in `6` rooms)**: Because each tight record shares its `EnemyFlag` with the room's other replaceable records, `EnemyRandomizer.CanHostRoom` keeps `family.Wide` out of any room containing a replaceable record below `50 cm` so the room stays on one SE bank (#81):
+
+| Room / entry | Vanilla type & `state` | `EnemyFlag` | `Clearance` (`<room>a.sbc`) | Why tight |
+|---|---|---|---|---|
+| `ch09/1` | `0x1A`, `0x03` | `0` | `0.0 cm` | `30.0 cm` outside walkable wall (`0x1`) |
+| `dm01/1` | `0x6B`, `0x03` | `0` | `0.0 cm` | `7.0 cm` inside `Y=0..65` desk collision (`0x1`) |
+| `pl02/1` | `0x5A`, `0x06` | `0` | `0.0 cm` | `19.3 cm` outside walkable wall (`0x1`) |
+| `pl03/5` | `0x5A`, `0x03` | `0` | `0.0 cm` | `4.4 cm` behind wall (`0x1`) |
+| `sh05/2` | `0x6A`, `0x0B` | `98` | `37.5 cm` | `75 cm` wide `0x4` enemy boundary chute |
+| `pl05/0`, `pl05/1` | `0x5B`, `0x15` (`0x80`) | `173`, `174` | `40.0 cm` | `80 cm` billiard-table pinch (`Z=390` vs `Z=470`) |
+| `pl02/0` | `0x5A`, `0x00` | `0` | `47.5 cm` | `95 cm` narrow corridor (`X=740..835`) |
 
 ### Original test plan (before the in-game checks)
 
