@@ -3,7 +3,7 @@
 * **Tasks**: GitHub issues. Who works on what = **assignee** (`IntelOrca` or `Namsku`).
 * **Labels**: `area:research`, `area:formats`, `area:loader`, `area:graph`, `area:items`, `area:enemies`, `area:doors`, `area:cloud`, `area:infra`; priority `p0` (must ship), `p1`, `stretch`; `blocked`; `epic`.
 * **Milestones**: M0–M6, see [[Plan]].
-* **Code**: short branches, then a PR to `main`. Format code goes to `biorand/biohazard-utils` on the `re0` branch.
+* **Code**: short branches, then a PR to `staging` (the default branch; merging deploys to beta). Format code goes to `biorand/biohazard-utils` on the `re0` branch.
 * **Knowledge**: findings go on this wiki. An issue's closing comment links to the wiki page it updated.
   * Agents edit the wiki through git: `git clone https://github.com/biorand/re0.wiki.git`
   * Tables (IDs, offsets) as markdown tables; formats as C-style struct definitions with offsets.
@@ -73,11 +73,7 @@ The script builds `src/biorand-re0` (Release) and runs `biorand-re0 agent <apiUr
 
 A beta agent also runs on the BioRand server, so seeds can be generated without a local agent. It is deployed by hostorca from the `staging` branch: every push to `staging` is picked up by the server's poller within a minute, rebuilt and restarted. A build or start that fails is rolled back to the previous deployment.
 
-```sh
-git push origin main:staging     # deploy what is on main
-```
-
-`staging` is a deploy branch. It normally points at `main`. To try a change on beta before merging, push that branch to `staging` instead (`git push -f origin <branch>:staging`), and put `main` back afterwards.
+`staging` is the repository's default (and only long-lived) branch: there is no `main`. Every PR merged into `staging` deploys to beta.
 
 The image is described in the repository:
 - `Dockerfile` builds `biorand-re0` (single file, Alpine). The build context is the repo root including the `lib/biohazard-utils` submodule.
