@@ -165,9 +165,9 @@ Where the entry list lives, and how the second check hooks the transition: [Debu
 **Caveats** (found while verifying seeds, [#28](https://github.com/biorand/re0/issues/28)):
 * A warp skips the story, so a room loads with a new game's flags. Some rooms then start an entry event (`bt00` plays `dc12`; Esc skips it) or stay black: `tr0c:0` is playable but black (`tr0c:1` renders), and `pl11:0` is black because the base room has only one HD background (the story shows the variant `pl1d`). After an F9 warp from `pl10`, `pl11` stayed on the loading spinner. Warping to it as the first room of a launch works.
 
-## Debug menu (debug only)
+## Debug menu (always on)
 
-With `debug.ini`, F5 opens a menu over the game: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/debugmenu.cpp` and `debugdraw.cpp`. Only in debug mode, the loader also installs:
+F5 opens a menu over the game in every seed, with or without `debug.ini`: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/debugmenu.cpp` and `debugdraw.cpp`. For it, the loader always installs:
 
 * the `sGameTool::move` slot (`0xCB4CB4 + 0x24`), for the menu logic;
 * `IDirect3DDevice9::Present` and `Reset`, for drawing;

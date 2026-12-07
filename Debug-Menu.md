@@ -4,7 +4,7 @@ The loader has an in-game debug menu for testing ([#68](https://github.com/biora
 
 ## Using it
 
-The menu exists only when `<game>\biorand\debug.ini` is present at launch (see [Loader § Debug options](Loader#debug-options-debugini)). Without that file the loader installs none of the hooks below, and F5 does nothing.
+The menu is always installed: F5 works in every seed, with or without `<game>\biorand\debug.ini` (since `c01c353`; before that it needed `debug.ini`). `debug.ini` is only needed for the automated-test options (`warp`, `warp_list`, `give`, spawn log; see [Loader § Debug options](Loader#debug-options-debugini)), and can still change the key or turn the menu off.
 
 * **F5** opens and closes the menu. **Up/Down** select a row, **Left/Right** change a value (**PgUp/PgDn** by 10), **Enter** confirms, **Esc** or **Backspace** go back.
 * While the menu is open, the game gets no keyboard, mouse or pad input. The keys that close it stay blocked until they are released.
@@ -114,7 +114,7 @@ The Room jump page shows a variant id as `tr1f (base tr07 -> tr1f)`, and the sta
 | `sh20` | 129 on | `sh07:5` | `warp to sh07:5 (variant sh20)` | entry 5 |
 | `sh20` | 129 on | F5 Room jump `sh20:5` | `Jump to sh20:5 (as sh07, variant sh20)` | entry 5 |
 
-Without `debug.ini` the log has no `debug` lines, and F5 and F9 do nothing.
+Without `debug.ini` there are no warps or F9, but F5 and the menu's room jump (with the same checks) still work.
 
 A room's entry points (`mEntry`, see [Door Target Patching § 5](Door-Target-Patching#5-destination-spawn-orientation-camera-and-partner-placement-bscn-mentry)) live in three places:
 
