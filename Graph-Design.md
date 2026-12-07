@@ -40,7 +40,7 @@ Code: `src/BioRand.RE0/Mapping` (schema, validator) and `src/BioRand.RE0/Randomi
         { "target": "ticket-office", "kind": null, "id": 3, "requires": ["item(40)"] }
       ],
       "items": [
-        { "id": 0, "item": 21, "count": 1, "requires": ["character(billy)"], "group": 0, "optional": false, "fixed": false }
+        { "id": 0, "item": 21, "count": 1, "requires": ["character(billy)"], "group": 0, "optional": false, "fixed": false, "allowedKeys": null }
       ],
       "flags": [{ "name": "power", "requires": ["item(42)"] }]
     }
@@ -62,7 +62,7 @@ Code: `src/BioRand.RE0/Mapping` (schema, validator) and `src/BioRand.RE0/Randomi
 
 * A room key is a graph node, not necessarily a whole game room. A game room visited alone during a split and again together afterwards is two nodes with the same `id`.
 * **Tags**: `begin` (exactly one), `end` (exactly one), `save` (typewriter), `safe`, `box` (kept for parity; RE0 has no item box), `segment-end` (for door rando).
-* **Item location ID** is `{room key}/{id}`. `id` is unique within the room. `item`/`count` are the vanilla contents. `optional` locations never hold keys and are filled last. `fixed` locations always keep their vanilla item. A fixed key is still routed (its requirement still counts), but it is only ever placed at its fixed location, and no other key is placed there. Fixed non-keys are left out of the key graph, and the item randomizer keeps the vanilla item and count. A location can not be both `fixed` and `optional`.
+* **Item location ID** is `{room key}/{id}`. `id` is unique within the room. `item`/`count` are the vanilla contents. `optional` locations never hold keys and are filled last. `fixed` locations always keep their vanilla item. A fixed key is still routed (its requirement still counts), but it is only ever placed at its fixed location, and no other key is placed there. Fixed non-keys are left out of the key graph, and the item randomizer keeps the vanilla item and count. A location that is both `fixed` and `optional` keeps its vanilla item but is not routed, for a pickup that only appears after the route needs it. `allowedKeys` (a list of key item IDs) limits the keys that can be placed at a location, for example when the only way out of a room is an item lift with an allowlist. Other items are not affected.
 * **Flags** are world-state nodes set from a room (switches, puzzles, cutscenes). Graph: `BlockedDoor(room, flag, requires)`. A flag node can not be walked back out of. With a two-way `Door` (as classic does), two rooms that set the same flag would be connected through the flag node, and the route finder could skip the locked doors between them and place a key behind the door it opens.
 
 ### Doors
@@ -206,6 +206,18 @@ Key sources whose script logic is not fully understood are also fixed. Locations
 
 Placeholder pickups are `optional` too, so they never hold a key. `bt02/5` is a Dial at y = −50000 that `bt02` T5 deletes (`ObjDeleteType 113 118`), so it can never be picked up. The generator reports any pickup more than 10000 units above or below its room that isn't optional.
 
+### Rooms split into several nodes
+
+These rooms have parts that can't be walked between, so each part is its own node (`id` is the game room). The evidence is in [[Room Script Format]] § 9 and in the comments in `overrides.jsonc`.
+
+| Room | Nodes | How they connect |
+|------|-------|------------------|
+| `tr0c` | `tr0c` (east: `tr06` stairs, `tr0c/16`), `tr0c-west` (`tr0b`, `tr0d`, Ice Pick `tr0c/15`) | Leech-egg walls until `tr0e` T1 sets flag 94: `flag(tr0c-walls)`, set in `tr0e`. Until then the west half is only reached by the `tr03` ladder. |
+| `tr11` | `tr11` (roof: ladder to `tr0f`), `tr11-pantry` (`tr11/0..2`, door to `tr0f`) | T3 drops the player into the pantry once (flag 92). The pantry door opens with the Ice Pick (`unlock`, `item(125)`). Until then keys only leave by the service lift to `tr08`, so the pantry pickups need `room(tr08)` and have `allowedKeys` set to the lift's allowlist (`re0hd.exe` `0x00CC6F20`: 57, 65, 77, 103, 122, 125 of the map's keys). The drop is a plain edge: the partner can always send the Ice Pick down the lift, and the route finder needs a way back it can see for a `oneway` edge. |
+| `sh09` | `sh09` (3F: `sh0e`, `sh1d`, `sh09/6`, `sh09/7`), `sh09-1f` (knight door, Battery slot, lift switch, `sh09/5`) | Cargo lift: `flag(cargo-lift)` (Battery, set on 1F) plus both characters, because T8 is worked from 1F and carries the partner. The Discipline Tablet also needs the crate from 3F (`room(sh09)`). |
+| `ch00` | `ch00` (outer: `sh07`, `ch01`, `ch20` elevator), `ch00-inner` (`ch02` ladder, breaker, `ch00/8`) | The gate (flag 211) only opens from inside (`unlock`). The breaker sets `flag(lab-power)`, which the elevator needs. |
+| `ch05` | `ch05` (machine room: `ch04`, typewriter, `ch05/16,18,19,20`, ladder bay to `ch03`), `ch05-b` (control cage: coil panel, `ch05/15`, `ch05/17`) | The cage is entered only with the Hookshot from `ch03` (`oneway`, `item(104)`). Its gate (flag 222) opens from inside. The ladder bay reaches the machine room once the `ch03` lever lowers the bridge (`flag(ch05-bridge)`, flag 22). `ch05/15`, the second Output Reg. Coil that `ch03` T2 spawns when the cable car leaves, is `fixed` and `optional`. |
+
 Physical blockers that aren't script locks are written as flags. The B9F floodway `pl16` has rushing water until the Floodgate Lever in `pl11` (T5, flag 241, no item) drains it (`bgchange` `pl16` → `pl1f`). `pl11` is only reached by the gondola, which needs the Motherboard. So both `pl16` doors require `flag(floodgate)`.
 
 ### How the story splits are encoded
@@ -226,6 +238,8 @@ The tests in `RealMapTests` check the following:
 * Vanilla is completable.
 * 1000 seeds are completable with the playthrough checker.
 * `generate` logs every location.
+
+`RealMapAuditTests` has a regression test for each softlock found by auditing the map against the game data (issues #52–#56). Each one fails on the map as it was before the fix.
 
 The behaviour still needs to be checked in game.
 
