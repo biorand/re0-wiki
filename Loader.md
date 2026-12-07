@@ -10,6 +10,7 @@ All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR)
 * SteamStub encrypts only `.text`. The **import table is intact**, so import (IAT) hooks can go in from `DllMain`. All hooks are IAT hooks on the exe (`src/loader/src/hook.cpp`).
 * Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`; all triggers defer without latching while `.text` is still encrypted.
 * Build check: the loader scans the exe's non-executable sections for `MasterRelease `. The Jan 28 2025 exe contains `MasterRelease Jan 28 2025 16:45:59`. If the build differs, the loader shows a message box once the game runs, still forwards DirectInput, and does nothing else.
+* Under Wine it works with `WINEDLLOVERRIDES="dinput8=n,b"`, with the unmodified exe started by the gbe_fork Steam emulator. Tested in [[Linux and Wine]] (#5).
 * At startup (in `DllMain`, before the file hooks go in) the loader loads the mods (see [Mods](#mods)). During deferred init it applies `patches.dat` from the mods (if any) and then loads `*.asi` files in the game folder.
 
 ## Mods

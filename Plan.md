@@ -43,7 +43,7 @@ biorand/re0 (standalone, public)
 * Checks for the `MasterRelease Jan 28 2025` build string. On a mismatch it shows a message box and disables itself.
 * **Overlay redirection**: when `biorand/<path>` exists, it is loaded instead of `nativePC/<path>` (whole-arc replacement). It hooks `CreateFileA/W`, or the engine's arc loader if needed.
 * Memory patches only for things that live in the exe.
-* Linux: `WINEDLLOVERRIDES="dinput8=n,b"`.
+* Linux: `WINEDLLOVERRIDES="dinput8=n,b"` (tested under Wine 11.20, see [[Linux and Wine]]).
 * Does not reference or copy third-party code. Third-party projects are linked from issues and the wiki as reference only.
 
 ## Strategy for editing game data
