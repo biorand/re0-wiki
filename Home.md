@@ -23,6 +23,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Graph Design]] | Map / key-item graph schema (incl. Billy/Rebecca) |
 | [[Billy and Rebecca Splits]] | Billy/Rebecca split & rejoin points, character-only actions, item transfer limits |
 | [[Item IDs]] | Item ID table |
+| [[Debug Menu]] | Built-in debug menu research and hook points |
 | [[Room IDs]] | Room / stage table |
 | [[Enemy IDs]] | Enemy type table |
 | [[References]] | Third-party projects and docs used as reference |
