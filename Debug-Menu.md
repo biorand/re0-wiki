@@ -14,7 +14,7 @@ The menu exists only when `<game>\biorand\debug.ini` is present at launch (see [
 | Page | Rows |
 |------|------|
 | Main | room and name, player HP and position; Room jump..., Save game, Invincible ON/OFF, Inventory..., Close |
-| Room jump | Stage (the game's stage codes), Room (code and [[Room IDs]] name; only rooms that have `arc\scene\<code>.arc`), Entry 0–15 with the room's entry count, Jump |
+| Room jump | Stage (the game's stage codes), Room (code and [[Room IDs]] name; only rooms the jump accepts: id below 175 with `arc\scene\<code>.arc`; the stage row skips the cutscene stages `dt` to `dp`), Entry 0–15 with the room's entry count, Jump |
 | Inventory | Character (Rebecca, Billy), slots 1–6 (name, amount, id), Add item... |
 | Item | Item id and name ([[Item IDs]], 2–179), Amount 0–999, Apply or Add, Remove |
 
@@ -52,7 +52,7 @@ Verified on a new game on Normal with vanilla data, using the harness:
 
 | Action | Implementation |
 |--------|----------------|
-| Room jump | `RequestRoomWarp` in `room.cpp`, shared with `warp=` / `warp_list`. It checks the entry first (see [Entry points](#entry-points-71)), then calls `sDoorLoad::request` (`0x552AE0`) with door model 0. |
+| Room jump | `RequestRoomWarp` in `room.cpp`, shared with `warp=` / `warp_list`. It refuses a room that can't be loaded and checks the entry (see [Entry points](#entry-points-71)), then calls `sDoorLoad::request` (`0x552AE0`) with door model 0. |
 | Save game | `*(uint8_t*)(*(char**)0xDCC018 + 0x28) = savePoint` (sSaveManager), then `0x610E00(*(void**)0xDCBEB4, 6)` (request room phase 6, Save). This is what the typewriter opcode `0x57A9D0` does after its Ink Ribbon prompt. The save point is the room's own typewriter id if it has one ([[Room IDs]] § Typewriters), else one per stage: `tr` 1, `sh` 2, `dm` 4, `ch` 5, `bt` 8, `pl` 9. It is used as the slot's location name. Loading the save returns to the room and position where it was made. |
 | Invincibility | Each playable frame, `0x512E90(unit, 0x4000)` on `sPlayer+0x2C` and `+0x3C`; when turned off, `0x512050(unit, 0x4000)` once. **The `0x4000` flag alone does not stop damage**: zombie bites took HP to 0 with it set. So, while the menu is installed, the two HP writers are replaced with copies that skip an invincible player (see below). |
 | Inventory edit | Writes the slot (`id`, `count`) directly. A two-slot item (ids from the table at `0xCE20C8`) needs an even slot index (slot 1, 3 or 5) with the next slot free, and gets filler `180` there. Removing the main slot or its filler clears both. |
@@ -80,9 +80,10 @@ A room's entry points (`mEntry`, see [Door Target Patching § 5](Door-Target-Pat
 
 The room transition is `0x61E2C0`, `__thiscall(mgr, room, entry, flags)`, called only from `changeRoom` (`0x610C99`). It gets the scene through the call to `0x61E0F0` at `0x61E576`, then places the players with `0x61ED50` (scene `+0x9AA4 + entry*0x48`) and `0x61E920`. `0x61ED50` checks only `entry < 16`, and an entry past the room's count later ends the game in the fatal routine `0x401F50` ("array index out of range").
 
-The loader now checks the entry in two places (debug mode only):
-1. **Before the request.** It reads the target room's count from `biorand\scene\<room>.bscn` (the overlay) or `nativePC\scene\<room>.bscn` (`scene_format.h`, a minimal XFS reader). An entry the room doesn't have is logged and replaced with 0 before `sDoorLoad::request`. This counts the base room's entries; a `bgchange` variant can have fewer (see `bt02` in [[Door Target Patching]]).
-2. **In the transition.** The call at `0x61E576` goes through a hook. Once the target scene is loaded, if the entry is ≥ `scene+0x9F24`, the hook sets the transition's entry argument to 0 and logs `entry N out of range for <room> (M entries in the loaded scene); using entry 0`. The argument is on the stack at `0x2C` above the stack pointer after the prologue. The hook checks its return address (`0x61E57B`) before writing it. This also catches variants. It was verified with a fake `biorand\scene\tr05.bscn` that claims 6 entries: `warp=tr05:3` passed the first check and was caught by this one.
+The loader checks the target in three places (debug mode only):
+1. **The room.** `sRoomControl::changeRoom` (`0x610C60`) asserts `room <= 0xAE`: the 175 slots of `tr`, `sh`, `dm`, `ch`, `bt` and `pl`. The slots after them (`dt`, `ds`, `dd`, `dc`, `dp`) are cutscene stages. 16 of the 175 have no `arc\scene\<room>.arc`, and loading one fails (`0x61B8E0` asserts on the missing scene). `RequestRoomWarp` refuses both cases (`warp to <room>:<entry> skipped (...)`), and `warp=` / `warp_list` entries are checked when `debug.ini` is read; a bad `warp_list` entry is logged and skipped. The menu lists only rooms that pass.
+2. **Before the request.** It reads the target room's count from `biorand\scene\<room>.bscn` (the overlay) or `nativePC\scene\<room>.bscn` (`scene_format.h`, a minimal XFS reader). An entry the room doesn't have is logged and replaced with 0 before `sDoorLoad::request`. This counts the base room's entries; a `bgchange` variant can have fewer (see `bt02` in [[Door Target Patching]]) or more (`tr07` has 3, its variant `tr1f` 5; `sh07` has 4, `sh20` 6), so an entry only a variant has is replaced with 0 here.
+3. **In the transition.** The call at `0x61E576` goes through a hook. Once the target scene is loaded, if the entry is ≥ `scene+0x9F24`, the hook sets the transition's entry argument to 0 and logs `entry N out of range for <room> (M entries in the loaded scene); using entry 0`. The argument is on the stack at `0x2C` above the stack pointer after the prologue. The hook checks its return address (`0x61E57B`) before writing it, and reads under SEH. This also catches variants. It was verified with a fake `biorand\scene\tr05.bscn` that claims 6 entries: `warp=tr05:3` passed the first check and was caught by this one.
 
 ## Research: is there a built-in debug menu?
 
