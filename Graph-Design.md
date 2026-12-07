@@ -180,6 +180,10 @@ The map is conservative. An extra requirement only makes keys come later, but a 
 
 Key sources whose script logic is not fully understood are also fixed. Locations in areas whose routing isn't confirmed are `optional`.
 
+Placeholder pickups are `optional` too, so they never hold a key. `bt02/5` is a Dial at y = −50000 that `bt02` T5 deletes (`ObjDeleteType 113 118`), so it can never be picked up. The generator reports any pickup more than 10000 units above or below its room that isn't optional.
+
+Physical blockers that aren't script locks are written as flags. The B9F floodway `pl16` has rushing water until the Floodgate Lever in `pl11` (T5, flag 241, no item) drains it (`bgchange` `pl16` → `pl1f`). `pl11` is only reached by the gondola, which needs the Motherboard. So both `pl16` doors require `flag(floodgate)`.
+
 ### How the story splits are encoded
 
 Of the forced splits in [[Billy and Rebecca Splits]], only the cable car is a schema `split`. Rebecca's side runs from the cable car (`ch0c`) through the treatment plant to the B7F leech corridor (`pl0e`). Billy's side is a single node. The others happen in the middle of an area the partners come back to, so they can not end a segment. They are written as requirements instead:
