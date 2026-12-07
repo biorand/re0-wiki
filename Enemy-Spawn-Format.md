@@ -50,6 +50,20 @@ In-game testing has **not** been run yet because no Windows, Wine, or Proton run
    * **B1 (Uniform swap)**: Replace all three initial `tr06` zombies — `entry[0]` (`@0x0328`), `entry[1]` (`@0x0348`), and `entry[2]` (`@0x0368`) — by setting `type = 0x2A` (Cerberus), `state = 0x00`, and `param = 0x0000` (leaving `ef`, `af`, `df`, `pos`, and `rot` unchanged). Confirm Cerberus models (`em2a`), animations, AI, HP, and `em2a` sound effects all load automatically without touching `.bscn`, `.bes2`, or sound tables.
    * **B2 (Mixed-family SE eviction check)**: Repeat with **only** `entry[0]` (`@0x0328`) set to `type = 0x2A`, `state = 0x00`, `param = 0x0000` while leaving `entry[1]` (`0x50`) and `entry[2]` (`0x51`) as zombies, to verify in-game whether single-slot enemy SE allocation (slot `6` in `0x645790`) silences the earlier-spawned family when two different enemy SE families coexist in one room.
 
+#### Static audit of cross-family cases (`biorand/re0#60`, Jan 28 2025 data)
+
+Before Windows testing, all 4 cross-family risk areas in `biorand/re0#60` were audited statically against `loctbl0100`, all 218 `.bes2` scripts, and room `*e.sbc` AABBs:
+
+1. **Mixed SE families in one room (slot-6 eviction)**: `15` non-boss rooms mix vanilla SE families, `8` of which pair fixed enemies with replaceable records (`tr07`, `tr0f`, `sh05`, `sh1b`, `ch00`, `pl04`, `pl0a`, `pl0f`).
+   * **Guaranteed simultaneous overlap (`tr07`)**: Fixed Edward (`entry[2]`, `0x14`, `EF = 31`, Zombie SE bank `19`) and replaceable `entry[3]` (`0x50`, `EF = 31`, `AF = 31`) share `EF 31` (`tr01` `0x015D`). Turning `tr07` into another family guarantees two active SE families simultaneously.
+   * **Conditional overlap (`pl04`)**: Fixed Mimicry Marcus (`entry[0]`, `0x43`, `EF = 0`, `AF = 168`) and `entries[1..3]` (`EF = 169`, set in `pl0d` `0x09A6`) overlap once `EF 169` is set.
+   * **Disjoint `SetEnemyFlag` lifetimes (`tr0f`, `sh05`, `sh1b`, `ch00`, `pl0a`, `pl0f`)**: Fixed and replaceable groups are gated by separate flags cleared/set in different story phases (e.g., `tr0f` `EF 27` cleared at `tr0f` `0x02B2` before `tr0b` `0x01FC` sets `EF 97`).
+2. **Gated Cerberus records in `tr02`**: `entry[0]` (`0x11`, `EF = 24` set in `tr01` `0x0135`, `AF = 0`), `entry[1]` (`0x2A`, `EF = 10` set in `tr02` `T06` `0x0470` with `AF = 9` `0x0475`), `entry[2]` (`0x2A`, `EF = 11` set later in `tr07` `0x03D4` with `AF = 10` checked/set in `tr02` `T10` `0x0636`/`0x063E`). `tr02` `T13` uses slot-based `EnemyDeath(2)` (`0x06C7`, type-agnostic) to clear `SetBGMFlag(19, 0)`. `EF 10` and `EF 11` are normally active in separate phases (`T06` vs revisit after `tr07`). Needs in-game verification with `state` reset (`0x08`/`0x04` -> `0x00`) that `T06`/`T10` `AF 9`/`10` and `EnemyDeath(2)` behave cleanly.
+3. **Hunters (`0x2F`) & Plague Crawlers (`0x2C`) in corridors**: All `7` `NarrowRooms` (`ch0c` `340 cm`, `dm03` `470 cm`, `dm0b` `585 cm`, `sh0c` `605 cm`, `sh16` `485 cm`, `sh17` `220 cm`, `pl0e` `562 cm`) and all `tr*` train cars already exclude wide enemies. Borderline wide-eligible corridors by `*e.sbc` short-side width to spot-check in game: `ch07` (`610×945 cm`), `sh05` (`620×826 cm`), `sh10` (`620×925 cm`), `ch06` (`690×1260 cm`), `ch08` (`705×1020 cm`), `pl05` (`725×995 cm`), `sh14` (`735×915 cm`), `sh03` (`750×795 cm`), plus low-ceiling `dm06` (`H = 250 cm`, `910×800 cm`).
+4. **Script-spawned (`SetEnemyFlag`) waves in `tr06` / `tr07`**:
+   * `tr06`: `entries[0..2]` (`EF 3/4/5`) spawn live on **`T08` (`cond=6` entry 0)** during `PlayMovie(2)` (`0x0348..0x0352`); `entries[5..8]` (`EF 63`, `tr00` `0x028E`) and `entries[9..11]` (`EF 120`, `tr07` `0x03F7`) are active on revisit; `entries[3..4]` (`EF 145`) replace `EF 4/5` on door triggers `T01`–`T03`.
+   * `tr07`: `entry[0]` (`EF 2`) & `entry[1]` (`EF 1`) spawn live via **`T06` (`cond=14` zone 6)** (`0x0363..0x038F`); `entry[3]` (`EF 31`, `tr01` `0x015D`) is active on entry alongside Edward (`entry[2]`); `entries[4..6]` (`EF 35`) spawn on revisit (`tr07` `T07` `0x03DE`), with `entries[5..6]` gated by `AF 7` (`T10` `0x0676`). All live `SetEnemyFlag` paths invoke `sArrange::preloadForFlag` (`0x411720`) + `sArrange::createForFlag` (`0x4109F0`); mid-room live asset/SE loading in `tr06` `T08` and `tr07` `T06` awaits Windows verification.
+
 ---
 
 ## On-disk sources of enemy spawns
@@ -401,6 +415,12 @@ If a room's `.bes2` script executes **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)**, c
 | `pl17` | `0xA4` (164) | `(0x46, 0)` | Queen Leech 1 boss progression (`Demo_Start`) |
 
 * **Slot-based `EnemyDeath(slot)` (`0x0B1`)**: Used in `tr02`, `tr10`, `tr1b` (slot `2`) and `tr07`, `tr0b`, `tr16`, `tr1f` (slot `0`). Because `0x40FF00` checks the active unit by room slot order rather than `type`, swapping `type` preserves `EnemyDeath(slot)` as long as the room's entry ordering is preserved.
+* **Trigger condition `cond = 25` (`0x00D97368[25] = 0x00565DF0`, `param1 = enemyType`, `param2 = subId`) & `ObjPosSetOff`**: Scanning all `218` `.bes2` scripts finds `18` triggers using `cond = 25` (`14` canonical rooms + `4` `bgchange` variants). Ten overlap `EnemyDeathTypeAll`, while the remaining scripts do **not** execute opcode `0x0B2`:
+  * **`dm0a`** (`T09`, `param1 = 0x2F` Hunter): checks `Flag 205` & `!Flag 206`, sets **`Flag 206 = 1`** (triggering `T17` shutter `anim_settypeoffsetend` and `T14`/`T15`/`T16` camera unlocks) and clears `SetBGMFlag(24, 0)`. `dm0a` `T08` also calls **`ObjPosSetOff(0x2F, ...)`** four times (`0x03FA`, `0x0414`, `0x04A4`, `0x04BE`) to drop the two Hunters from the cages onto the floor (`biorand/re0#63` — keep `dm0a` `0x2F` fixed).
+  * **`pl14` / `pl1e`** (`T07`, `param1 = 0x2C` Plague Crawler): checks `ResFlag(261)` & `GetBGMFlag(36)` and clears `SetBGMFlag(52, 0)` / `SetBGMFlag(36, 0)` (`biorand/re0#63`).
+  * `tr07` / `tr1f` (`T09`, `param1 = 0x14` Edward): checks `GetEnemyFlag(31)` and clears `SetBGMFlag(42, 0)` / sets `ActFlag(31, 1)` (already kept fixed).
+  * `sh04` (`T11`, `param1 = 0x43`), `pl04` (`T07`, `param1 = 0x43`), `pl13` (`T06`, `param1 = 0x38`): already excluded (`SpecialCreature` / `Boss`).
+  * By contrast, `cond = 38` (used in `tr06` `T09`/`T10`/`T11` slots `0..2` and `bt02` `T07`/`T08`) is slot-based / type-agnostic.
 * See also [[Enemy IDs#5-room-script-bes2-dependencies]] for geometry/navigation (`*e.sbc` / `mEnemyPassPoint`) notes.
 
 ### 6. Unit and pool limits
