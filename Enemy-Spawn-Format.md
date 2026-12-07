@@ -39,7 +39,7 @@ So:
 
 ### Cross-family swaps verified in game (#60)
 
-Tested on Windows with the Jan 28 2025 exe and `staging` at `d72607a`. Three local seeds were generated with **Mix enemy families** on (`{"enemies/cross-family":true,"enemies/rooms":1.0}`; for 71002 and 71003 also zombie weight 0 and the other families at 1) and `--spoiler-json`.
+Tested on Windows with the Jan 28 2025 exe and `staging` at `d72607a`. Three local seeds were generated with the former **Mix enemy families** switch on (`{"enemies/cross-family":true,"enemies/rooms":1.0}`; the switch has since been removed, see [below](#randomizer-default-families-always-mix-100); for 71002 and 71003 also zombie weight 0 and the other families at 1) and `--spoiler-json`.
 
 **Records (`tools/verify-seed.ps1`):**
 
@@ -75,6 +75,16 @@ Tested on Windows with the Jan 28 2025 exe and `staging` at `d72607a`. Three loc
 * **Hunter and Plague Crawler**: work in open rooms; rooms where any replaceable record has `< 50 cm` horizontal clearance in `<room>a.sbc` (`ch09`, `dm01`, `pl02`, `pl03`, `pl05`, `sh05`) are excluded. Hunters placed by the door can still kill on entry.
 * **Lurker**: excluded.
 * **Mixed sound families in one room**: avoided (`tr07` stays zombie). Vanilla rooms that already mix families are unchanged.
+
+#### Randomizer default: families always mix (#100)
+
+The `enemies/cross-family` switch ("Mix enemy families") was removed in [#100](https://github.com/biorand/re0/issues/100). Before, it was off by default, so every enemy only changed to another variant of its own family, and the `enemies/distribution/*` sliders did nothing unless the switch was on. Beta seed 14137 is an example: its profile set the sliders and still got only zombies.
+
+* Each randomized room is given one family by the `enemies/distribution/*` weights, chosen from the families that fit the room. Zombie is one of the families, so rooms given zombies still swap between zombie models, keeping `state` and `param`.
+* Same-family variant swaps remain for records that can not change family, rooms no weighted family fits, and a distribution with every weight at `0`.
+* An old profile that still sets `enemies/cross-family` (true or false) gives the same output as one without it, because the key is ignored.
+* The rules above are now on the default path: script-coupled enemies stay ([#70](https://github.com/biorand/re0/issues/70)), no Lurkers and `tr07` stays zombie ([#84](https://github.com/biorand/re0/pull/84)), and no wide families in tight-clearance rooms ([#88](https://github.com/biorand/re0/pull/88)). The tests check them over 1000 default-config seeds.
+* Default-config seeds 14137, 100 and 2024 give 133–142 edits each, with 26–28 rooms changed to Cerberus, Hunter, Plague Crawler or Eliminator (16–34 records per family) and 34–39 zombie-to-zombie swaps. In all three, `tr07` stays zombie and no Lurker is placed.
 
 #### Per-record wide-enemy clearance audit (`biorand/re0#82`, Jan 28 2025 data)
 
