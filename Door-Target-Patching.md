@@ -17,7 +17,7 @@ The engine loads `.bes2` room scripts (`rEventScript`, type hash `0x714EC77C`) *
 
 ## 2. Engine door transition call chain (`re0hd.exe`)
 
-1. **Trigger evaluation (`0x568270`, `cRoomPhaseMain` `0x608AD0`)**: Scans `.bes2` triggers against the condition table (`0xD97368`). Interaction triggers (`cond=31` `DoorInteract` `0x566790`, `cond=2` `ExamineZone` `0x564070`, `cond=8` `UseItemInZone` `0x564840`, `cond=30` `HookshotZone` `0x566600`) check the focused player (`sPlayer +0x2C`), whereas walk-through `cond=4` (`0x564200`) checks `p2 = 0x20000` (controlled) or `0x30000` (partner) and `cond=6` (`0x564620`) fires on room entry (`mEntry` index).
+1. **Trigger evaluation (`0x568270`, `cRoomPhaseMain` `0x608AD0`)**: Scans `.bes2` triggers against the condition table (`0xD97368`). Interaction triggers (`cond=31` `DoorInteract` `0x566790`, `cond=2` `ExamineZone` `0x564070`, `cond=8` `UseItemInZone` `0x564840`) check `*b.evc2` against the focused player (`sPlayer +0x2C`), whereas `cond=30` `HookshotZone` (`0x566600`) checks `*c.evc2` (camera zone slot `1` via `0x53FAA0(scene, pos, 1)`), walk-through `cond=4` (`0x564200`) checks `*b.evc2` with `p2 = 0x20000` (controlled) or `0x30000` (partner), and `cond=6` (`0x564620`) fires on room entry (`mEntry` index). See [[Room Script Format]] §7 and [biohazard-utils#19](https://github.com/biorand/biohazard-utils/pull/19).
 2. **Door opcode handlers (`0xCD57D8`)**:
    * `0x038 door` (`0x579010`, `U2U1U2U2`, 9 bytes) — **245** main-game + **93** Leech Hunter instances
    * `0x039 door_camera` (`0x5790D0`, `U2U1U2U2U2`, 11 bytes) — **3** main-game instances (all in `tr0f.bes2`)

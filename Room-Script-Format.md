@@ -116,6 +116,8 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `0x00E` | `0x5768A0` | `""` | `ret` | Return from `gosub` |
 | `0x014` | `0x576B60` | `Fn` | `ResFlag` | Read story flag (`sFlagManager` bit `0x000 + flag`) |
 | `0x015` | `0x576BF0` | `FnU1` | `ResFlagMB` | Read `U1` multi-bit field starting at story flag `Fn` (e.g. `pl19` `[0x109, 4]`) |
+| `0x01F` | `0x577220` | `U2FnU1` | `ParamFlagMB` | Write `Param` slot `U2` into `U1` story flags starting at `Fn` |
+| `0x020` | `0x5772F0` | `U2FnU1` | `FlagParamMB` | Read `U1` story flags starting at `Fn` into `Param` slot `U2` |
 | `0x024` | `0x577790` | `FnU1` | `FlagSet` | Write story flag (`0x000 + flag`) |
 | `0x025` | `0x577830` | `FnU1U2` | `FlagSetMB` | Multi-bit flag write |
 | `0x027` | `0x577970` | `FnU1` | `SetEnemyFlag` | Enemy bitset (`0x312 + flag`) |
@@ -130,7 +132,8 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `0x040` | `0x579610` | `U2` | `key_check` | Check key item and prompt discard check |
 | `0x041` | `0x579710` | `U2` | `SubItemJp` | Jump target used on item-use probe failure (`0x567E90`) |
 | `0x051` | `0x57A9D0` | `U1` | `save_point` | Opens save prompt (`u8 saveLocationId`, 12 main-game rooms) |
-| `0x074` | `0x568B80` | `U2S2` | `Sub_ReadyGet` | Grants script item `(itemId, count)` |
+| `0x074` | `0x568B80` | `U2S2` | `Sub_ReadyGet` | Grants fixed script item `(itemId, count)` |
+| `0x075` | `0x568C20` | `U2S2` | `Sub_ReadyGetParam` | Grants item stored in `Param` slot `U2` (used with `0x079 Sub_GetItem` for dumbwaiter/cabinet transfers, distinct from fixed script pickups) |
 | `0x07E..0x080` | `0x5696C0`..`0x5697D0` | `""` | `CharChange*` | Switch active character (`CharChange`, `CharChangeNC`, `CharChange2`) |
 | `0x081` | `0x569C30` | `""` | `PlayerCheck` | Returns active character (`0` = Rebecca, `1` = Billy) |
 | `0x083` | `0x569DA0` | `""` | `SubAreaCheck` | Check if partner is in the same room / area |
@@ -148,23 +151,35 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 
 ## 5. Trigger condition table (`0xD97368`)
 
-`0xD97368` holds 45 condition evaluator function pointers (`condType` `0..44`). The condition types encountered in door and lock triggers are:
+`0xD97368` holds 45 condition evaluator function pointers (`condType` `0..44`). The condition types encountered in door, zone, pickup, and room-logic triggers are:
 
 | `condType` | Handler VA | `param1` | `param2` | Semantics |
 |------------|------------|----------|----------|-----------|
+| `1` (`0x01`) | `0x563F40` | Zone index (`*b.evc2`) | `0` | Action / interact inside event zone (`ActionInZone`) |
 | `2` (`0x02`) | `0x564070` | Zone index (`*b.evc2`) | `0` | Player examines interactive zone (used for ladders, crawl spaces, vents, gondola) |
 | `4` (`0x04`) | `0x564200` | Zone index (`*b.evc2`) | `0x20000` / `0x30000` | Character enters zone (`0x20000` = controlled, `0x30000` = partner; used for walk-through transitions / stairs) |
+| `5` (`0x05`) | `0x564410` | Zone index (`*b.evc2`) | `0x20000` / `0x30000` | Character leaves event zone (`LeaveZone`) |
 | `6` (`0x06`) | `0x564620` | Entry index (`mEntry`) | `0` | Fires on entering room via `entry` (used by `ch20` elevator auto-exit) |
 | `8` (`0x08`) | `0x564840` | Zone index (`*b.evc2`) | `itemId` | Player uses inventory item `itemId` inside zone (`p1 = 0xFFFFFFFF` if anywhere) |
+| `10` (`0x0A`) | `0x564AF0` | `itemId` | `0` | Item pickup flag check (`ItemPickupFlag`) |
+| `11` (`0x0B`) | `0x564C00` | Story flag start | Count / mask | Story flag range check (`StoryFlagRange`) |
 | `12` (`0x0C`) | `0x564D00` | Room init / continuous | `0` | Room state setup / continuous check |
 | `14` (`0x0E`) | `0x564F40` | Zone index (`*b.evc2`) | `0` | Either character inside zone |
+| `15` (`0x0F`) | `0x565070` | Zone index (`*b.evc2`) | `0` | Either character leaves event zone (`EitherLeaveZone`) |
+| `17` (`0x11`) | `0x565300` | `itemId` | `0` | Item pickup event (`ItemPickupEvent`) |
 | `18` (`0x12`) | `0x5653C0` | `0` | `0` | Room load initialization |
 | `25` (`0x19`) | `0x565DF0` | Enemy entity type | Sub-ID (`0`) | Evaluates true when no record of `(type, subId)` is alive or dying in the room (false only while a matching record is alive or dying, so swapping the type makes the trigger fire immediately; 18 triggers across 14 canonical rooms + 4 `bgchange` variants) |
-| `30` (`0x1E`) | `0x566600` | Zone index (`*b.evc2`) | `104` (Hookshot) | Direct prompt/use of Hookshot (`104`) in zone (`ch01`, `ch03`, `ch0d`) |
+| `26` (`0x1A`) | `0x565F80` | Zone index (`*b.evc2`) | Object / param | Object enters event zone (`ObjectEnterZone`) |
+| `27` (`0x1B`) | `0x566230` | Zone index (`*b.evc2`) | Object / param | Object leaves event zone (`ObjectLeaveZone`) |
+| `30` (`0x1E`) | `0x566600` | Zone index (`*c.evc2`) | `104` (Hookshot) | Direct prompt/use of Hookshot (`104`) in camera zone slot `1` (`0x53FAA0(scene, pos, 1)`) (`ch01`, `ch03`, `ch0d`) |
 | `31` (`0x1F`) | `0x566790` | Zone index (`*b.evc2`) | `0` | Standard door interact zone (220 occurrences across main-game scripts) |
+| `34` (`0x22`) | `0x566B80` | Zone index (`*b.evc2`) | Object / param | Puzzle object enters event zone (`PuzzleObjectEnterZone`) |
 | `35` (`0x23`) | `0x566D70` | Camera bitmask / index | `0` | Camera cut trigger |
 | `36` (`0x24`) | `0x566E30` | `0` | `0` | Post-door / post-init check (e.g. `pl19` indicator setup) |
 | `37` (`0x25`) | `0x566F70` | `0` | `0` | Room tick / event process wait |
+| `40` (`0x28`) | `0x5673F0` | Zone index (`*b.evc2`) | Object / param | Puzzle object leaves event zone (`PuzzleObjectLeaveZone`) |
+
+> Note: Player `*b.evc2` zone containment is cached per frame into `unit+0x16E0` / `unit+0x16E4` (`0x521D09` / `0x522D69`, read by `0x522D80` and trigger helper `0x568550`).
 
 ---
 
@@ -184,7 +199,7 @@ All 179 `.bds2` files live exclusively inside `nativePC/arc/game/d/d*.arc` (`doo
 
 ## 7. `.evc2` (`rEventCollision`) format
 
-530 `.evc2` files are packed inside `nativePC/arc/scene/*.arc` (byte-identical to their loose copies in `nativePC/scene/event/*.evc2`), plus 20 loose-only unused files (`550` loose files total). They use little-endian **MT Framework XFS v15.1** (`"XFS\0"`, version `15`, minor `1`, 3 classes, schema size `0xC4`).
+530 `.evc2` files are packed inside `nativePC/arc/scene/*.arc` (byte-identical to their loose copies in `nativePC/scene/event/*.evc2`), plus 20 loose-only unused files (`550` loose files total; `0` files in cutscene/demo `dc*`, `dd*`, `dp*`, `ds*`, `dt*` archives). Every `.evc2` file uses little-endian **MT Framework XFS v15.1** (`"XFS\0"`, version `15`, minor `1`, 3 classes, schema size `0xC4` = `196` bytes):
 
 ```c
 struct XfsHeader {            // 0x18 bytes, little-endian (shared by .evc2, .bds2, .bscn)
@@ -198,7 +213,39 @@ struct XfsHeader {            // 0x18 bytes, little-endian (shared by .evc2, .bd
 };
 ```
 
-In `.evc2`, the 3 classes are root (`mData`, `mQuality`), container (`mAutoDelete`, `mpArray`), and region (`data: triangle[]`, where each triangle is 12 little-endian floats: 3 padded `vec4` vertices). Suffixes `b`, `c`, `d`, `f` partition collision layers per room; `*b.evc2` holds the interactive/door trigger volume polygons indexed by `.bes2` trigger `param1`.
+Across all 550 shipped `.evc2` files, the XFS schema and scalar defaults (`mQuality = 2`, `mAutoDelete = 1`) are identical:
+
+| XFS Class Hash | Type | Fields / Payload |
+|---|---|---|
+| `0x2B399B97` | `rEventCollision` (root) | `mData` (`Class 0x01` `MtArray`), `mQuality` (`S32 0x06`, attr `0x91`, always `2`) |
+| `0x71134D41` | `MtArray` | `mAutoDelete` (`Bool 0x03`, always `1`), `mpArray` (`ClassRef 0x02` array of zones) |
+| `0x3842D2EF` | `EventCollisionDataMesh` | `data` (`EventCollisionTriangle 0x32`, elemSize `48`, attr `0xA0`): 3 padded `vec4` `float32` vertices (`w == 0.0f` in all shipped files) |
+
+### Engine loading & layer roles (`b` / `c` / `d` / `f`)
+
+`sEventCollision` (`0xDCE9DC`, vtable `0xCD1A3C`) loads all four suffixes in `0x61CF30..0x61D0DF` from `"scene\\event\\"` (`0xCE843C`) with suffixes `'b'` (`0xCC7C30`), `'c'` (`0xCE844C`), `'d'` (`0xCE8450`), and `'f'` (`0xCE8454`) into `cRoom + 0x9904..+0x9910`, indexes layers via `0x53FA20`, translates polygons by room `mTrans` via `0x53FC60` (`0x6156D0`), and tests XZ-plane containment via `0x53FAA0` using a downward vertical ray `[0, -1000, 0]` (`0xD92790` / `0xD927A0`):
+
+| Suffix | Slot | Files (loose) | Zones | Triangles | `re0hd.exe` Consumers & Semantics |
+|---|---|---|---|---|---|
+| `b` | `0` (`+0x9904`) | `166` | `1,243` | `17,902` | **Event / trigger zones**: queried via `0x53FAA0(..., 0)` into per-frame player cache `unit+0x16E0` (`0x521D09` / `0x522D69`), `unit+0x68D4` (`0x4E70F1`), trigger dispatcher `0x5687A0`, and `UpCutSetkirari` (`0x570D91`). Present in `108/109` main rooms (absent only in `pl18` Helipad). |
+| `c` | `1` (`+0x9908`) | `163` | `936` | `15,598` | **Camera & Hookshot zones**: queried by active camera cut checks (`0x53F7A0`, `0x53F950`) and `0x53FAA0(..., 1)` for `cond=30` `DirectUseItem` (`0x566600`, Hookshot in `ch01`, `ch03`, `ch0d`), `OnCameraBit` (`0x0D2` at `0x570524`), `0x57E980`, `0x583A96`, and `0x56672C`. `tr01c.evc2` zone `3` has `0` triangles (the sole empty zone in the corpus). |
+| `d` | `2` (`+0x990C`) | `147` | `349` | `9,910` | **Footstep / surface material override zones** (`1..7` zones/file; absent in `15` main rooms): queried via `0x53FAA0(..., 2)` in `0x514A51` -> stored in `unit+0x16E8` (`0x5295A0`) and read by `0x515B71` (with SBC floor fallback `0x5264F0`), overriding floor surface material IDs for footstep sounds. |
+| `f` | `3` (`+0x9910`) | `74` | `74` | `3,028` | **No-drop exclusion zones** (`always 1` zone/file; present in `43/109` main rooms): queried via `0x53FAA0(..., 3)` with `Y + 0.01f` (`0xCBA20C`) in `0x4DEAF0` (`0x4DEC45`) <- `0x4DEC90` (`0x4DED25`) <- `sItem` inventory item drop-placement validator (`0x5E3960`). |
+
+### Trigger-zone-to-entry join findings
+
+`IntelOrca.Biohazard.Mt.EventCollision` (`EventCollisionFile`, `RoomEventCollisionSet`) and `IntelOrca.Biohazard.Mt.EventScript` (`EventScriptFile.AnalyzeTriggers`, `EventScriptTriggerAnalysis`, `RoomTriggerJoin`) in [biorand/biohazard-utils#19](https://github.com/biorand/biohazard-utils/pull/19) walk each `.bes2` trigger's reachable CFG (branches + `gosub`, ignoring unreachable dead blocks), join `param1` to `*b.evc2` or `*c.evc2` (`cond=30`) or `.bscn` `mEntry` (`cond=6`), and join each reachable door opcode to its destination `.bscn` `mEntry`.
+
+* **Main-game invariants (`109` canonical rooms)**:
+  * **249** reachable door opcodes (**245** logical doors): **241** bound to `*b.evc2` zones, **3** bound to `*c.evc2` Hookshot zones (`cond=30`: `ch01 T02`, `ch03 T03`, `ch0d T02`), and **1** bound to `.bscn` `mEntry` (`cond=6`: `ch20 T01`); **0** unreachable door opcodes in main-game `.bes2` scripts. Every destination `(targetRoomId, targetEntry)` resolves to a valid non-demo-only `.bscn` `mEntry`.
+  * **12** `save_point` triggers (`bt04`, `ch05`, `ch0d`, `ch0f`, `dm03`, `dm05`, `pl01`, `pl07`, `pl20`, `sh00`, `sh0b`, `tr04`), **6** reachable `key_check` door triggers (`ch04`, `sh01`, `sh0c`, `sh15`, `tr02`, `tr07`), **9** fixed script pickups via `Sub_ReadyGet` (`tr02 T06:103`, `tr03 T05:59`, `tr0a T02:104`, `sh03 T05:124`, `sh0f T06:126`, `sh12 T05:89`, `dm0a T05:119`, `ch0b T02:117`, `ch0e T04:92`), and **4** storage `Param`-slot dumbwaiter/cabinet triggers via `Sub_GetItem` / `Sub_ReadyGetParam` (`tr08 T08`, `tr11 T05`, `ch08 T03`, `ch0d T03`).
+  * **Character requirement classification (`EventScriptCharacterRequirement`)**: `SubAreaCheck`, `NotOnBoth`, and `SubDelete` require both characters together (`Both`), whereas `InRoomCheck` (`6` triggers: `dm02 T05`, `dm09 T05`, `sh12 T04`, `tr07 T02`, `tr09 T01`, `tr0f T01`) checks whether the partner is in an adjacent room for sync/cleanup (`Conditional`). Single-character `PlayerCheck` gates (`RegRes 0x01B` + `CmpRegImm 0/1`) classify `Rebecca` vs `Billy`.
+* **Shipped corpus anomalies**:
+  * **Out-of-range `*b.evc2` trigger zones**: **10** active `cond=2` (`ExamineZone`) triggers point past the end of `*b.evc2` and execute only flavor `mes` + `exit` (`pl06 T04` z2, `pl07 T09` z7, `pl0c T08` z5, `pl0c T09` z6, `pl0d T12` z6, `pl0d T13` z7, `pl0f T05` z2, `sh07 T12` z7, `sh07 T13` z8, `sh17 T07` z3), plus **1** disabled `cond=2` trigger (`pl0b T07`, `coff=0`, z5). In `bgchange` variants, `tr16b.evc2` has `8` zones (`0..7`) while shared canonical `tr0b T10` references zone `8`.
+  * **Wildcard item zones**: `sh03 T06` and `sh03 T07` (`cond=8` `UseItemInZone`) use `param1 = 0xFFFFFFFF` (usable anywhere in the room).
+  * **Unreachable dead code**: `tr0c 0x0144` (`key_check 64`) and `ch06 0x0196` (`Sub_ReadyGet 66`) sit in unreachable script blocks (along with `sh0e 0x0899` unused `gosub 0`), plus **4** unreachable Leech Hunter door opcodes (`sh07b 0x018E`, `sh11b 0x0160`, `sh1db 0x01DC`, `sh1eb 0x0134`).
+  * **Multi-destination triggers, shared opcodes & split doors**: `4` triggers emit multiple door targets (`ch0c T01`, `ch20 T01`, `pl19 T02`, `sh07 T04`); `3` door opcodes are reachable from multiple triggers (`ch00 0x0413`, `ch05 0x028A`, `pl17 0x021E`); `4` logical doors have two opcodes to the same `(targetRoomId, targetEntry)` (`ch00->ch20:0`, `ch04->ch20:0`, `pl0b->pl11:0`, `tr0f->tr11:0`).
+  * **Variant `.bscn` `mEntry` bounds**: `bt02` `bgchange` variants (`bt06`: `2` entries, `bt07`: `3`, `bt08`: `4`) carry fewer `mEntry` slots than canonical `bt02` (`4`+ entries).
 
 ---
 
@@ -266,6 +313,7 @@ Verified across all 109 main-game `.bes2` scripts, `*a.sbc` floor meshes, `*b.ev
   * Compared all `.bes2` (`152`), `.evc2` (`550` loose vs `530` ARC), and `.bscn` (`220`) files across `nativePC/` and all `2,903` `.arc` archives (`0` content differences).
   * Parsed all `314` opcode rows at `0xCD57D8` and disassembled all `152` `.bes2` scripts with `0` parse errors; verified all `jmp`/`je`/`gosub`/`SubItemJp`/`wait_movie`/`wait_cancel` targets resolve to valid instruction offsets (`1` unused `gosub 0` in `sh0e.bes2` at `0x899`).
   * Verified lossless byte-identical round-trip (both directly and when rebuilt from typed operands) and disassembly in `IntelOrca.Biohazard.Mt.EventScript` (`biorand/biohazard-utils#11`) across all `152` loose `.bes2` files (`1,484` triggers, `24,461` instructions, `255/314` distinct opcodes used, `32/45` distinct condition types used, `7` `-0.0f` float operands preserved bit-for-bit) and all `218` `.bes2` entries in `nativePC/arc/scene/*.arc`.
+  * Parsed all `550` loose and `530` ARC `.evc2` files (`b`/`c`/`d`/`f` layers) via `IntelOrca.Biohazard.Mt.EventCollision` and verified trigger CFG + zone + `.bscn` `mEntry` joins via `RoomTriggerJoin` (`biorand/biohazard-utils#19`) across all `109` main-game rooms, `50` variant rooms, and `43` Leech Hunter scripts (`249` reachable main-game doors, `12` save points, `6` key-check doors, `9` fixed script pickups, `0` cross-check errors against `DoorTable`/`DoorRules`/`map.json`).
   * Parsed all `179` `.bds2` files, `175` `.mloc` files, `220` `.bscn` files, and `bgchange.bct2` (`376` bytes) cleanly to EOF.
   * Extracted all `109` main-game rooms, `245` logical doors (`249` opcode offsets), and `12` save points into `data/map.draft.json`, confirming every `targetEntry < target.entryCount`, every `doorModel` exists in `nativePC/arc/game/d/`, all non-vehicle bidirectional pairs have symmetric `target` IDs, and all `109` rooms form `1` weakly connected component.
 * **Runtime verification**: Modifying a `.bes2` door target or lock via an overlay `.arc` in-game is pending Windows verification (see [[Door Target Patching]]).
