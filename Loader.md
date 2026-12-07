@@ -80,7 +80,7 @@ Written to the game folder and truncated at each start. Each line has the second
 [    48.422  1421812] room=tr07
 ```
 
-Lines you can grep for: `exe build:`, `overlay file:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
+Lines you can grep for: `exe build:`, `overlay file:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `spawn:` (debug spawn log), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
 
 ## Room tracking (always on)
 
@@ -112,6 +112,8 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` are ignore
 | `warp_key` | virtual-key code | Default `0x78` (F9). |
 | `warp_delay_ms` | ms | Default 1500. |
 | `give` | `<item id>[:<count>]`, repeatable | In the first room, puts the item in Rebecca's first empty bag slot (`sItem+0x20`, see [[Item IDs]]). One-slot items only. |
+| `spawn_log` | `0` or `1` | Default `1`: log each room's records and spawned units ([Spawn log](#spawn-log-debug-only)). |
+| `spawn_log_delay_ms` | ms | Default 1000: how long a room must have been playable before its spawn log. |
 
 The log shows each step, e.g. `debug: warp=tr05:0 (room 5) ...`, `debug: gave item 43 x1 (Rebecca's bag slot 2)`, `debug: warp to tr05:0`, then `room load: tr05` and `room=tr05`.
 
@@ -128,6 +130,40 @@ The door load then calls `sRoomControl::changeRoom` (`0x610C60`, `__thiscall(sRo
 * `tr05/5` sits on the upper-bunk edge behind the ladder. From about world `(2820, 0, 195)`, just left of the ladder, face the far wall and press F.
 * `warp_list` with F9 went `tr04` → `tr02` → `tr05`.
 * `give=43:1` and `give=44:2` put a Green Herb and a Blue Herb in the bag.
+
+**Caveats** (found while verifying seeds, [#28](https://github.com/biorand/re0/issues/28)):
+* An entry index the room doesn't have **crashes the game**. `pl11:1` hits the game's fatal-error routine `0x401F50` ("array index out of range"; `APPCRASH` at `re0hd.exe+0x1F78`). `0x61ED50` only checks `entry < 16`. Use an entry that some door targets. Tracked in [#71](https://github.com/biorand/re0/issues/71).
+* A warp skips the story, so a room loads with a new game's flags. Some rooms then start an entry event (`bt00` plays `dc12`; Esc skips it) or stay black: `tr0c:0` is playable but black (`tr0c:1` renders), and `pl11:0` is black because the base room has only one HD background (the story shows the variant `pl1d`). After an F9 warp from `pl10`, `pl11` stayed on the loading spinner. Warping to it as the first room of a launch works.
+
+## Spawn log (debug only)
+
+With `debug.ini`, the loader logs what the game placed in each room: once per room load, after the room has been playable for `spawn_log_delay_ms` (default 1000; time in events doesn't count), so that enemies a room script turns on at entry are included. `spawn_log=0` turns it off. Source: `src/loader/src/spawn.cpp`, called from the `cRoomPhaseMain::update` hook on the game thread. Without `debug.ini` nothing of this runs.
+
+```
+spawn: begin tr05 records=7 units=5 table_units=4 other_units=0
+spawn: rec tr05/3 table=loc kind=item slot=21 type=0x71 sub=155 amount=1 state=0xFF flag=0 act=0 disp=0 pos=104,52,60 unit=1 unit_item=155 unit_amount=1
+spawn: rec tr05/0 table=loc kind=item slot=18 type=0x71 sub=22 amount=5 state=0xFF flag=160 act=0 disp=0 pos=231,42,28 unit=0
+spawn: rec tr06/1 table=loc kind=enemy slot=25 type=0x16 sub=0 amount=3 state=0x80 flag=4 act=0 disp=0 pos=279,-0,189 unit=1 unit_state=0x80
+spawn: rec sh00/0 table=fix kind=object slot=1011 type=0x70 sub=43 ...
+spawn: end tr05
+```
+
+* One `rec` line per record in the room's `sArrange` list, plus the lists of any other room a live unit came from (the player's record moves with the player). `<room>/<index>` is the record's room and its index in that room's block of the table, the same address the mod builder and `generate --spoiler-json` use. `table=loc` is `arrange\loctbl0X00`, `table=fix` is `arrange\locfix00` (slots 1000 and up).
+* The fields are the runtime record (`rArrangeEntry`, see [[Enemy Spawn Format]]): `type`, `sub` (item id), `amount` (item amount, or the enemy's HP tier), `state`, `flag` (spawn flag), `act`, `disp`, `pos` (room-local). `kind` is `empty` for type 0 (a taken or emptied pickup), `item`, `object`, `marker` (`0x78`), `enemy` or `other` (players).
+* `unit=1` means a live unit was spawned from the record. For a pickup it adds what the pickup gives (`unit_item`, `unit_amount`, read from its `sItemPut` slot); for an enemy its current `state`.
+* `unit=0` with `flag` ≠ 0: the record waits for a story flag.
+
+How it is read (Jan 28 2025):
+
+| What | Where |
+|------|-------|
+| Room list | `sArrange` (`*0xDCC010`): `roomHeads[175]` at `+0x24CE8`, nodes of `0x5C` bytes at `+0x28` (`next` at `+0`, room index at `+4`, `rArrangeEntry` at `+8`). Lists are sorted by slot (`0x4129A0`). The room spawn loop is `0x61B240` (first slot `0x40FE10`, next `0x40FDD0`, spawn `0x4109D0` → `sArrange::spawnUnit` `0x410BB0`). |
+| Record index | The table is copied to slots in file order, so the index is the number of earlier slots with the same `.loc2` room id (counted from 0 for `loctbl`, from 1000 for `locfix`). |
+| Live units | `sGameChara` (`*0xDCC0D0`): 90 entries of `0x10` bytes at `+0x2C`, unit pointer first. A unit's `sArrange` slot is at `unit+0xFF0` (`0x526510`; `-1` for units not from the table). `spawnUnit` uses the same scan (`0x51FED0`) to skip records already spawned. |
+| Pickup contents | `uItem` (vtable `0xCC7CE0`) `+0x67A0` points 4 bytes into its `sItemPut` slot (`*0xDCE0A8`, 28 slots of `0x24` at `+0x20`); from there `+4` is the item id and `+8` the amount (`0x4E0180`). The loader follows the pointer only if it lands exactly there. |
+| Enemy state | `uEnemy+0x67C8` (`0x4CC1E0`), read only for record types `0x10`–`0x6F` (not `0x3B`). |
+
+All reads are bounds-checked and done under SEH; a fault logs `spawn: error: read fault ...` instead of crashing the game.
 
 ## How the engine opens files (observed)
 

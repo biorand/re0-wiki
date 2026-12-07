@@ -43,6 +43,35 @@ $env:RE0_SHOT_DIR = '<screenshot folder>'      # default: ./shots
 
 Regions are fractions (0–1) of the client area, so they work at any 16:9 resolution.
 
+### Verifying a seed in game (`tools/verify-seed.ps1`)
+
+Checks that a seed's spoiler log matches what the game actually places, room by room, and that no room crashes or hangs. It does not play the story: each room is reached by a debug warp, so a room can load without its story flags (see below).
+
+```powershell
+$env:RE0_GAME_DIR = '<Resident Evil 0 install folder>'
+./src/loader/build.ps1                                   # a loader with the spawn log
+dotnet run --project src/biorand-re0 -- generate --seed 1234 -i $env:RE0_GAME_DIR -o out/biorand-re0-1234.zip --spoiler-json
+./tools/verify-seed.ps1 -Seed out/biorand-re0-1234.zip   # report in out/verify-biorand-re0-1234/
+```
+
+What it does:
+1. **Spoiler data.** `generate --spoiler-json` writes `<name>-spoiler.json` next to the zip: every item location and every enemy edit, addressed as `<room>/<record index>` in that room's block of `arrange\loctbl0100`. For a seed from beta (no JSON), the script regenerates the JSON locally from the seed and config in the zip's `biorand/biorand-re0.json`, and checks that the regenerated `loctbl.arc` is byte-identical to the zip's. If it isn't, check out the commit named by the zip's `version`.
+2. **Install.** It refuses to run if the game folder already has `dinput8.dll`, `biorand\` or `biorand.log`. It extracts the zip. `-Loader <dll>` installs another loader instead of the zip's: beta zips carry the published loader, which may predate the spawn log.
+3. **Walk.** The room list is every room with a non-fixed item location or an enemy edit. `debug.ini` gets `warp_list=` with all of them. `boot-new-game.ps1 -Warp` boots a new game on Normal and warps to the first room, then F9 warps to each next room. In every room the loader writes a `spawn:` block about 1 s after the room becomes playable ([Loader § Spawn log](Loader#spawn-log-debug-only)). If F9 does nothing (an event is running), the script presses Esc and tries again. If the game exits, or a room does not become playable within `-RoomTimeoutSec` (40 s), it saves a screenshot (`fail-<room>-<kind>.png`), restarts the game and goes on with the next room.
+4. **Compare.** Per record:
+   * item location: the record has the spoiler's item id and amount, and the pickup unit gives that id and amount. An **empty** location must be record type 0 with no unit.
+   * enemy edit: the record has the new type, state and param, and a unit exists (an enemy spawned from it). The log also shows the live unit's state.
+   * A record with a spawn flag (`flag=` ≠ 0) that has no unit is reported as **gated**, not as a failure: bonus unlockables (flags 160–162), puzzle rewards and enemies that a story event turns on.
+5. **Report.** `report.md` and `report.json` (per-record results, crashes and hangs), the loader logs of each launch (`biorand-<n>.log`) and the screenshots go to `-OutDir`. Then the seed is uninstalled (`-KeepInstalled` leaves it). The exit code is 1 when anything mismatched, a room was not reached, or the game crashed or hung.
+
+`-Rooms tr05,sh00` checks only some rooms. A full Normal seed (about 87 rooms) takes about 10 minutes in one launch.
+
+**Warps skip the story.** A warped room loads with the flags of a new game. Some rooms start an entry event or load a variant; enemies and pickups that a story flag gates stay out (`gated`). That is expected and is not a randomizer bug, unless the records differ from the spoiler.
+
+**Results so far** (Jan 28 2025 exe, [#28](https://github.com/biorand/re0/issues/28)): three seeds (one from beta, two local, one of them with all 142 random locations empty), 87/87 rooms each, about 320 records per seed. There were no mismatches. Every empty location had record type 0 and no pickup unit, and 66–68 swapped enemies per seed spawned with the new type. `pl11` needs a retry (see [Loader § How the warp works](Loader#how-the-warp-works)).
+
+**Downloading beta assets.** `GET /rando/{id}/download/<key>` answers with a redirect to signed storage. Send the token only to the API, never across the redirect. The redirect URL has an unencoded space and quotes in `response-content-disposition`, which curl rejects ("URL rejected: Bad query"). Replace ` ` with `%20` and `"` with `%22` before fetching it.
+
 ### What we learned about the game's front end (Jan 28 2025 build)
 
 * Default keyboard (from `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini`): **WASD** move (tank controls: A/D turn), **F** action (open doors, examine), **Space** run / attack / quick turn, **Shift** aim, **R** reload, **E** trace, **V** change character, **C** status, **Q** map/target, **arrow keys** move the partner. In menus the arrows move the cursor, **Enter** confirms and **Esc** cancels and skips.
