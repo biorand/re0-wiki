@@ -1,8 +1,90 @@
-# Debug menu research
+# Debug menu
 
-Static analysis of the unpacked `re0hd.exe` (Jan 28 2025 build, image base `0x400000`, no ASLR). Not yet verified in game. Tracking issue: debug menu overlay.
+The loader has an in-game debug menu for testing ([#68](https://github.com/biorand/re0/issues/68)). Source: `src/loader/src/debugmenu.cpp` and `debugdraw.cpp`. All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR).
 
-## Is there a built-in debug menu?
+## Using it
+
+The menu exists only when `<game>\biorand\debug.ini` is present at launch (see [Loader § Debug options](Loader#debug-options-debugini)). Without that file the loader installs none of the hooks below, and F5 does nothing.
+
+* **F5** opens and closes the menu. **Up/Down** select a row, **Left/Right** change a value (**PgUp/PgDn** by 10), **Enter** confirms, **Esc** or **Backspace** go back.
+* While the menu is open, the game gets no keyboard, mouse or pad input. The keys that close it stay blocked until they are released.
+* `menu=0` in `debug.ini` turns the menu off; `menu_key=0x74` sets the key (a virtual-key code).
+* Each action writes a `debug menu: ...` line to `biorand.log`, so the harness can drive it: `Send-Re0Key F5`, then arrows and Enter (see [[Workflow]]). The cursor on each page is kept for the rest of the launch.
+
+| Page | Rows |
+|------|------|
+| Main | room and name, player HP and position; Room jump..., Save game, Invincible ON/OFF, Inventory..., Close |
+| Room jump | Stage (the game's stage codes), Room (code and [[Room IDs]] name; only rooms that have `arc\scene\<code>.arc`), Entry 0–15 with the room's entry count, Jump |
+| Inventory | Character (Rebecca, Billy), slots 1–6 (name, amount, id), Add item... |
+| Item | Item id and name ([[Item IDs]], 2–179), Amount 0–999, Apply or Add, Remove |
+
+## Verified in game
+
+Verified on a new game on Normal with vanilla data, using the harness:
+
+* The menu draws over the game, opens, closes and navigates. With the menu open, holding W left Rebecca's position unchanged; after closing, W moved her.
+* **Room jump:** `tr07` → `tr05:0` lands at the door. `tr05:3` (tr05 has one entry) logs `entry 3 out of range for tr05 (1 entries in scene\tr05.bscn); using entry 0` and lands at entry 0. `warp=pl11:1`, the crash in [#71](https://github.com/biorand/re0/issues/71), now loads `pl11:0`. The room is black there, for the reasons given in #71.
+* **Save anywhere** in `tr05`, which has no typewriter: the save screen opened, no Ink Ribbon was needed, and the save went to an empty slot as "Rebecca/01/Cabin". After a restart, Load Game with that slot put Rebecca back in `tr05` at the same position with the same bag.
+* **Invincibility** in `tr06` while zombies grab and bite: HP stayed at 150 for 30 s. The same test without invincibility went 150 → 76 → 39 → 2 → 0 (game over).
+* **Inventory:** the following showed up in the game's own inventory screen:
+  * a Green Herb added;
+  * Handgun Ammo changed from 30 to 99;
+  * a Shotgun ×7 added (the game's add function put it in slots 1–2 and shifted the rest down).
+
+  Removing the Shotgun from its filler slot cleared both slots. Edits made with the inventory screen open waited and were applied in order once play resumed.
+
+## How it works
+
+| Part | Where |
+|------|-------|
+| Menu logic, keys, layout | `sGameTool` vtable `0xCB4CB4` slot `+0x24` (`move`, `__thiscall`, no arguments), called every frame from `sGameMain::frame` at `0x67CD37` on the game thread. The slot holds the shared empty stub `0x9E2AC0`, which the loader checks before replacing it. Keys are read with `GetAsyncKeyState` while the game window has focus. |
+| Game-state changes | Queued by the menu and run from the `cRoomPhaseMain::update` hook (see [[Loader]]) while the room is playable (sub-state 2) and no phase change is pending. That is the same point at which room scripts run. A warp or save is the last action of that frame. |
+| Drawing | `IDirect3DDevice9` at `*(*(0xE2D40C)+0x98)`: `Present` (vtable index 17) and `Reset` (16) are replaced in the device vtable. The menu draws alpha-blended quads and text from a font atlas rendered with GDI (Consolas) into a managed `A8R8G8B8` texture. It renders to the back buffer with depth off, and saves and restores the state (`D3DSBT_ALL` state block, render target and depth surface). |
+| Input to the game | The `DirectInput8Create` proxy wraps `IDirectInput8::CreateDevice` (index 3), then replaces `GetDeviceState` (9) and `GetDeviceData` (10) in the device vtable. While the menu is open, keyboard and mouse states are zeroed, joystick buttons are released and POV hats centred, and buffered data returns 0 items. `XInputGetState` is imported **by ordinal 2** from `xinput1_3.dll` (IAT `0xCB13B0`); its gamepad state is zeroed. |
+
+### Why not the game's own drawing
+
+* `sGameTool` slot `+0x28` (`draw(cDraw*)`) runs inside the `"SysMenu"` layer of `sRender::draw` (`0x7227E0`), between `sPrimitive` begin (`0x86B310`, vtable `+0x2C`) and end (`0x86B710`, `+0x30`).
+* `cPrim` (`0x86B910`) only allocates from a `cPrimBuffer`. The packet and tag format (`cPrimTagList`, `cPrimTexHandle`) and a usable font texture handle would still have to be reversed.
+* That is more than the time set aside for it, so the menu uses the Direct3D 9 fallback. The `+0x28` slot is unused.
+
+### Actions
+
+| Action | Implementation |
+|--------|----------------|
+| Room jump | `RequestRoomWarp` in `room.cpp`, shared with `warp=` / `warp_list`. It checks the entry first (see [Entry points](#entry-points-71)), then calls `sDoorLoad::request` (`0x552AE0`) with door model 0. |
+| Save game | `*(uint8_t*)(*(char**)0xDCC018 + 0x28) = savePoint` (sSaveManager), then `0x610E00(*(void**)0xDCBEB4, 6)` (request room phase 6, Save). This is what the typewriter opcode `0x57A9D0` does after its Ink Ribbon prompt. The save point is the room's own typewriter id if it has one ([[Room IDs]] § Typewriters), else one per stage: `tr` 1, `sh` 2, `dm` 4, `ch` 5, `bt` 8, `pl` 9. It is used as the slot's location name. Loading the save returns to the room and position where it was made. |
+| Invincibility | Each playable frame, `0x512E90(unit, 0x4000)` on `sPlayer+0x2C` and `+0x3C`; when turned off, `0x512050(unit, 0x4000)` once. **The `0x4000` flag alone does not stop damage**: zombie bites took HP to 0 with it set. So, while the menu is installed, the two HP writers are replaced with copies that skip an invincible player (see below). |
+| Inventory edit | Writes the slot (`id`, `count`) directly. A two-slot item (ids from the table at `0xCE20C8`) needs an even slot index (slot 1, 3 or 5) with the next slot free, and gets filler `180` there. Removing the main slot or its filler clears both. |
+| Add item | `int __thiscall 0x4DB4C0(bag*, id, count)` returns the slot or −1. It may reorder the bag to fit two-slot items. Bags are `sItem` (`*0xDCBF44`) `+0x20` (Rebecca) and `+0x60` (Billy); the items are at bag `+4`. |
+
+### Player HP
+
+| What | Address |
+|------|---------|
+| HP | `unit+0x1030`, `int32`. 150 at the start of a game (Rebecca); 0 is death. Found by diffing the unit before and after zombie bites. |
+| Lose HP | `0x526880`, `__thiscall(unit, amount)`, `ret 4`: `HP -= abs(amount)`. Called by poison (`0x517C95`, 1 per tick) and some attacks (`0x430583`, `0x438C6D`, `0x442B76`, `0x4532B7`, `0x45AF73`, `0x47543D`, `0x4877A1`). |
+| Set HP | `0x529310`, `__thiscall(unit, hp)`, `ret 4`: `HP = hp`. Used by 200+ callers, including the zombie bite and healing. |
+
+The loader checks the original bytes of both functions, then puts a `jmp` at their start to a replacement that does the same. The only difference: while invincibility is on, the HP of `sPlayer+0x2C` or `+0x3C` can go up but not down.
+
+## Entry points (#71)
+
+A room's entry points (`mEntry`, see [Door Target Patching § 5](Door-Target-Patching#5-destination-spawn-orientation-camera-and-partner-placement-bscn-mentry)) live in three places:
+
+| Where | Layout |
+|-------|--------|
+| `.bscn` file (`rSceneInfo`, XFS) | Root property `mEntry` is one container object (`mAutoDelete`, `mpArray`). `mpArray`'s element count is the number of entries (1–10 in the shipped rooms). The loose `nativePC\scene\<room>.bscn` files match the ones in `arc\scene\<room>.arc`. |
+| `rSceneInfo` resource | `+0xA0` entry count (`0x617AD0`), `+0xAC` pointer array; each entry's data is at `+4`, `0x48` bytes (`0x617AA0`). |
+| Scene object (runtime) | `+0x0C` room after `bgchange`, `+0x9AA4` entries (16 × `0x48`: for each of 3 slots, a `trans` and a `rot` vec3), `+0x9F24` entry count. It is filled by `0x61B8E0`, which copies at most 16 entries. `0x61E0F0` (`__thiscall(mgr, room, flags)`, `ret 8`) returns the scene for a room and loads it if needed. |
+
+The room transition is `0x61E2C0`, `__thiscall(mgr, room, entry, flags)`, called only from `changeRoom` (`0x610C99`). It gets the scene through the call to `0x61E0F0` at `0x61E576`, then places the players with `0x61ED50` (scene `+0x9AA4 + entry*0x48`) and `0x61E920`. `0x61ED50` checks only `entry < 16`, and an entry past the room's count later ends the game in the fatal routine `0x401F50` ("array index out of range").
+
+The loader now checks the entry in two places (debug mode only):
+1. **Before the request.** It reads the target room's count from `biorand\scene\<room>.bscn` (the overlay) or `nativePC\scene\<room>.bscn` (`scene_format.h`, a minimal XFS reader). An entry the room doesn't have is logged and replaced with 0 before `sDoorLoad::request`. This counts the base room's entries; a `bgchange` variant can have fewer (see `bt02` in [[Door Target Patching]]).
+2. **In the transition.** The call at `0x61E576` goes through a hook. Once the target scene is loaded, if the entry is ≥ `scene+0x9F24`, the hook sets the transition's entry argument to 0 and logs `entry N out of range for <room> (M entries in the loaded scene); using entry 0`. The argument is on the stack at `0x2C` above the stack pointer after the prologue. The hook checks its return address (`0x61E57B`) before writing it. This also catches variants. It was verified with a fake `biorand\scene\tr05.bscn` that claims 6 entries: `warp=tr05:3` passed the first check and was caught by this one.
+
+## Research: is there a built-in debug menu?
 
 **No.** Nothing is left that can be re-enabled.
 
@@ -16,35 +98,28 @@ Static analysis of the unpacked `re0hd.exe` (Jan 28 2025 build, image base `0x40
 | `MapSelect` / `<BTN MapSelect>` | Map-screen button guide (floor selection, table `0xCE1780`). |
 | `cDebugMoviePlayer` | Movie-player helper. |
 
-### The engine still calls `sGameTool` every frame (usable hook points)
+### `sGameTool` slots the engine still calls every frame
 
 | Slot | Args | Call site | Thread / context |
 |------|------|-----------|------------------|
-| +0x24 `move()` | none (thiscall) | `sGameMain::frame` `0x67CD00` at `0x67CD37` | game thread; calling game functions is safe |
-| +0x28 `draw(cDraw*)` | 1 stack, `ret 4` | `sRender::draw` `0x7227E0` at `0x722A34` | inside the `"SysMenu"` draw layer, between sPrimitive begin (`0x86B310`, vtable +0x2C) and end (`0x86B710`, +0x30); sPrimitive at `*(0xE2E6D0)`. Records into the `cDraw` at `sRender+0x138`; the render thread executes it later |
+| +0x24 `move()` | none (thiscall) | `sGameMain::frame` `0x67CD00` at `0x67CD37` | game thread; **used by the debug menu** |
+| +0x28 `draw(cDraw*)` | 1 stack, `ret 4` | `sRender::draw` `0x7227E0` at `0x722A34` | inside the `"SysMenu"` draw layer, between sPrimitive begin and end; sPrimitive at `*(0xE2E6D0)`. Records into the `cDraw` at `sRender+0x138` |
 | +0x18 | none | `0x67CEE8` (late frame) | |
 | +0x14 | none | `0x67D0E3` | |
 | +0x1C | 1 | `0x67BFCD` | |
 | +0x20 | 2 | `0x67BDDB` | |
 
-Install by writing function pointers into vtable `0xCB4CB4` (+0x24 / +0x28) after `VirtualProtect`. This only affects `sGameTool`, not the shared stubs.
-
-## Drawing
+### Other drawing leads
 
 * **Game UI:** `rGUI` / `uGUI*`, `cGUIObjText` / `cGUIInstText`, font `ui\00_font\font_eng` (`.gfd`), text from `.gmd`. Arbitrary text needs a custom `.gui` layout.
 * **Stock messages:** `0x5D5060(this=*(0xE2DAA4), msgId, 0)`. Yes/no prompt: `0x5D4FE0(0x1D, 0x1E|0x22, 0)`.
 * **Debug font:** `system\texture\sysfont_AM_NOMIP` is still loaded by sScene (`sScene+0x2E0`, `0x7FF4A0`). No print routine using it was found.
-* **Primitives:** `sPrimitive` / `cPrim` (`0x86B910`, 182 uses). The vertex API is not reversed yet.
-* **D3D9 fallback:**
-  * Device: `*(IDirect3DDevice9**)(*(uintptr_t*)0xE2D40C + 0x98)`, where `0xE2D40C` is the `sRender*`.
-  * Present: called from `sRender::flip` `0x7201B0` at `0x720301` on the main thread, after waiting on `sRender+0xD4`, so the render thread is idle. A second Present is at `0x722D78`.
-  * The render thread (`0x723060`) runs Begin/EndScene in `0x7205C0`. Don't hook EndScene.
-  * Hook the device vtable's Present (index 17) and Reset (16). Draw an XYZRHW+DIFFUSE quad and `ID3DXFont` text; `d3dx9_43.dll` is already loaded, so `GetProcAddress` gives `D3DXCreateFontA`.
+* **Present:** called from `sRender::flip` `0x7201B0` at `0x720301` on the main thread, after waiting on `sRender+0xD4`, so the render thread is idle. A second Present is at `0x722D78`. The render thread (`0x723060`) runs Begin/EndScene in `0x7205C0`; don't hook EndScene.
 
-## Actions
+### Other addresses
 
-* **Room warp:** `sDoorLoad::request` `0x552AE0`, `__thiscall(*(void**)0xDCBEB8, room, entry, doorModelId, doorDir)`, `ret 0x10`. Model 0 means a plain fade. Avoid calling `changeRoom` `0x610C60` directly: its only caller is the door load. Already used by the loader warp (see [[Loader]]).
-* **Room phases** (`sRoomControl` at `*(0xDCBEB4)`; current `+0xCC`, pending `+0xD0`; push `0x610E00`, pop `0x610DF0`; ids from the table at `0xDAEEE0`): 0 Init, 1 Main, 2 Message, 3 MessageImm, 4 DoorLoad, 5 SubScreen, 6 Save, 7 UpCut, 8 Option, 9 Change, 10 EventDemo, 11 Map, 12 Movie, 13 Event, 14 Dead, …
-* **Save anywhere:** set `*(uint8_t*)(*(char**)0xDCC018 + 0x28) = saveLocId` (sSaveManager), then `0x610E00(*(void**)0xDCBEB4, 6)`. Compare the typewriter opcode `save_point` (`0x51`, `0x57A9D0`), which also checks for an ink ribbon (item `0x37`, `0x4DB130`).
-* **Invincibility:** set `unit+0x68C4 |= 0x4000` (lock at `unit+0x67A0`), via `0x512E90(unit, 0x4000)`; clear with `0x512050`. Units: `sPlayer` `*(0xDCBF3C)`, `+0x2C` controlled, `+0x3C` partner. Re-apply every frame. Opcodes `PlayerMutekiSet` `0x117` / `PlayerMutekiReset` `0x118`.
-* **Inventory:** `sItem` `*(0xDCBF44)`. `0x4DC8B0 __thiscall(sItem*, charId)` returns the bag. `0x4DB4C0 int __thiscall(bag*, itemId, count)` adds an item and returns the slot or −1; it handles two-slot items. Character id: `0x522AF0` (fastcall on unit).
+* Room phases (`sRoomControl` at `*(0xDCBEB4)`; current `+0xCC`, pending `+0xD0`; push `0x610E00`, pop `0x610DF0`; ids from the table at `0xDAEEE0`): 0 Init, 1 Main, 2 Message, 3 MessageImm, 4 DoorLoad, 5 SubScreen, 6 Save, 7 UpCut, 8 Option, 9 Change, 10 EventDemo, 11 Map, 12 Movie, 13 Event, 14 Dead, …
+* Typewriter opcode `save_point` (`0x51`, `0x57A9D0`): it checks for an Ink Ribbon (item `0x37`, `0x4DB130`), shows message `0xC`, then sets `sSaveManager+0x28` and pushes phase 6.
+* Muteki opcodes: `PlayerMutekiSet` `0x117`, `PlayerMutekiReset` `0x118`. Unit flags at `unit+0x68C4`, lock at `unit+0x67A0`.
+* Character id: `0x522AF0` (`__thiscall` on a unit). `0x4DC8B0 __thiscall(sItem*, charId)` returns the bag: ids 1–3 give `+0x20`, ids 5 and 7 give `+0x60`.
+* Two-slot filler: the game's add function wrote `180` with count **1** (not 0), and the editor does the same.

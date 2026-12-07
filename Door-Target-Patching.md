@@ -65,6 +65,8 @@ Each room's `.bscn` (`rSceneInfo`, `0x0B2FACE7`) contains an `mEntry` array (XFS
 * **Slot `1` (`trans1`, `rot1`)**: Alternate/side offset (used when another character already stands on slot 0/2).
 * **Slot `2` (`trans2`, `rot2`)**: Following partner offset (matches `trans0` in 215 of 456 shipped `mEntry` records; shifted beside/behind in the remaining 241).
 
+At runtime the game copies the entries into the room's scene object: count at `scene+0x9F24` (from `rSceneInfo+0xA0`), entries at `+0x9AA4`. An index past the count crashes the game in a later bounds check. See [Debug Menu § Entry points](Debug-Menu#entry-points-71).
+
 **Placement rules for rewiring:**
 
 1. **Always target a real door `mEntry` index** (never demo-only indices where `trans0 == (0, 0, -0.0)`, such as `tr02:5`, `tr06:3`, `tr07:2`, `tr0f:3..4`, or `sh00:9`).

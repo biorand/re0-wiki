@@ -114,6 +114,8 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` are ignore
 | `give` | `<item id>[:<count>]`, repeatable | In the first room, puts the item in Rebecca's first empty bag slot (`sItem+0x20`, see [[Item IDs]]). One-slot items only. |
 | `spawn_log` | `0` or `1` | Default `1`: log each room's records and spawned units ([Spawn log](#spawn-log-debug-only)). |
 | `spawn_log_delay_ms` | ms | Default 1000: how long a room must have been playable before its spawn log. |
+| `menu` | `0` or `1` | Default `1`: the in-game debug menu ([[Debug Menu]]). |
+| `menu_key` | virtual-key code | Default `0x74` (F5). |
 
 The log shows each step, e.g. `debug: warp=tr05:0 (room 5) ...`, `debug: gave item 43 x1 (Rebecca's bag slot 2)`, `debug: warp to tr05:0`, then `room load: tr05` and `room=tr05`.
 
@@ -131,9 +133,26 @@ The door load then calls `sRoomControl::changeRoom` (`0x610C60`, `__thiscall(sRo
 * `warp_list` with F9 went `tr04` → `tr02` → `tr05`.
 * `give=43:1` and `give=44:2` put a Green Herb and a Blue Herb in the bag.
 
+**Entry check** ([#71](https://github.com/biorand/re0/issues/71)): an entry index the room doesn't have used to crash the game. `pl11:1` hit the fatal-error routine `0x401F50` ("array index out of range"; `APPCRASH` at `re0hd.exe+0x1F78`), because `0x61ED50` only checks `entry < 16`. Warps (`warp`, `warp_list`, the debug menu's room jump) now check the entry in two places:
+* **Before `sDoorLoad::request`.** The loader reads the room's entry count from `biorand\scene\<room>.bscn` or `nativePC\scene\<room>.bscn` (`src/loader/src/scene_format.h`). An entry out of range is logged (`debug: entry 1 out of range for pl11 (1 entries in scene\pl11.bscn); using entry 0`) and replaced with 0.
+* **In the room transition.** After the target scene is loaded, the entry is checked against the loaded scene's count. That count is at `scene+0x9F24` and also covers `bgchange` variants with fewer entries.
+
+Where the entry list lives, and how the second check hooks the transition: [Debug Menu § Entry points](Debug-Menu#entry-points-71). Verified: `warp=pl11:1` now loads `pl11:0` and the game keeps running.
+
 **Caveats** (found while verifying seeds, [#28](https://github.com/biorand/re0/issues/28)):
-* An entry index the room doesn't have **crashes the game**. `pl11:1` hits the game's fatal-error routine `0x401F50` ("array index out of range"; `APPCRASH` at `re0hd.exe+0x1F78`). `0x61ED50` only checks `entry < 16`. Use an entry that some door targets. Tracked in [#71](https://github.com/biorand/re0/issues/71).
 * A warp skips the story, so a room loads with a new game's flags. Some rooms then start an entry event (`bt00` plays `dc12`; Esc skips it) or stay black: `tr0c:0` is playable but black (`tr0c:1` renders), and `pl11:0` is black because the base room has only one HD background (the story shows the variant `pl1d`). After an F9 warp from `pl10`, `pl11` stayed on the loading spinner. Warping to it as the first room of a launch works.
+
+## Debug menu (debug only)
+
+With `debug.ini`, F5 opens a menu over the game: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/debugmenu.cpp` and `debugdraw.cpp`. Only in debug mode, the loader also installs:
+
+* the `sGameTool::move` slot (`0xCB4CB4 + 0x24`), for the menu logic;
+* `IDirect3DDevice9::Present` and `Reset`, for drawing;
+* the DirectInput device's `GetDeviceState` and `GetDeviceData`, and `XInputGetState` (imported by ordinal 2), which hold input back from the game while the menu is open;
+* the HP writers `0x526880` and `0x529310`, for invincibility;
+* the entry check in the room transition (call at `0x61E576`).
+
+The log shows `debug menu: on (key 0x74) ...` and one line per hook, then one `debug menu: ...` line per action.
 
 ## Spawn log (debug only)
 
