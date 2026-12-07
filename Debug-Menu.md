@@ -73,7 +73,7 @@ The loader checks the original bytes of both functions, then puts a `jmp` at the
 
 **Verified in game** ([#76](https://github.com/biorand/re0/pull/76), new game on Normal, flags set in memory):
 * Flag 64 set (`tr07` → `tr1f`): `warp_list` `tr07:4` logs `debug: warp to tr07:4 (variant tr1f)`, then `room=tr1f`. Rebecca lands at entry 4 (`(4710, 0, −16)`), not at entry 0 (`(4773, 0, 188)`), and the room renders.
-* Flag 242 set and 243/247/282 clear (`bt02` → `bt06`): from `bt06`, `bt02:3` logs `entry 3 out of range for bt02 (variant bt06, 2 entries in scenebt06.bscn); using entry 0`. There is no crash on the same-room fast path.
+* Flag 242 set and 243/247/282 clear (`bt02` → `bt06`): from `bt06`, `bt02:3` logs `entry 3 out of range for bt02 (variant bt06, 2 entries in scene\bt06.bscn); using entry 0`. There is no crash on the same-room fast path.
 * Warping to the **variant id itself** (`tr1f:4`, `tr1f:0`) crashes in `0x401F50` (`re0hd.exe+0x1F78`) once the `trc1f` room arcs load ([#83](https://github.com/biorand/re0/issues/83)). Use the canonical room (`tr07:N`).
 * Setting flag 64 while already in base `tr07` and then warping to `tr07:0` loads `tr1f`'s room arcs, logs `room=tr07` and leaves the screen black (#83).
 
