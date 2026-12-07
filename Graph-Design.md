@@ -306,7 +306,7 @@ For each room with changed doors, `DoorScriptPatcher` reads the script from the 
 
 ### Spoiler log
 
-A **Doors** section (text and HTML) lists every changed door: room, door id, vanilla target and new target. It only appears with door randomization on.
+A **Doors** section (text and HTML) lists every changed door: room, door id, vanilla target and new target. It only appears with door randomization on. `generate --spoiler-json` also writes changed doors to its `doors` array (`room`, `door`, `oldTarget`, `oldTargetEntry`, `newTarget`, `newTargetEntry`, `offsets`; empty `[]` when door randomization is off).
 
 ### Tests
 
@@ -334,4 +334,4 @@ Verified on the Jan 28 2025 exe with the generator and loader from `staging` at 
 
 Notes:
 * On `dm06:0` the partner's spot is the doorway itself (`trans2 == trans0` in vanilla), so the partner stands in the door on arrival. Switch character (V) or walk round to open it again. Vanilla behaves the same.
-* `generate --spoiler-json` does not list door changes yet. Door targets are only in the text/HTML spoiler log.
+* `generate --spoiler-json` now lists door changes in its `doors` array ([#77](https://github.com/biorand/re0/issues/77)); `tools/verify-seed.ps1` does not check doors in game yet.
