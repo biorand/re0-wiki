@@ -14,6 +14,18 @@
 
 A research finding counts as verified once it has been demonstrated in-game. For example, edit one item pickup through an overlay arc and see it change in game. Write down how it was verified.
 
+## .NET test suite
+
+```sh
+dotnet test biorand-re0.slnx
+```
+
+* Tests marked `[GameDataFact]` and `[Re0Fact]` read vanilla game files from `RE0_GAME_DIR` (skipped when unset). Tests marked `[LoaderFact]` require `src/BioRand.RE0/data/dinput8.dll` (built with `src/loader/build.ps1` on Windows or fetched with `tools/fetch-loader.sh`); CI requires the embedded loader via `-p:RequireLoader=true` and `RE0_REQUIRE_LOADER=true`.
+* **Multi-seed real-map tests** (`RealMapTests`, `DoorRandomizerTests`, `DoorSoundnessTests`, `RealMapAuditTests`) share the `[Collection(SeedTestCollection.Name)]` xUnit collection and iterate via `SeedParallel.For` rather than bare `Parallel.For(0, count, ...)` ([#78](https://github.com/biorand/re0/issues/78)).
+  * `IntelOrca.Biohazard.BioRand.Common`'s `Graph.GenerateRoute` (`RouteFinder` / `RouteSolver`) is single-threaded and allocation-heavy across immutable state trees (hundreds of milliseconds per real-map seed).
+  * Calling `Parallel.For` without `MaxDegreeOfParallelism` passes `int.MaxValue` replicas to .NET's `TaskReplicator`; combined with concurrent xUnit collections and single-heap Workstation GC, this triggers `PortableThreadPool` thread injection, stop-the-world Gen0/Gen2 GC thrashing, multi-GB RSS growth, and stalls on multi-core hosts.
+  * `BioRand.RE0.Tests.csproj` enables `<ServerGarbageCollection>true</ServerGarbageCollection>` (DATAS in .NET 10), `SeedTestCollection` prevents overlapping multi-seed suites, and `SeedParallel` bounds workers via `Math.Clamp(Environment.ProcessorCount, 1, GCSettings.IsServerGC ? 8 : 4)`.
+
 ## In-game test harness
 
 `tools/` in the repo lets an agent run and check the game on Windows without a human. PowerShell 7.
