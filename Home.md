@@ -20,6 +20,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Scene Format]] | `.bscn` (`rSceneInfo`) and MT Framework XFS v15 container, `mEntry`, cameras |
 | [[Collision Format]] | `.sbc` (`rCollision`) collision meshes, layer masks, floor/wall export, 2D walk grid, player radius |
 | [[Room Script Format]] | `.bes2` room scripts, opcode table, `.bds2`, `.evc2`, `.mloc`, `bgchange.bct2` |
+| [[Room Data Format]] | Generated `data/rooms/*.json` & `index.json` schema, walk-grid encoding, floor snapping, `overrides.json` (#92) |
 | [[Door Target Patching]] | Rewiring `.bes2` door targets, `bgchange` scene `.arc` duplication, `.bds2`/`mEntry` rules, edge cases |
 | [[Item Placement Format]] | `.loc2` (`loctbl.arc`) and `.bes2` item placements |
 | [[Enemy Spawn Format]] | `.loc2` (`loctbl.arc`) and `sArrange` enemy spawns, fields, asset/SE loading |
