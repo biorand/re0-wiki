@@ -158,6 +158,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `12` (`0x0C`) | `0x564D00` | Room init / continuous | `0` | Room state setup / continuous check |
 | `14` (`0x0E`) | `0x564F40` | Zone index (`*b.evc2`) | `0` | Either character inside zone |
 | `18` (`0x12`) | `0x5653C0` | `0` | `0` | Room load initialization |
+| `25` (`0x19`) | `0x565DF0` | Enemy entity type | Sub-ID (`0`) | All enemies of `(type, subId)` in the room are dead (`EnemyDeathTypeAll`; 18 triggers across 14 canonical rooms + 4 `bgchange` variants) |
 | `30` (`0x1E`) | `0x566600` | Zone index (`*b.evc2`) | `104` (Hookshot) | Direct prompt/use of Hookshot (`104`) in zone (`ch01`, `ch03`, `ch0d`) |
 | `31` (`0x1F`) | `0x566790` | Zone index (`*b.evc2`) | `0` | Standard door interact zone (220 occurrences across main-game scripts) |
 | `35` (`0x23`) | `0x566D70` | Camera bitmask / index | `0` | Camera cut trigger |
