@@ -22,7 +22,7 @@ Verified in game: a copy of `arc\room\tr\tr07.arc` with every entry recompressed
 
 For data or code that lives inside `re0hd.exe` (Jan 28 2025, image base `0x00400000`, no ASLR), the generator writes `<game>\biorand\patches.dat` via `MemoryPatchFile` / `ModBuilder.MemoryPatches` (`src/BioRand.RE0/Mod/`) and the loader applies it from `src/loader/src/patches.cpp` during `RunDeferredInit()` (after SteamStub unpacks `.text`, before `*.asi` plugins load).
 
-**Status:** Format, validation, C++ Win32 MSVC build, and `.NET` tests (Linux + Windows) pass in CI; **live Windows in-game verification is still pending** (tracked in [#22](https://github.com/biorand/re0/issues/22)).
+**Status:** verified in game ([#22](https://github.com/biorand/re0/issues/22)); see [Verified in game](#verified-in-game-22) below.
 
 ### `biorand/patches.dat` binary format (`BRPT` v1)
 
@@ -62,6 +62,24 @@ Validation limits (enforced identically by `src/loader/src/patch_format.h` and `
    * **Pass 1 (validate)**: Checks every entry is non-overlapping, lies wholly within a single readable non-discardable `.text`, `.rdata`, or `.data` section, does not overlap `IMAGE_DIRECTORY_ENTRY_IAT`, and matches its mandatory `expected` bytes in memory. Any failure logs `patches: entry N ...; skipping all M patches` and writes nothing.
    * **Pass 2 (apply)**: Writes each validated patch via `WriteMemory` (`VirtualProtect` `PAGE_EXECUTE_READWRITE` → `memcpy` → restore protection with warning log on failure → `FlushInstructionCache`) and logs `patch[N] 0x...` followed by `patches: applied all M patches` (rolling back earlier entries if a mid-apply write fails).
 4. **Safe failure & logs**: Missing or malformed `biorand\patches.dat` logs to `biorand.log` and skips patching without crashing the game. Grep `biorand.log` for `patches:` (file-level summary/validation skip) and `patch[` (`patch[N] 0xADDRESS (N bytes, .section): applied (...)`).
+
+### Verified in game (#22)
+
+Jan 28 2025 exe, loader from `staging` at `b24876d`. Each `patches.dat` was written with `MemoryPatchFile.Write` (the generator's writer), except the overlap, overflow and truncated cases: the writer refuses those, so they were written byte by byte. After start-up the patched bytes were read back with `ReadProcessMemory`.
+
+The test patch replaces the UTF-16 string `Resident Evil 0` at `.rdata 0x00CB49F8` (30 bytes, the start of `Resident Evil 0 / biohazard 0　HD REMASTER`) with `BIORAND PATCH 0`. The window title did **not** change, so the title comes from somewhere else (the same text is in `.rsrc`, in the version info). The ASCII `Resident Evil 0` at `0x00CE7978` is only pushed at `0x0061334B`, and patching it didn't change the title either. Nothing visible depends on either string, so the check is the bytes in memory plus a normal new game.
+
+| Case | `patches.dat` | `biorand.log` | Memory after start-up |
+|------|---------------|---------------|-----------------------|
+| No file | none (`biorand\` absent) | `patches: no biorand\patches.dat found` | unchanged; game boots |
+| Valid | OEP no-op `0x00C48248` (6 bytes, `E8 54 B8 00 00 E9` → same) + title string `0x00CB49F8` (30 bytes) | `patch[0] 0x00C48248 (6 bytes, .text): applied ([E8 54 B8 00 00 E9] -> [E8 54 B8 00 00 E9])`, `patch[1] 0x00CB49F8 (30 bytes, .rdata): applied (...)`, `patches: applied all 2 patches` | `0x00CB49F8` reads `42 00 49 00 4F 00 ...` (`BIORAND PATCH 0`). `boot-new-game.ps1 -Walk` reached `tr07` and Rebecca walked. |
+| Bad original bytes | title string (valid) + `0x00610C60` expecting `FF FF FF FF` | `patches: entry 1 at 0x00610C60 (4 bytes, .text) expected bytes mismatch (expected [FF FF FF FF], actual [83 EC 08 56]); skipping all 2 patches` | title string still `Resident Evil 0` (entry 0 was not written either); `0x00610C60` still `83 EC 08 56` |
+| Outside the sections | title string + `0x00400000` (`MZ`, PE header) | `patches: entry 1 at 0x00400000 (2 bytes) outside allowed exe sections (.text/.rdata/.data); skipping all 2 patches` | unchanged |
+| Overlap | title string + `0x00CB4A00` (4 bytes, inside entry 0) | `patches: invalid biorand\patches.dat (overlapping patch address ranges, 108 bytes); skipping all patches` | unchanged |
+| Out of range | title string + `0xFFFFFFF0` (32 bytes) | `patches: invalid biorand\patches.dat (patch address + size overflows 32-bit address space, 164 bytes); skipping all patches` | unchanged |
+| Truncated | one entry cut after 40 bytes | `patches: invalid biorand\patches.dat (truncated patch byte payload, 40 bytes); skipping all patches` | unchanged |
+
+In every case the patch pass ran at `deferred init (game code running)`, about 0.7 s after load. Because `patches.dat` sits in `biorand\`, the overlay also lists it at start-up (`overlay file: patches.dat (N bytes)`); the game never opens it. That is harmless.
 
 ## `biorand.log`
 
