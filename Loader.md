@@ -137,6 +137,8 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` are ignore
 | `spawn_log_delay_ms` | ms | Default 1000: how long a room must have been playable before its spawn log. |
 | `menu` | `0` or `1` | Default `1`: the in-game debug menu ([[Debug Menu]]). |
 | `menu_key` | virtual-key code | Default `0x74` (F5). |
+| `bot` | `0` or `1` | Default `0`: enables the `\\.\pipe\biorand-re0-bot` channel (`bot.cpp`), transition entry hook (`0x610C99`), unfocused input injection, and test-setup debug queue ([[Bot Channel]]). |
+| `bot_speed` | `0`, `1`, or float (`0.25`–`8.0`) | Default `0` (`1.0x`): enables `sMain+0x74` (`mGlobalSpeed`) speed scaling and `SetSpeedMultiplier` requests (`bot=1` required). |
 
 The log shows each step, e.g. `debug: warp=tr05:0 (room 5) ...`, `debug: gave item 43 x1 (Rebecca's bag slot 2)`, `debug: warp to tr05:0`, then `room load: tr05` and `room=tr05`.
 

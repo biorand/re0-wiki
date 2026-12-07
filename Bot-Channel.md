@@ -7,6 +7,7 @@ The loader provides an opt-in named-pipe automation channel (`\\.\pipe\biorand-r
 Everything in the bot channel is strictly **off by default**:
 
 - `<game>\biorand\debug.ini` (or the `BIORAND_DEBUG_INI` environment variable override) must explicitly contain `bot=1` (case-insensitive `1`, `true`, `yes`).
+- When `bot=1`, the loader claims `\\.\pipe\biorand-re0-bot` exclusively (`FILE_FLAG_FIRST_PIPE_INSTANCE`), rejects remote SMB clients (`PIPE_REJECT_REMOTE_CLIENTS`), and applies an explicit `SECURITY_ATTRIBUTES` DACL granting access only to the current process token user's SID (`D:P(A;;GA;;;<user SID>)`). If creating the restricted pipe or first instance fails, the server logs an error and refuses to start.
 - When `debug.ini` is missing or `bot=0`:
   - `InstallBotChannel()` is never called.
   - `\\.\pipe\biorand-re0-bot` is never created.
@@ -72,10 +73,10 @@ Snapshots are captured inside POD-only Windows SEH (`__try / __except`) guards f
 Resident Evil 0 HD normally pauses the engine when unfocused (`sApp+0x20 == 0 && sApp+0x2551 == 0` at `0x00755D94`), uses `DISCL_FOREGROUND` (`0x16`) DirectInput keyboard cooperative level (`0x00807691`), and skips DirectInput polling (`0x00807E10`) whenever `sApp+0x2551 == 0` (`0x00807A76`).
 
 When `bot=1`:
-- While a bot client is connected or an input TTL is active, `sApp+0x20` is set to `1` (restored on disconnect/unload) so frames continue ticking in the background.
-- `sGameKeyboard::move` (`0xCE4600` -> `0x005F5CF0`) is hooked to temporarily set `sApp+0x2551 = 1` across keyboard polling while bot input is active.
-- DirectInput device hooks wrap `Acquire` (`vtable+7`), `Poll` (`vtable+25`), `GetDeviceState` (`vtable+9`), and `GetDeviceData` (`vtable+10`), returning `S_OK` and writing bot key state even when unfocused.
-- `XInputGetState` (`xinput1_3.dll` ordinal `2`) injects virtual controller 0 state (`PadButtons`, triggers, thumbsticks) when `kInputPad` is set.
+- While a bot client is connected or an input TTL is active, `sApp+0x20` is set to `1` (restored on disconnect/unload) so frames continue ticking in the background. Note: `UpdateAppBackgroundKeepAlive` intentionally writes `sApp+0x20` on client connect/disconnect from the pipe thread (the sole off-thread write) because the main loop skips frames while backgrounded and unfocused.
+- `sGameKeyboard::move` (`0xCE4600` -> `0x005F5CF0`) is hooked to temporarily set `sApp+0x2551 = 1` across keyboard polling while bot input is active. **DirectInput keyboard (`BotInputFlags.Keyboard`) is the primary recommended input path.**
+- DirectInput device hooks wrap `Acquire` (`vtable+7`), `Poll` (`vtable+25`), `GetDeviceState` (`vtable+9`), and `GetDeviceData` (`vtable+10`), returning `S_OK` and writing bot key state even when unfocused (and emitting one-shot key-up transitions on deactivation/disconnect for any buffered `GetDeviceData` listeners).
+- XInput hooks (`XInputGetState` ord `2`, `XInputSetState` ord `3`, `XInputGetCapabilities` ord `4`) + `sPad` slot 0 hotplug nudge (`0x00E2D7C8 + 0xB8C = -1024`) let virtual XInput controller `0` attach when `kInputPad` is sent even without a physical gamepad attached; when disconnected or cleared without a physical controller, controller `0` returns neutral/disconnected cleanly.
 - **Anti-stick safety**: `ttlFrames` defaults to `4` (max `300`) and decrements once per late frame; reaching `0`, sending `ClearInput` / `kInputClear`, disconnecting the pipe, or unloading `dinput8.dll` immediately clears all injected keys and pad inputs.
 
 ### Tank Controls Configuration for Bots
@@ -100,17 +101,26 @@ Configure in-game **Control Type A / Original Tank Controls** for deterministic 
 
 - **`IBotGameplayContext` / `BotGameplayClient`**: exposes `PingAsync`, `GetSnapshotAsync`, `WaitNextFrameAsync`, `SendInputAsync`, `ClearInputAsync`, and disposal only. Unit test `BotGameplayClient_HasNoStateChangingMethodExceptInput` verifies via reflection that no debug/state-mutation method can leak onto the gameplay API.
 - **`BotDebugSetupClient`**: separate test-setup client for automated scenario fixtures (`WarpRoomAsync`, `TeleportAsync`, `GiveItemAsync`, `SetBagSlotAsync`, `EquipSlotAsync`, `ClearBagAsync`, `SetFlagAsync`, `SaveSlotAsync`, `LoadSlotAsync`, `SwitchCharacterAsync`, `SetHpAsync`, `SetInvincibleAsync`, `SetTeamModeAsync`, `SetSpeedMultiplierAsync`).
+  - **Teleport caveat**: `Teleport` writes raw world `(x, y, z)` coordinates directly to `cUnit + 0x40` with no collision or floor-height snapping; callers must pass a valid walkable floor position so the unit does not fall below room geometry.
 
 ## PowerShell Harness (`tools/Re0Harness.psm1`)
+
+Because the loader clears injected bot input as soon as the pipe client disconnects, keep a persistent session open with `Connect-Re0Bot` (reused by `Get-Re0Snapshot`, `Send-Re0Input`, and `Send-Re0DebugAction`), or pass `-HoldMs` to `Send-Re0Input`:
 
 ```powershell
 Import-Module ./tools/Re0Harness.psm1
 Set-Re0Debug -Bot                 # writes <game>\biorand\debug.ini with bot=1
 # ... launch RE0 with Start-Re0 ...
+Connect-Re0Bot                    # keeps the pipe session open across commands
 $snap = Get-Re0Snapshot           # immediate snapshot read
-Send-Re0Input -Keys @('Up') -TtlFrames 8
+Send-Re0Input -Keys @('Up') -TtlFrames 90
 $next = Get-Re0Snapshot -AfterFrame $snap.FrameNumber -TimeoutMs 1000
+Send-Re0Input -Clear
 Send-Re0DebugAction -Action WarpRoom -I0 5 -I1 0
 Send-Re0DebugAction -Action SetFlag -I0 48 -I1 1
+Disconnect-Re0Bot                 # closes session and clears any active input
 Clear-Re0Debug                    # removes debug.ini when finished
+
+# Or hold a single one-shot input without an explicit Connect-Re0Bot session:
+Send-Re0Input -Keys @('W') -HoldMs 1500
 ```
