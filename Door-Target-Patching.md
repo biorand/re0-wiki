@@ -1,7 +1,7 @@
 # Door Target Patching
 
 > [!NOTE]
-> **Verification status (Jan 28 2025 build, `MasterRelease Jan 28 2025 16:45:59`, base `0x400000`, no ASLR)**: All script opcodes, `.arc` duplications, `.bds2`/`.bscn`/`bgchange.bct2` formats, and byte-clean `.arc` rebuilds are verified statically against the shipped game files and `IntelOrca.Biohazard.Mt.EventScript` ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13)). **In-game runtime verification on Windows is pending** (see [§ 9](#9-windows-in-game-overlay-verification)).
+> **Verification status (Jan 28 2025 build, `MasterRelease Jan 28 2025 16:45:59`, base `0x400000`, no ASLR)**: All script opcodes, `.arc` duplications, `.bds2`/`.bscn`/`bgchange.bct2` formats, and byte-clean `.arc` rebuilds are verified statically against the shipped game files and `IntelOrca.Biohazard.Mt.EventScript` ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13), follow-up [biohazard-utils#16](https://github.com/biorand/biohazard-utils/pull/16)). **In-game runtime verification on Windows is pending** (see [§ 9](#9-windows-in-game-overlay-verification)).
 
 ---
 
@@ -115,7 +115,7 @@ Each variant's `nativePC/arc/scene/<variant>.arc` packs **its own duplicate copy
 | `tr0c` | `tr0c.arc`, `tr18.arc`, `tr20.arc` |
 | `tr0f` | `tr0f.arc`, `tr21.arc` |
 
-Use `EventScriptSceneArc.FindSceneArcsContainingScript(sceneArcDir, stem)` to discover every archive sharing a script automatically.
+Use `EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, stem, ...)` (or `FindSceneArcsContainingScript`) to discover every archive sharing a script, verify byte-identity across all copies, and update every sharing archive in one call.
 
 ---
 
@@ -152,27 +152,22 @@ Use `EventScriptSceneArc.FindSceneArcsContainingScript(sceneArcDir, stem)` to di
 
 ## 8. Library API (`IntelOrca.Biohazard.Mt.EventScript`)
 
-Implemented in [biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13):
+Implemented in [biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13) and follow-up [biohazard-utils#16](https://github.com/biorand/biohazard-utils/pull/16):
 
 ```csharp
 var oldTarget = new EventScriptDoorTarget(5, 0); // tr05:0
 var newTarget = new EventScriptDoorTarget(4, 0); // tr04:0
 
-foreach (var arcPath in EventScriptSceneArc.FindSceneArcsContainingScript(sceneArcDir, "tr02"))
+// Finds tr02.arc, tr10.arc, and tr1b.arc, verifies their event\tr02.bes2 copies
+// are byte-identical, patches once, and emits rebuilt ARCs to the overlay folder:
+EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneArcDir, builder =>
 {
-    var arc = new ArcFile(arcPath);
-    var patchedArc = EventScriptSceneArc.PatchDoorsInSceneArc(arc, "tr02", builder =>
-    {
-        builder.PatchDoorsByTarget(oldTarget, newTarget);
-    });
-
-    var outPath = Path.Combine(overlaySceneArcDir, Path.GetFileName(arcPath));
-    Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-    File.WriteAllBytes(outPath, patchedArc.Data.ToArray());
-}
+    builder.PatchDoorsByTarget(oldTarget, newTarget);
+});
 ```
 
-Use `clearCameraCut: true` in `PatchDoor` / `PatchDoorsByTarget` / `PatchDoorAtOffset` when converting `door_camera` → `door` (e.g. `tr0f` `0x0193` and `0x01FF`).
+* **Batch patching by original offsets (`PatchDoorsAtOffsets`)**: `Builder.PatchDoorAtOffset` resolves `offset` against the builder's current layout (`ComputeInstructionOffsets()`), so sequential `door` ↔ `door_camera` conversions shift subsequent offsets by ±2 bytes. Pass a map of original file offsets to `PatchDoorsAtOffsets` (`EventScriptDoorPatch` or `EventScriptDoorTarget`) so all instructions are resolved before any mutation is applied.
+* **Per-target camera-cut control (`EventScriptDoorPatch` + `PatchDoors`)**: Remapping a `door_camera` without clearing or overriding `CameraCut` keeps its old camera cut index (notably `tr0f.bes2` `0x011C` `tr0f → tr11:1`, `cut=4`, whereas `0x0193` and `0x01FF` `tr11:0` use `cut=0`). Use `EventScriptDoorPatch` with `PatchDoors(IReadOnlyDictionary<EventScriptDoorTarget, EventScriptDoorPatch>)` for per-target `ClearCameraCut`, `CameraCut`, `DoorModelId`, or `DoorDirection` overrides, or pass `clearCameraCut: true` to clear globally.
 
 ---
 
