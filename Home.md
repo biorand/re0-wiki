@@ -17,6 +17,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Loader]] | `dinput8.dll` proxy: hooks, overlay, `patches.dat` memory patches, `biorand.log`, how the engine opens files |
 | [[Game Data Layout]] | `nativePC` structure |
 | [[ARC Format]] | MT Framework `.arc` v7 |
+| [[Scene Format]] | `.bscn` (`rSceneInfo`) and MT Framework XFS v15 container, `mEntry`, cameras |
 | [[Room Script Format]] | `.bes2` room scripts, opcode table, `.bds2`, `.evc2`, `.mloc`, `bgchange.bct2` |
 | [[Door Target Patching]] | Rewiring `.bes2` door targets, `bgchange` scene `.arc` duplication, `.bds2`/`mEntry` rules, edge cases |
 | [[Item Placement Format]] | `.loc2` (`loctbl.arc`) and `.bes2` item placements |
