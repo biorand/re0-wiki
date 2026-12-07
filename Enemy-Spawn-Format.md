@@ -17,7 +17,26 @@ Verified from unpacked `.text` disassembly of the **Jan 28 2025** `re0hd.exe` bi
 * **Automatic asset & sound loading**: `sArrange::preloadRoom` (`0x411A70`) / `sArrange::preloadForFlag` (`0x411720`) call `sGameChara::requestResource` (`0x5203D0`) to load `emXX.arc` models, motions, effects, and child dependencies automatically; `sGameChara` (`0x51F570`) calls `sSound::requestEnemySEBank` (`0x645790`) + `sSound::commitBankRequests` (`0x647E60`) via `0xDB4120` to load `sound\se\enemy\emXX.arc`.
 * **Cross-family swap caveats**: Single-slot enemy SE bank allocation (slot `6`), `Enemy_Life_tbl` (`0xD79E78`) HP tier bounds (`param`), class-specific `state` values, `0x3e` lacking a model, pool caps, and `.bes2` `EnemyDeathTypeAll` coupling.
 
-### Pending in-game verification
+### Verified in game
+
+Tested on Windows through the `dinput8.dll` overlay loader ([[Loader]]) with a `loctbl.arc` rebuilt by `ArrangeFile` + `ArcFile.Builder` (biohazard-utils `re0` branch, [#18](https://github.com/biorand/re0/issues/18)). Only `arrange\loctbl0100` (Normal) was changed; a new game on Normal starts in `tr07`.
+
+**Changing an enemy's type to a family whose assets the room does not normally load works; the game loads the assets by itself.**
+
+| Run | Record changed (`tr07`, entry 5, offset `0x054C`) | Result |
+|---|---|---|
+| Vanilla (control) | `50 00 23 07 00 86 00 00` (`0x50`, `enemyFlag 0x23`, `actFlag 0x07`, `state 0x86`, `param 0`), pos (490, 0, 341) | Entering `tr07` opens `em02`, `em08`, `em50` and `em51` (`arc\game\em\...`) plus `sound\se\enemy\em10`. **`em16.arc` is not opened.** |
+| B1 | type `0x50` → **`0x16`** (Tactical Vest Zombie), `enemyFlag 0x23` → `0x00` (spawn without the script flag), `state 0x86` → `0x00`, pos → (1300, 0, 210) in the aisle. `actFlag` kept at `0x07`. | On room entry the game opens `arc\game\em\em16\em16.arc` with no other change. The `em16` model (tactical vest, fully textured) stands in the aisle with an idle animation and does not react to the player. No crash. |
+| B2 | Same as B1 but `actFlag 0x07` → `0x00` | Same asset load. The zombie walks around the car on its own (it wandered between the seats towards the player). |
+
+So:
+
+* `sArrange::preloadRoom` really does load the `arc\game\em\emXX\emXX.arc` of any enemy type found in the room's active records (seen in the loader log). A room needs no `.bscn` or `.bes2` change to host a zombie type it never had. Only the room-entry path (`enemyFlag = 0`) was tested; spawns gated by `SetEnemyFlag` (`preloadForFlag`) were not.
+* `actFlag` (`+0x03`) behaves as documented: with a non-zero value whose flag (`0x612 + n`) is not set yet, the enemy is spawned but stays passive.
+* Sound was not checked. `em16` shares the `em10` SE bank with the `tr07` zombies, so this test does not cover the single-slot SE caveat for cross-family swaps.
+* Cross-family swaps (e.g. Cerberus `0x2A`) and the same-family `tr06` swap below were not run.
+
+### Still pending in-game verification
 
 In-game testing has **not** been run yet because no Windows, Wine, or Proton runner is available on the Linux analysis host. To verify in-game on Windows (e.g. via the harness described on [[Workflow]]):
 

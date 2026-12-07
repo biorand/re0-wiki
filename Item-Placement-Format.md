@@ -14,8 +14,9 @@ All executable addresses on this page assume **re0hd.exe (Jan 28 2025 Steam buil
   - Counts confirmed for `loctbl0100` (Normal): 104 rooms, 220 items (`0x71`), 345 enemy records in 76 rooms, 32 distinct enemy types, 9 script-linked items (`param3 & 1`) and 18 `0x78` records. The other 24 records are 2 Rebecca (`0x02`) and 4 Billy (`0x05`) records. Easy and Hard have the same 345 enemies in 76 rooms.
   - The new-game start room **`tr07` has no floor pickups** (see [Start room and the nearest pickups](#start-room-and-the-nearest-pickups)).
   - `0x78` records are **not** file/document pickups. They mark the spots where room scripts hand out items (see [`0x78` script item markers](#0x78-script-item-markers)).
-- **Pending in-game verification** (not yet run because RE0 HD cannot be launched on a headless Linux environment without Wine/Proton/Steam):
-  - Editing one floor pickup's `itemId` and `amount` in `arrange\loctbl0100` inside `nativePC/arc/arrange/loctbl.arc` and confirming in-game that the new model renders, the pickup prompt shows the new item name, and picking it up grants the new item and amount (see [Pending in-game verification](#pending-in-game-verification) below).
+- **Verified in game** (Windows, overlay loader, `loctbl.arc` rebuilt with `ArrangeFile` + `ArcFile.Builder`; details in [In-game verification](#in-game-verification)):
+  - Changing an existing pickup's `itemId`/`amount` in place: the new model spawns, the prompt names the new item and the inventory gets the new item and amount.
+  - **Appending a new `0x71` record** to a room works the same way, including in `tr07`, which has no pickups in vanilla.
 
 ---
 
@@ -291,22 +292,27 @@ Each record keeps its raw 32 bytes (`ArrangeEntry.Data`). The typed properties (
 
 ---
 
-## Pending in-game verification
+## In-game verification
 
-**Status:** a patched `loctbl.arc` built with `ArrangeFile` + `ArcFile.Builder` is ready for the Windows overlay test ([#18](https://github.com/biorand/re0/issues/18)). It changes only `loctbl0100` `tr05` record `0x02E4`: Handgun Ammo ×15 → **Hunting Gun (5) ×2**, i.e. byte `0x02E5` `0x20`→`0x05` and `0x02EA..0x02EB` `0F 00`→`02 00`. The other 13 entries keep their original zlib streams. Expected result: a rifle model on the `tr05` floor, the prompt "Will you take the Hunting Gun?", a Hunting Gun added to the inventory (two slots), and the pickup staying gone after you leave and come back.
+Run on Windows with the `dinput8.dll` loader and its overlay ([[Loader]]): a patched `loctbl.arc` at `biorand\arc\arrange\loctbl.arc`, built from the vanilla archive with `ArrangeFile.Builder` and `ArcFile.Builder` (biohazard-utils `re0` branch). The loader log shows `redirect <game>\nativePC\arc\arrange\loctbl.arc -> <game>\biorand\arc\arrange\loctbl.arc` at the start of each new game. Only `arrange\loctbl0100` (Normal) was changed; the other 13 entries kept their zlib streams. New game on Normal each time.
 
-To verify this format in-game on a Windows or Steam/Proton machine:
+### Changing an existing record (`tr05` Handgun Ammo ×15 → Hunting Gun ×2)
 
-1. Unpack `nativePC/arc/arrange/loctbl.arc` (e.g. with `IntelOrca.Biohazard.Mt.Arc.ArcFile` in `biorand/biohazard-utils` `re0` branch).
-2. In `arrange\loctbl0100` (Normal difficulty), edit an early Train floor pickup (both are reachable within ~1 minute of starting a New Game on Normal from `tr07`):
-   - **`tr05` (room `0x05`) Handgun Ammo ×15** — record starts at decompressed offset **`0x02E4`**:
-     - `0x02E4`: `0x71` (`entityType`, keep unchanged)
-     - `0x02E5`: `0x20` (32 = Handgun Ammo) → change to e.g. **`0x21`** (33 = Shotgun Ammo) or **`0x2B`** (43 = Green Herb) or **`0x06`** (6 = Shotgun)
-     - `0x02EA..0x02EB`: `0x0F 0x00` (15) → change to e.g. **`0x07 0x00`** (7) or **`0x01 0x00`** (1)
-   - *(Alternative)* **`tr04` (room `0x04`) Green Herb ×1** — record starts at decompressed offset **`0x0220`** (`0x0221` = `0x2B`, `0x0226..0x0227` = `0x01 0x00`).
-3. Repack `loctbl.arc` and load it via an overlay/modified `nativePC/arc/arrange/loctbl.arc`.
-4. Start a New Game on **Normal**, walk to `tr05` (or `tr04`), and verify:
-   - The 3D pickup model on the floor matches the new `itemId`.
-   - Examining it displays `"Will you take the <new item name>?"`.
-   - Accepting adds the new `itemId` with the edited `amount` to inventory.
-   - Leaving and re-entering the room keeps the pickup gone (and saving/reloading preserves that state).
+`loctbl0100` byte `0x02E5` `0x20` → `0x05` and `0x02EA` `0x0F` → `0x02`; nothing else in that record changed. Walked `tr07` → `tr06` → `tr02` → `tr05` (the `tr06` enemies were switched off for the walk by setting their type byte to `0`, which keeps every record offset). Result: a Hunting Gun model lies on the `tr05` floor where the ammo box was, the prompt reads "Take the Hunting Gun?", and the inventory shows Hunting Gun 2. The untouched Ink Ribbon record in the same room still gives its normal prompt. Leaving and re-entering the room to check that the pickup stays gone was **not** tested.
+
+### Adding a record (`tr07`, which has no pickups)
+
+A new 32-byte record appended to the end of `tr07`'s block (room entry count 9 → 10, file 19,278 → 19,310 bytes):
+
+```
+71 05 00 00 00 FF 02 00   type 0x71, item 5 (Hunting Gun), flag 0, param3 0, param4 0, param5 0xFF, amount 2
+00 00 AF 44 00 00 00 00 00 00 52 43   position (1400, 0, 210)
+00 00 00 00 00 00 00 00 00 00 00 00   rotation (0, 0, 0)
+```
+
+Result: the gun model lies in the aisle near the Restaurant Car door, the prompt reads "Take the Hunting Gun?", and the inventory shows Hunting Gun 2. **So the randomizer can add pickups, not only change existing ones.** Things to keep in mind:
+
+* Every record gets its `sArrange` slot from its position in the whole table, so adding a record shifts the slot of every record in later rooms. Saves made with another table no longer line up; a new game is fine. The runtime table and the per-room floor item list (28) have fixed sizes; see the `ArrangeFile.Builder` remarks and [Room indexing and runtime `sArrange` table](#room-indexing-and-runtime-sarrange-table).
+* Position is in world units of the room: in `tr07` the aisle is at z ≈ 210, the Restaurant Car door at x ≈ 1500. An item placed inside seat geometry (z = 260–300 here) rendered but we could not reach it to pick it up. The pickup needs Rebecca to stand next to it and roughly face it.
+* The Rebecca (`0x02`) record of `tr07`, (770, 0, 300), is **not** where a new game puts her: an item placed exactly there was hidden in the seats and could not be picked up from the start position, and items at x = 850 showed up between the camera and Rebecca. Do not use the player records as anchors for new pickups.
+* Fields copied from a vanilla floor item (`flag 0`, `param3 0`, `param4 0`, `param5 0xFF`) are enough; `ArrangeBuilderEntry.CreateItem` writes the same values.
