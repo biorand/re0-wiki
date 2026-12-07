@@ -120,6 +120,21 @@ Other addresses (Jan 28 2025):
 * `sPlayer*` at `0xDCBF3C`. The focused player is at `+0x2C`, and its position (`float[3]`) is at player `+0x40`. The position is in world units: an arrange (`.loc2`) record's position plus a per-room offset. In `tr05` that offset is about `x + 2667`, with `z` unchanged. The partner is at `sPlayer+0x3C` (0 when alone). The player's rotation is a quaternion `(x, y, z, w)` at player `+0x50`: heading `yaw = 2·atan2(y, w)`, and **W** moves along `(sin yaw, cos yaw)` in `(x, z)`; **A** raises the heading, **D** lowers it. Verified while testing doors ([#32](https://github.com/biorand/re0/issues/32)).
 * Room phase while playing: `*(int*)(sRoomControl+0xCC)` is `1` (Main); it changes to `4` as soon as a door is opened, before `room load:` is logged. Useful to detect that a door started.
 
+## Seed start room (`biorand/start.ini`)
+
+The door randomizer ([[Graph Design]] § Door randomization) writes `biorand/start.ini` into the mod:
+
+```
+# BioRand: where a new game starts (door randomizer)
+start=<room>:<entry>
+```
+
+`start.ini` is part of a seed, not a debug option. The loader reads it at startup whether or not `debug.ini` exists (`LoadStartConfig` in `room.cpp`). On a new game, it does the following:
+1. When the player can play in `tr07` (the New Game room) for 1 s, it warps to `pl0f:0`. The entry event there (the plant rejoin) brings Billy into the party.
+2. When the player can play in `pl0f` for 1 s, it warps to the start room.
+
+Both warps use the same mechanism as the debug warp (see "How the warp works"). Without `start.ini`, nothing changes. Log lines start with `start:`.
+
 ## Debug options (`debug.ini`)
 
 These are for automated in-game tests only. They are **off** unless `<game>\biorand\debug.ini` exists, or the environment variable `BIORAND_DEBUG_INI` names an ini file. The environment variable only helps when you start `re0hd.exe` directly, because Steam does not pass the environment on. Seed zips never contain `debug.ini`: `ModBuilder.AddFile` refuses `biorand/debug.ini`. The harness writes and deletes the file (`Set-Re0Debug`, `Clear-Re0Debug`, `boot-new-game.ps1 -Warp`, see [[Workflow]]).
