@@ -1,13 +1,13 @@
 # Arklay export: schema research and RE0 mapping
 
-Research for [#98](https://github.com/biorand/re0/issues/98) (step 6 of [[Room Data and Bot Plan]]): how
+Research and the graph export for [#98](https://github.com/biorand/re0/issues/98) (step 6 of [[Room Data and Bot Plan]]): how
 `data/rooms/*.json` and the randomizer's map (`src/BioRand.RE0/data/map.json`) would map onto Arklay's room,
-graph and room-fact files.
+graph and room-fact files, and what `tools/rooms export-arklay` writes today.
 
-**Status: research only. No exporter has been written.** The mapping needs the maintainer decisions listed in
-[Decisions needed](#decisions-needed), and step 6 depends on coordinate rules that [#94](https://github.com/biorand/re0/issues/94)
-has not settled in game yet. Step 3 of the plan's step 6 also says to agree the room id mapping, the folder layout
-and the Arklay tools that should read RE0 rooms with Arklay's maintainer before writing the exporter.
+**Status: the graph-only export is built** (decisions 1, 4 and 6, [#121](https://github.com/biorand/re0/pull/121)): `tools/rooms export-arklay`
+writes `map.xml`, one `random.xml` per scene and a sidecar, see [Graph export](#graph-export). The `room.xml` part
+(units, cameras, collision, scripts, variants) still waits on decisions 2, 3 and 5 and on
+[#94](https://github.com/biorand/re0/issues/94)'s in-game coordinate check.
 
 ## Sources
 
@@ -118,28 +118,93 @@ Per-room bot facts: `<avoid>`, `<revisit>`, `<fight>`, `<leave>` with a door `sl
    `FG_ITEM`, item model `type`, enemy slot ids and `random_enemies()` placeholders). RE0 places items and
    enemies through `.loc2` tables and `sArrange`, so these fields have no direct source.
 
-## Decisions needed
+## Decisions
 
-Each one is a maintainer call (this repo and Arklay). A proposal is given for each; none is implemented.
+Each one is a maintainer call (this repo and Arklay).
 
-1. **Room id mapping and folder layout.** Proposal: long ids, stage `tr`=`01` … `pl`=`06` and the scene's own
-   room byte (`tr05` → `01-05`, `sh31` → `02-31`), under a separate pack root (for example `games/re0/`), so no
-   RE0 room is mistaken for an RE 1 room.
-2. **Unit scale and axes.** Wait for #94's live check, then fix one scale and sign convention for positions and
-   one rule for headings.
-3. **Variants.** Either one folder per RE0 scene (variants become separate rooms with `origin` set to the base
-   room), or an Arklay change that accepts RE0 flag terms in `when`.
-4. **Characters.** Either export Rebecca as `chris` and Billy as `jill` and drop `character`/`together`
-   requirements (lossy), or an Arklay change for `rebecca`/`billy` players and the two atoms.
-5. **Scope of `room.xml`.** Which Arklay tools should read RE0 rooms (`arklay verify`, the room debug views,
-   the bot's room metadata reader), and whether a room without scripts, masks or lights is acceptable to them.
-   The plan's "done" condition (Arklay's tools read every exported room without errors) depends on this.
-6. **Graph-only first?** `map.xml` + `random.xml` (doors, targets, locks, items, logical rooms) is the part that
-   maps almost one to one. Exporting that first, after decisions 1 and 4, needs no camera, unit or script
-   decision.
+1. **Room id mapping and folder layout. Decided:** long ids, stage `tr`=`01` … `pl`=`06` and the scene's own
+   room byte (`tr05` → `01-05`, `sh31` → `02-31`), under a separate pack root `games/re0/`, so no RE0 room is
+   mistaken for an RE 1 room.
+2. **Unit scale and axes.** Open. Wait for #94's live check, then fix one scale and sign convention for
+   positions and one rule for headings.
+3. **Variants.** Open. Either one folder per RE0 scene (variants become separate rooms with `origin` set to the
+   base room), or an Arklay change that accepts RE0 flag terms in `when`. The export lists every scene's
+   `bgchange` variants and flags in the sidecar for this decision.
+4. **Characters. Decided:** Rebecca is Arklay player `jill` and Billy is `chris`. This page offered an Arklay
+   change or a lossy mapping without picking one; Namsku chose the mapping, with Rebecca as `jill`.
+   `character(...)`, `together(...)`, the characters and the splits go to the sidecar instead of being dropped.
+5. **Scope of `room.xml`.** Open. Which Arklay tools should read RE0 rooms (`arklay verify`, the room debug
+   views, the bot's room metadata reader), and whether a room without scripts, masks or lights is acceptable to
+   them. The plan's "done" condition (Arklay's tools read every exported room without errors) depends on this.
+6. **Graph-only first. Decided and built:** `map.xml` + `random.xml` with no camera, unit or script decision.
 
-## Once decided
+## Graph export
 
-With decisions 1, 4 and 6 settled, a `tools/rooms export-arklay` subcommand can write `out/arklay/biorand/map.xml`
-and `out/arklay/room/<id>/random.xml` from `data/rooms/` and `map.json`, offline and deterministic, with tests
-in the same style as `RoomSvgViewerTests`. The `room.xml` part follows decisions 2, 3 and 5 and #94.
+```sh
+dotnet run --project tools/rooms -- export-arklay            # writes out/arklay/
+dotnet run --project tools/rooms -- export-arklay --check    # byte-compares out/arklay/
+```
+
+`--in` (default `data/rooms`) and `--out` (default `out/arklay`) override the folders. The graph is the
+randomizer's embedded `src/BioRand.RE0/data/map.json`; `data/rooms/index.json` gives the canonical scenes and
+their `bgchange` variants. No game folder is needed, and the same inputs always give the same bytes. `--check`
+also reports `random.xml` files that the export no longer writes, and a normal run deletes them.
+
+| File | What |
+|------|------|
+| `games/re0/biorand/map.xml` | `<begin-end start="01-07" end="06-18">` and the item catalogue (102 items) |
+| `games/re0/room/<ss-rr>/random.xml` | 109 files (one per scene the graph uses) with 123 logical rooms, 269 doors, 19 flags and 229 items |
+| `re0-graph.json` | Sidecar (format `1`), outside the pack root: what Arklay's strict schema cannot hold |
+
+**Validated with Arklay's reader.** The export was parsed with `arklay_biorand::map::Map::parse` (Arklay
+`bab280c`), which is strict (unknown elements or attributes, bad values and dangling references are errors), from
+a throwaway harness outside this repo: all 109 files and 123 rooms are read without errors. The reader showed
+that an item's `amount` is a byte (see below), and that `map.xml`'s `<enemies>` and an item's `flag` may be left
+out.
+
+### Mapping
+
+| `map.json` | Arklay | Notes |
+|------------|--------|-------|
+| room key `tr05` | key `01-05` in `room/01-05/` | Hex digits upper case in keys and lower case in folder names, as Arklay's `10C` in `room/10c` |
+| logical room `tr0c-west` (`id: tr0c`) | part `01-0C/WEST` in `room/01-0c/` | The part is the key less `<id>-`, upper case. `cable-car-billy` (`id: ch03`) keeps its whole key: `04-03/CABLE-CAR-BILLY`. The base room comes first in its file |
+| `name`, `tags` | `<room name tags>` | Tags as is (`save`, `begin`, `end`, `door-start`) |
+| room `character` | `player` on each of the room's doors and items | `rebecca` → `jill`, `billy` → `chris` (49 elements) |
+| door `id`, `kind` | `<door id kind>` | Kinds as is (`locked`, `unlock`, `blocked`, `oneway`, `noreturn`) |
+| door `target` | `target="<key>:<far door id>"` | The far door is the target room's door that leads back here. Several doors between the same two rooms pair in order (`tr08` ↔ `tr09`: `1`↔`0`, `2`↔`2`). With no far door, or one without an `id`, the target is the bare key (a fixed exit). 236 doors name a far door and 33 do not |
+| door `randomize: false`, room `doorRandoDisabled` | `randomize="false"` | 130 doors: a room the door randomizer leaves out keeps all its doors vanilla |
+| `requires` `item(n)`, `flag(name)` | same atoms | Flag names as is (`tr0c-walls`) |
+| `requires` `room(key)` | `room(<Arklay key>)` | `room(pl02)` → `room(06-02)` |
+| `requires` `character(...)`, `together(...)` | not written | 54 atoms over doors, items and flags, all kept in the sidecar's `dropped` lists |
+| room `flags[]` | `<flag name requires>` | |
+| item location `id`, `item`, `count`, `group`, `name`, `optional` | `<item id type amount group name optional>` | `type` is the vanilla item and `name` falls back to its catalogue name. A `count` over 255 (`tr05` item 1 is `300`, item 2 is `65535`) leaves `amount` out and goes to the sidecar |
+| item `fixed`, `allowedKeys` | not written | Sidecar (58 fixed locations) |
+| catalogue `name`, `kind`, `max`, `ammo`, `group`, `amount` | `map.xml` `<item>` | `max` is always written. Kinds as is: RE0 spells `key/reusable`, where Arklay's RE 1 data keeps classic's `key/reusuable` |
+| rooms tagged `begin` and `end` | `<begin-end start end>` | `tr07` → `01-07`, `pl18` → `06-18` |
+| `characters`, `splits` | not written | Sidecar, with Arklay keys and players |
+
+Logical rooms: `01-0C/WEST`, `01-11/PANTRY`, `02-09/1F`, `04-00/INNER`, `04-03/CABLE-CAR-BILLY`, `04-05/B`,
+`05-02/B4F`, and the `/SOLO` parts of `06-00`, `06-01`, `06-04`, `06-05`, `06-0C`, `06-0D` and `06-0E`.
+
+### Sidecar `re0-graph.json`
+
+| Field | What |
+|-------|------|
+| `players` | `{"billy": "chris", "rebecca": "jill"}` |
+| `characters[]` | `name`, `player`, `join` (Arklay key), `inventory` |
+| `splits[]` | `name`, `from`, `requires`, `sides[]` (`character`, `player`, `begin`, `end`) |
+| `scenes[]` | `scene`, `directory`, `variants[]` (`scene`, `longId`, `flag`) from `data/rooms/index.json` (109 scenes, 50 variants) |
+| `rooms[]` | Every logical room: `key`, `mapKey`, `scene`, `character`, `player`, `split`, `doorRandoDisabled`, and only the doors, items and flags that lost something |
+| `rooms[].doors[]` | `index` (position in the room), `id`, `name`, `randomize`, `reason`, `dropped` |
+| `rooms[].items[]` | `id`, `amount` (over 255), `fixed`, `allowedKeys`, `dropped` |
+| `rooms[].flags[]` | `name`, `dropped` |
+
+`mapKey` makes the key mapping reversible. `tools/rooms/ArklayIds.cs` holds the scene ↔ long id functions and
+the map key ↔ Arklay key table, and `ArklayExportTests` checks both round trips.
+
+### Not exported yet
+
+* `<entrance>` (arrival points) and enemy `<spot>`s: need decision 2.
+* Item `flag` (pickup flag) and enemy rules: RE0 places items and enemies through `.loc2` and `sArrange`, not
+  RE 1 script fields (see [[Item Placement Format]] and [[Enemy IDs]]).
+* `room.xml`, cameras, collision, masks and scripts: decisions 2, 3 and 5 and #94.
