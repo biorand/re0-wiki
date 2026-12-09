@@ -485,6 +485,61 @@ Disassembling decrypted `.text` confirms **all 21 `calcEnemyHP` (`0x004CA860`) c
 * **Queen Leech Form 1 (`0x46`, `emTblNo = 24`, `0x00CBBEA8`)**: `uEnemy46::init` (`0x004BB3F7`) calls `calcEnemyHP(24, param)`. The 50% phase transition (`0x004B9D79`) reads `getEnemyLifeRow(24, 0)[0]` multiplied by difficulty (`0.4f`/`1.0f`/`1.2f` at `0x00CC3A48..0x00CC3A50`) and `0.5f` (`0x00CBA410`), so uniform 16 slots keep the threshold aligned with spawned HP.
 * **Queen Leech Form 2 (`0x47`, `emTblNo = 25`, `0x00CBBEC8`)**: `uEnemy47::init` (`0x004C1F96`) calls `calcEnemyHP(25, param)` for Phase 1 HP. Phase 1 damage (`0x004C18DD`) clamps life to `>= 1` until `0x00583F6D` checks `getLife() <= 1` to advance to the roof-valve sequence (flag `0x179`, bit 6 `0x40` of `[edi+0x6A18]` at `0x004C4768`, with a separate valve-phase flinch accumulator `[edi+0x6A5C] > 100` at `0x004C4A6D`).
 
+#### `Enemy_Life_tbl` patches verified in game ([#113](https://github.com/biorand/re0/issues/113), Jan 28 2025 exe)
+
+Tested on Windows with a local loader build. The seeds were generated with every Health range pinned (`min = max`) so each family has a value you can recognise: zombie 211, Cerberus 77, Plague Crawler 222, Hunter 233, Giant Spider 255, Eliminator 266 (all four tiers), Stinger 777, Centurion 888, Infected Bat 1000, Proto-Tyrant 1st 444, Proto-Tyrant 2nd 555, Queen Leech 1 1234, Queen Leech 2 999. Each room was reached with the bot channel's `WarpRoom` from a new game, with invincibility on. Unit HP is the snapshot's `charas[].hp` (unit `+0x1030`), and the live table was read with `ReadProcessMemory`. Boss records gated by a flag were spawned by setting the flag with `SetFlag` before the warp (game flag = `0x312 + enemyFlag`, `0x612 + actFlag`, `0x712 + displayFlag`):
+
+| Boss room | Flags set (`SetFlag` id) |
+|---|---|
+| `tr0b` (11) Stinger | act 14 (`1568`), display 14 (`1824`) |
+| `sh1d` (65) Centurion | enemy 111 (`897`) |
+| `ch01` (100) Infected Bat | enemy 83 (`869`) |
+| `bt02` (134) Proto-Tyrant 1st | enemy/act/display 114 (`900`, `1666`, `1922`) |
+| `pl13` (160) Proto-Tyrant 2nd | enemy/act/display 116 (`902`, `1668`, `1924`) |
+| `pl17` (164) Queen Leech 1 | none |
+
+**Loader.** With both switches on, `patches.dat` has 19 entries. The log shows `patch[0] 0x0047570B (31 bytes, .text): applied`, then 18 `.rdata` rows and `patches: applied all 19 patches`, with no expected-bytes mismatch. In memory, `0x0047570B` reads `FF B6 A0 67 00 00 E8 4A 51 05 00 …` and every row holds its pinned value in all 16 slots (and in every tier of the zombie, Proto-Tyrant 1st, Eliminator and Mimicry Marcus rows). A seed with both switches off has no `patches.dat` (`patches: no mod has a patches.dat`), and the table and `.text` keep their vanilla bytes.
+
+**Spawned HP.** The game multiplies the table value and drops the fraction (`int(hp * 0.4)` on Easy, `int(hp * 1.2)` on Hard):
+
+| Unit | Normal | Easy | Hard | Vanilla seed (Normal) |
+|---|---|---|---|---|
+| Zombie (tiers 0, 1 and 2) | 211 | 84 | 253 | tier 0: 94, 118; tier 1: 60, 68, 70; tier 2: 150 |
+| Cerberus | 77 | 30 | 92 | 30, 40 |
+| Plague Crawler | 222 | — | — | 120, 140, 150 |
+| Hunter | 233 | — | — | 110, 120 |
+| Giant Spider | 255 | 102 | 306 | 109, 119 |
+| Eliminator | 266 | — | — | 150 |
+| Stinger | 777 | 310 | 932 | 500 |
+| Centurion | 888 | 355 | 1065 | 600 |
+| Infected Bat | 1000 | 400 | 1200 | 600 |
+| Proto-Tyrant 1st (`bt02`) | 444 | 177 | 532 | 300 |
+| Proto-Tyrant 2nd (`pl13`) | 555 | 222 | 666 | 300 |
+| Queen Leech 1 | 1234 | 493 | 1480 | 500 |
+
+So the `0x0047570B` patch makes Proto-Tyrant 2nd read `emTblNo = 13` independently of the 1st. A health-off seed with `enemies/difficulty = Hard` gave tier-2 zombies 150 and tier-0 zombies 92 and 118 (`sh15`, `ch07`, `pl02`, `pl0b`, `pl15`), so the Zombie HP tiers still work when Health is off.
+
+![Queen Leech in pl17](https://raw.githubusercontent.com/wiki/biorand/re0/images/enemy-hp/n-pl17.jpg)
+
+**Infected Bat phases.** The 70% and 30% checks (`0x0049012D`, `0x004903CA`) compare `0.7f`/`0.3f * calcEnemyHP(16, 0)` with `getLife()`. When HP is below, they increment the bat's phase counter at unit **`+0x67C4`**. The checks run every frame, not only when the bat is hit, so writing HP is enough to trigger them. With 1000 HP on Normal (vanilla thresholds would be 420 and 180):
+
+| HP written | `+0x67C4` |
+|---|---|
+| 1000, then 710 | 0 |
+| 690 | 1 (the small-bat swarm starts) |
+| 310 | 2 (the phase-1 step that ends when 8 small bats have spawned, not an HP check); stayed 2 for 5 s |
+| 290 | 3 |
+
+| HP 710 | HP 690 |
+|---|---|
+| ![bat at 710](https://raw.githubusercontent.com/wiki/biorand/re0/images/enemy-hp/p-phase-3c-710.jpg) | ![bat at 690](https://raw.githubusercontent.com/wiki/biorand/re0/images/enemy-hp/p-phase-3c-690.jpg) |
+
+**Queen Leech Form 1, 50%.** The threshold is `(int)(getEnemyLifeRow(24, 0)[0] * difficulty * 0.5f)` (`0x004B9D79..0x004B9DF4`). When `getLife() <= threshold` and bit `0x20` of unit `+0x6CE8` is clear, it calls vtable `+0xFC` with `(1, 7, 0, 0)` (`0x004B9E1C..0x004B9E3C`). Unlike the bat, this check only runs on the damage path: writing 600 HP did nothing until she was shot. With 1234 HP on Normal (threshold 617; vanilla 250), handgun hits (5 HP each) from 640 to 622 did nothing. The hit that took her to **617** set `+0x6CE8` from `0x6` to `0x424` (bits `0x20` and `0x400`) and sub-state `+0x67A8` to 7. Unit fields seen: `+0x67A4` state 1, `+0x67A8` sub-state, `+0x67AC` step.
+
+**Queen Leech Form 2 (`pl18`) could not be checked in game.** A debug warp to `pl18` crashes the game while it loads `arc\sound\se\enemy\em47.arc`. This happens with vanilla data too (a seed with no `patches.dat`), as the first warp of a launch, and after Form 1 has been killed in `pl17` (its death event `dp17` plays and the room returns to `pl17`). A new game has no Billy, which may be why. The row at `0x00CBBEC8` held 999 in memory, and `uEnemy47::init` reads it through the same `calcEnemyHP` as every boss above.
+
+**Other things seen.** Enemy type edits only go into the Normal table (`loctbl0100`; `EnemyArrangeEdits` uses `LocTbl.Normal`). On Easy and Hard the rooms keep their vanilla enemy types (Easy `sh01` had zombies where Normal had Eliminators). HP patches apply on every difficulty, because the HP table is not part of `loctbl`. Debug action `LoadSlot 0` from a new game crashed while it loaded `tr07`.
+
 ### 4. `state` (`+0x05`) and elevation compatibility
 
 `state` is class-specific (`uEnemy::setInitState` `0x4CC1E0`). Observed vanilla values in `loctbl0100`:
