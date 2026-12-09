@@ -76,7 +76,7 @@ seed zip + spoiler ──► tools/bot (steps 4, 5) ◄──► loader bot chan
 
 | Piece | Where | Use it for |
 |-------|-------|------------|
-| `.sbc` collision parser: vertices, faces with normals, layer masks (`PrimaryWallMask 0x1`, `EnemyWallMask 0x4`), clearance measurement | `src/BioRand.RE0/Randomization/RoomCollision.cs` (`FromSceneArc`, entry `scene\scr\<room>a.sbc`) | Step 1 floor and walls |
+| `.sbc` collision parser: vertices, faces with normals, layer masks (`PrimaryWallMask 0x1`, `EnemyWallMask 0x4`), clearance measurement | `IntelOrca.Biohazard.Mt.Collision.RoomCollision` in `lib/biohazard-utils` (`FromSceneArc`, entry `scene\scr\<room>a.sbc`); the RE0 copy `src/BioRand.RE0/Randomization/RoomCollision.cs` was removed in `biorand/re0#104` | Step 1 floor and walls |
 | `.bscn` XFS reader that only counts `mEntry` | `src/loader/src/scene_format.h`, `src/loader/test/scene_format_test.cpp` | Step 1 (extend it, or port it to C#) |
 | `mEntry` layout: three `(trans, rot)` pairs of `0x20` bytes (`float trans[3], u32 1, float rot[3], u32`), heading `= -rot0.y`, `trans2` = partner | wiki `Door-Target-Patching` §5 and the "`.bscn` mEntry in the file" note | Step 1 entries |
 | Door tables and rules | `src/BioRand.RE0/Doors/DoorTable.cs`, `DoorRules.cs` | Steps 1 and 4 expected targets |
