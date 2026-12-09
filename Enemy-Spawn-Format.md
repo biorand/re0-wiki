@@ -580,6 +580,8 @@ Both **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)** and trigger **`cond = 25` (`0x005
 * **`sGameChara` (`[0xDCC0D0]`)**: Maximum **90 (`0x5A`)** simultaneous character/unit instances (`0x51FE90`), with headroom reservations checked in `sGameChara::create` (`0x51FA40`: `35` reserved slots for general units, `31` for items/projectiles/players, `25` for demo actors; `0x41` and `0x45` reserve up to `15` additional free slots).
 * **`sEnemy` (`[0xDCDC78]`)**: **7 family pools × 20 slots (`0x14`)** = 140 max handles (`+0x4B0` Zombies, `+0x5F0` Cerberus `0x2A`, `+0x730` Stinger `0x31`, `+0x870` Crow `0x2B`, `+0x9B0` Plague Crawler `0x2C`, `+0xAF0` Giant Spider `0x34`, `+0xC30` Lurker `0x30`). Never turn a 30-Leech swarm (`0x40` in `pl09`, `pl0e`) into 30 pooled enemies.
 * **`sArrange` (`[0xDCC010]`)**: **980** persistent save slots (`0..979`), **20** overflow slots (`980..999`), and **256** non-saved fixed slots (`1000..1255`).
+* **Measured in game** ([#102](https://github.com/biorand/re0/issues/102), see [[Enemy Count]]): a room stops creating enemies at about 53 (59 live units in `sh00`) and skips its remaining records, `locfix00` objects included. 45 Cerberus or 45 Plague Crawlers in one room make the game exit while the room loads; 24 of each, 50 Eliminators and 53 zombies or Hunters load fine.
+* **Saves and added records**: `loadFromSave` (`0x4103E0`) restores all 1,000 nodes, `roomHeads` and the initial record count (`+0x24FAC`) from the save; only the spawn poses (`+0x1C388`, `0x410E90`) are rebuilt from the installed table. Details in [[Enemy Count#what-shifting-save-slots-actually-breaks]].
 
 ---
 

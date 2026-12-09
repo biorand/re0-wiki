@@ -26,6 +26,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Door Target Patching]] | Rewiring `.bes2` door targets, `bgchange` scene `.arc` duplication, `.bds2`/`mEntry` rules, edge cases |
 | [[Item Placement Format]] | `.loc2` (`loctbl.arc`) and `.bes2` item placements |
 | [[Enemy Spawn Format]] | `.loc2` (`loctbl.arc`) and `sArrange` enemy spawns, fields, asset/SE loading |
+| [[Enemy Count]] | Adding and removing enemies: spare records, what added records do to saves, per-room enemy budgets measured in game (#102) |
 | [[Graph Design]] | Map / key-item graph schema (incl. Billy/Rebecca) |
 | [[Billy and Rebecca Splits]] | Billy/Rebecca split & rejoin points, character-only actions, item transfer limits |
 | [[Item IDs]] | Item ID table |
