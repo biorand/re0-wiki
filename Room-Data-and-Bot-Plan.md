@@ -369,6 +369,8 @@ Done means:
 
 ### Step 6. Later: RE0 rooms as data in the Arklay system
 
+Schema research, the field mapping and the decisions it needs are on [[Arklay Export]].
+
 Depends on: step 1, with step 2's coordinate rules. Not urgent: do it after steps 1–5.
 
 Purpose: Arklay's room tooling can use RE0's rooms as data: the room format, the debug views of cameras,

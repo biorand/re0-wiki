@@ -12,6 +12,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 |------|------|
 | [[Plan]] | The agreed plan, scope and decisions |
 | [[Room Data and Bot Plan]] | Room data extraction, test bot and Arklay data export plan |
+| [[Arklay Export]] | Arklay room, graph and room-fact schemas, mapping from RE0 room data, open decisions (#98) |
 | [[Workflow]] | How we work: issues, assignees, labels, milestones, wiki |
 | [[Linux and Wine]] | Running the game on Linux under plain Wine without Steam (gbe_fork, GStreamer, `tools/re0-wine.sh`) (#5) |
 | [[Executable]] | `re0hd.exe` facts and known addresses |
