@@ -163,6 +163,20 @@ Results in game are [above](#cross-family-swaps-verified-in-game-60). Before Win
 > * All **345** enemy records across `arrange\loctbl0000` (Easy), `arrange\loctbl0100` (Normal), and `arrange\loctbl0200` (Hard) are **byte-for-byte identical** across **76** enemy rooms (only `0x71` floor item placements differ; enemy HP difficulty scaling is applied at runtime inside `calcEnemyHP` `0x4CA860`). Tools modifying campaign enemy spawns should patch all three difficulty `.loc2` files. Each enemy record also has the **same entry index** within its room record in all three tables (checked by `EnemyGameDataTests` in the randomizer), so an edit keyed by (room, entry index) applies unchanged to Easy, Normal and Hard.
 > * All **128** enemy records across the five **Leech Hunter** variants (`arrange\loctbl0300`–`loctbl0304`, **36** enemy rooms, **17** distinct types) are likewise **byte-for-byte identical**. Note a vanilla Leech Hunter quirk: `0x2F` Hunter spawns in `sh08`, `sh18`, `sh1e`, and `dm04` carry `param = 1` (indexing into the adjacent `emTblNo = 7` Lurker row `[100..130]` at `0x00CBBC28`), and `0x39` Eliminators in `dm03`/`dm0b` use `param = 1..2`.
 
+#### Difficulty tables: Easy, Normal, Hard ([#119](https://github.com/biorand/re0/issues/119))
+
+The difficulty picked on the New Game menu selects the table: `sArrange::requestLoad(mode)` (`0x411190`) loads `arrange\loctbl0%d00` for mode `0` (Easy, `loctbl0000`), `1` (Normal, `loctbl0100`) or `2` (Hard, `loctbl0200`). Only one of them is loaded for a game, so a change made to one table only shows on that difficulty. Compared on the Jan 28 2025 data:
+
+| | Easy `loctbl0000` | Normal `loctbl0100` | Hard `loctbl0200` |
+|---|---:|---:|---:|
+| Room blocks | 104 | 104 | 103 (no `sh07` block) |
+| Enemy records | 345 | 345 | 345 |
+| Item records (`0x71`) | 278 | 220 | 199 |
+
+* **Enemies.** All 345 enemy records are byte-identical and at the same entry index in their room block, in all three tables. An enemy edit addressed as (room, entry index) applies unchanged to every difficulty. Since #119 the randomizer writes each enemy edit (type, state and param, checked against the vanilla values first) to all three tables. The test-only `--test-only-remove-enemies` edits also cover all three. HP differences come from `calcEnemyHP` (0.4x / 1.0x / 1.2x), not from the tables.
+* **Items.** The item records are different per difficulty. 206 of the 220 Normal item records are byte-identical at the same index in Easy, and 168 in Hard. Matching by item, amount and position, 176 Normal records exist in both Easy and Hard. The other 44 are consumables: ammo, herbs, First-Aid Sprays and Ink Ribbons. They are missing on Easy or Hard or have a different amount there (e.g. `tr00/1` Handgun Ammo x15 is in neither, `ch09/3` and `ch09/4` are not on Hard). Easy adds extra pickups (e.g. `ch00` has six on Easy and one on Normal). Key items are in all three tables. The item randomizer still writes only `loctbl0100`. Writing items to Easy and Hard would need a mapping from Normal locations to Easy and Hard records, and key placement limited to locations that exist on every difficulty. So a seed's items and keys apply on Normal only, and seeds should be played on Normal.
+* **Verified in game (seed 11901, default config).** `tools/verify-seed.ps1 -Difficulty Easy|Normal|Hard -Rooms ch07,dm02,pl05,sh01,sh03,tr06` found the randomized type, state and param on every edited enemy record, on all three difficulties: 14 enemies spawned, 15 gated by a story flag, 0 mismatches. The spawn log shows that each run used its own table. In `sh01` (Plague Crawlers on all three), Normal had the randomized item 43 at record 5, Easy had its vanilla two Handgun Ammo x15 at records 5 and 6, and Hard had no item.
+
 ### 2. Dynamic / scripted non-`.loc2` enemy spawns
 
 Scanning all callers of `sGameChara::create` (`0x51FA40`) and its enemy wrapper (`0x51FA20`) identifies two non-`.loc2` spawn paths (`arrangeIdx = -1`, so they are not persisted in `sArrange`):
@@ -516,6 +530,7 @@ Tested on Windows with a local loader build. The seeds were generated with every
 | Proto-Tyrant 1st (`bt02`) | 444 | 177 | 532 | 300 |
 | Proto-Tyrant 2nd (`pl13`) | 555 | 222 | 666 | 300 |
 | Queen Leech 1 | 1234 | 493 | 1480 | 500 |
+| Queen Leech 2 (`pl18`) | 999 | 399 | 1198 | 500 |
 
 So the `0x0047570B` patch makes Proto-Tyrant 2nd read `emTblNo = 13` independently of the 1st. A health-off seed with `enemies/difficulty = Hard` gave tier-2 zombies 150 and tier-0 zombies 92 and 118 (`sh15`, `ch07`, `pl02`, `pl0b`, `pl15`), so the Zombie HP tiers still work when Health is off.
 
@@ -536,9 +551,17 @@ So the `0x0047570B` patch makes Proto-Tyrant 2nd read `emTblNo = 13` independent
 
 **Queen Leech Form 1, 50%.** The threshold is `(int)(getEnemyLifeRow(24, 0)[0] * difficulty * 0.5f)` (`0x004B9D79..0x004B9DF4`). When `getLife() <= threshold` and bit `0x20` of unit `+0x6CE8` is clear, it calls vtable `+0xFC` with `(1, 7, 0, 0)` (`0x004B9E1C..0x004B9E3C`). Unlike the bat, this check only runs on the damage path: writing 600 HP did nothing until she was shot. With 1234 HP on Normal (threshold 617; vanilla 250), handgun hits (5 HP each) from 640 to 622 did nothing. The hit that took her to **617** set `+0x6CE8` from `0x6` to `0x424` (bits `0x20` and `0x400`) and sub-state `+0x67A8` to 7. Unit fields seen: `+0x67A4` state 1, `+0x67A8` sub-state, `+0x67AC` step.
 
-**Queen Leech Form 2 (`pl18`) could not be checked in game.** A debug warp to `pl18` crashes the game while it loads `arc\sound\se\enemy\em47.arc`. This happens with vanilla data too (a seed with no `patches.dat`), as the first warp of a launch, and after Form 1 has been killed in `pl17` (its death event `dp17` plays and the room returns to `pl17`). A new game has no Billy, which may be why. The row at `0x00CBBEC8` held 999 in memory, and `uEnemy47::init` reads it through the same `calcEnemyHP` as every boss above.
+**Queen Leech Form 2 (`pl18`).** A debug warp to `pl18` from a new game crashes, because Billy is not in the party yet. With Billy, Form 2 spawns and the fight runs. Setup with the bot channel, from a new game in `tr07`, seed 11302 (Queen Leech 1 = 1234, Queen Leech 2 = 999, health/boss/random on, everything else default):
 
-**Other things seen.** Enemy type edits only go into the Normal table (`loctbl0100`; `EnemyArrangeEdits` uses `LocTbl.Normal`). On Easy and Hard the rooms keep their vanilla enemy types (Easy `sh01` had zombies where Normal had Eliminators). HP patches apply on every difficulty, because the HP table is not part of `loctbl`. Debug action `LoadSlot 0` from a new game crashed while it loaded `tr07`.
+1. `SetInvincible 1`.
+2. `WarpRoom 156 0` (`pl0f` entry 0). Its entry event, the plant rejoin, brings Billy into the party: the snapshot then shows `Billy.Present`, HP 250, and team mode 1. This is the same warp the loader's seed start uses (`kPartnerJoinRoom`, see [[Loader]]). Esc skips the short movie.
+3. `WarpRoom 165 0` (`pl18` entry 0). No `SetFlag` is needed: the `0x47` record in `pl18` has no enemy, act or display flag.
+
+Form 2 (`charas[]` id `0x47`) had **999** HP on Normal, **399** on Easy and **1198** on Hard, which is `int(999 * 0.4)` and `int(999 * 1.2)`. On Normal the partner AI kept shooting her (986, 972, ... 778 within 40 s), so HP goes down from the table value as expected. The control run was a new game warped straight to `pl18` with no Billy. Form 2 spawned with 999 HP, then the game exited about 4 s later, after it loaded `arc\sound\se\enemy\em47.arc`. So the earlier crash comes from the missing partner, not from the HP patch. Warping after Form 1 is killed does not help either, because Billy is still missing.
+
+![Queen Leech Form 2 in pl18](https://raw.githubusercontent.com/wiki/biorand/re0/images/enemy-hp/n-pl18.jpg)
+
+**Other things seen.** Enemy type edits only went into the Normal table (`loctbl0100`), so on Easy and Hard the rooms kept their vanilla enemy types (Easy `sh01` had zombies where Normal had Eliminators). Fixed in [#119](https://github.com/biorand/re0/issues/119), see [Difficulty tables](#difficulty-tables-easy-normal-hard-119). HP patches apply on every difficulty, because the HP table is not part of `loctbl`. Debug action `LoadSlot 0` from a new game crashed while it loaded `tr07`.
 
 ### 4. `state` (`+0x05`) and elevation compatibility
 

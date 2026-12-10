@@ -76,6 +76,8 @@ What it does:
    * A record with a spawn flag (`flag=` ≠ 0) that has no unit is reported as **gated**, not as a failure: bonus unlockables (flags 160–162), puzzle rewards and enemies that a story event turns on.
 5. **Report.** `report.md` and `report.json` (per-record results, crashes and hangs), the loader logs of each launch (`biorand-<n>.log`) and the screenshots go to `-OutDir`. Then the seed is uninstalled (`-KeepInstalled` leaves it). The exit code is 1 when anything mismatched, a room was not reached, or the game crashed or hung.
 
+`-Difficulty Easy|Normal|Hard` (default Normal; `boot-new-game.ps1` takes it too) picks the difficulty on the New Game menu, so the game loads `loctbl0000`, `loctbl0100` or `loctbl0200`. On Easy and Hard only the enemy records are checked, because item locations are addressed by their index in the Normal table and items are only randomized on Normal ([#119](https://github.com/biorand/re0/issues/119)). On some machines the first Enter on "Load successful" is ignored. `boot-new-game.ps1` presses it again after 3 s.
+
 `-Rooms tr05,sh00` checks only some rooms. A full Normal seed (about 87 rooms) takes about 10 minutes in one launch.
 
 **Warps skip the story.** A warped room loads with the flags of a new game. Some rooms start an entry event or load a variant; enemies and pickups that a story flag gates stay out (`gated`). That is expected and is not a randomizer bug, unless the records differ from the spoiler.

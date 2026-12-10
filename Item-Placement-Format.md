@@ -58,6 +58,8 @@ All 14 entries have resource type `rArrange` (`0x059BC928`, `.loc2`), loaded by 
 | `arrange\locfix02` | 3,010 B | 37 | 0 | 89 | 0 | Unreferenced in `re0hd.exe` |
 | `arrange\locfix03` | 3,010 B | 37 | 0 | 89 | 0 | Unreferenced in `re0hd.exe` |
 
+The three story tables have the same enemy records but different pickups (Easy 278, Normal 220, Hard 199). Only 176 of the 220 Normal item records have the same item, amount and position on Easy and Hard. The randomizer writes enemy edits to all three tables but item placements only to Normal. See [Enemy Spawn Format § Difficulty tables](Enemy-Spawn-Format#difficulty-tables-easy-normal-hard-119) ([#119](https://github.com/biorand/re0/issues/119)).
+
 ---
 
 ## Binary format: `.loc2` (`rArrange`)
