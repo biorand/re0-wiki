@@ -25,6 +25,7 @@ dotnet test biorand-re0.slnx
   * `IntelOrca.Biohazard.BioRand.Common`'s `Graph.GenerateRoute` (`RouteFinder` / `RouteSolver`) is single-threaded and allocation-heavy across immutable state trees (hundreds of milliseconds per real-map seed).
   * Calling `Parallel.For` without `MaxDegreeOfParallelism` passes `int.MaxValue` replicas to .NET's `TaskReplicator`; combined with concurrent xUnit collections and single-heap Workstation GC, this triggers `PortableThreadPool` thread injection, stop-the-world Gen0/Gen2 GC thrashing, multi-GB RSS growth, and stalls on multi-core hosts.
   * `BioRand.RE0.Tests.csproj` enables `<ServerGarbageCollection>true</ServerGarbageCollection>` (DATAS in .NET 10), `SeedTestCollection` prevents overlapping multi-seed suites, and `SeedParallel` bounds workers via `Math.Clamp(Environment.ProcessorCount, 1, GCSettings.IsServerGC ? 8 : 4)`.
+* **Line endings on Windows.** With `core.autocrlf=true`, git checks `data/rooms/*.json` out with CRLF, and `RoomDataGameDataTests.Generator_IsDeterministic_AndMatchesCommittedRoomData` fails with `Differs: …data\rooms\…` for every room, because it compares bytes with the generator's LF output. The data is fine. Clone with `core.autocrlf=false` (or `input`), or convert those files to LF before running the test.
 
 ## In-game test harness
 
@@ -43,7 +44,7 @@ $env:RE0_SHOT_DIR = '<screenshot folder>'      # default: ./shots
 
 | Function | What it does |
 |----------|--------------|
-| `Start-Re0 [-Warp <room>:<entry>]` | Launches `steam://rungameid/339340`, waits for the `re0hd` window. Refuses to start a second instance. `-Warp` sets `warp=` in `biorand-debug.ini` first and keeps its other options. |
+| `Start-Re0 [-Warp <room>:<entry>]` | Launches `steam://rungameid/339340` (or `RE0_LAUNCHER`, see [below](#without-the-steam-client-windows)), waits for the `re0hd` window. Refuses to start a second instance. `-Warp` sets `warp=` in `biorand-debug.ini` first and keeps its other options. |
 | `Set-Re0Debug [-Warp] [-WarpList] [-Give] [-WarpDelayMs]` / `Clear-Re0Debug` | Write or delete the loader's `<game>\biorand-debug.ini`. The loader reads it at launch. |
 | `Wait-Re0Room [<code>] [-Skip n]` | Waits for the loader's `room=<code>` line (the room is playable) and returns the code. `-Skip` ignores earlier log lines. |
 | `Stop-Re0` | Closes the window, kills the process after a timeout. |
@@ -54,6 +55,25 @@ $env:RE0_SHOT_DIR = '<screenshot folder>'      # default: ./shots
 | `Get-Re0Log [-Tail n]` / `Wait-Re0Log <regex>` | Read the loader's `biorand.log` in the game folder. |
 
 Regions are fractions (0–1) of the client area, so they work at any 16:9 resolution.
+
+### Without the Steam client (Windows)
+
+The harness also runs on a Windows machine that has the game files but no Steam client. It uses the same [gbe_fork](https://github.com/Detanup01/gbe_fork) steamclient-mode emulator as [[Linux and Wine]] (same pinned release and sha256 as `tools/re0-wine.sh`); the exe stays unmodified. Set `RE0_LAUNCHER` to the emulator's loader, and `Start-Re0` (and so `boot-new-game.ps1` and `verify-seed.ps1`) starts that instead of `steam://`:
+
+```powershell
+$env:RE0_GAME_DIR = '<Resident Evil 0 install folder>'
+$env:RE0_LAUNCHER = 'C:\biorand-steam\steamclient_loader_x86.exe'
+./tools/verify-seed.ps1 -Seed out/biorand-re0-1234.zip
+```
+
+* **Emulator folder.** From the archive's `release/steamclient_experimental/` copy `steamclient.dll`, `steamclient64.dll`, `GameOverlayRenderer.dll`, `GameOverlayRenderer64.dll`, `steamclient_loader_x86.exe` and `extra_dlls/steamclient_extra_x86.dll` (the SteamStub patch; without it the game does not get past the DRM). Add `steam_settings/` as in [[Linux and Wine]] § How it works. `ColdClientLoader.ini`: `Exe=<game folder>\re0hd.exe`, `ExeRunDir=<game folder>`, `AppId=339340`, `SteamClientDll=steamclient.dll`, `SteamClient64Dll=steamclient64.dll`, `DllsToInjectFolder=extra_dlls`, `Mode=0`. The game runs from its own folder, so the seed, `biorand.log` and `biorand-debug.ini` are where the harness expects them. Write the ini with an editor or `Set-Content`, not `printf`: `printf` turns the `\r` of `\re0hd.exe` into a carriage return, and the loader then says *Couldn't find the requested Exe file*.
+* **Windows Defender** removes the gbe_fork archive on download (`Trojan:Win32/Suschil!rfn`). On VirusTotal the pinned archive gets 25/56 detections, all generic or PUA labels (`Application.Generic`, ESET `Win64/GameHack.MH Potentially Unsafe Application`, Sophos `Generic Reputation PUA`) and no named malware family; CrowdStrike, SentinelOne, McAfee, TrendMicro and Fortinet report it clean. It is a Steam emulator plus an in-memory DRM patch, which is what the heuristics react to. Keep it in its own folder, add a Defender exclusion for that folder only (`Add-MpPreference -ExclusionPath <folder>`, needs admin), then download it again and check the sha256.
+* **DirectX 9 runtime.** Steam installs the DirectX June 2010 redistributable on the first launch. Without it `re0hd.exe` sits at about 5 MB with no window: `csrss` shows *re0hd.exe - System Error: The code execution cannot proceed because d3dx9_43.dll was not found*, and the process waits for it (threads in `LpcReply`). Install Microsoft's [`directx_Jun2010_redist.exe`](https://download.microsoft.com/download/8/4/A/84A35BF1-DAFE-4AE8-82AF-AD2AE20B6B14/directx_Jun2010_redist.exe) (Authenticode-signed by Microsoft): `dx.exe /Q /T:<dir>`, then `<dir>\DXSETUP.exe /silent` as admin, and check that `C:\Windows\SysWOW64\d3dx9_43.dll` exists. winget's `Microsoft.DirectX` is an appx and does **not** install `d3dx9_43.dll`. The csrss dialog stays on screen after the process is gone; a normal-integrity process cannot close it (`BM_CLICK` is ignored), an elevated one can.
+* **First start without save data.** The emulator keeps saves in `%APPDATA%\GSE Saves\339340\remote\data0.bin`, not in Steam Cloud, so a new machine starts with none. After the save-icon notice the game asks *No saved data exists. … Create new saved data?* (Yes selected) and then shows *Save successful* (OK). `boot-new-game.ps1` does not handle these two dialogs and stops with *Main menu not reached*. Answer them once by hand (Enter, Enter); after that the main menu is Load Game / New Game / Options / Extras, as the script expects.
+* **PowerShell 7** is required; Windows PowerShell 5.1 cannot parse the module (`48u` literals). `winget install Microsoft.PowerShell` picks an MSIX package, which cannot be installed from a non-interactive session such as SSH; add `--installer-type wix` to get the MSI.
+* **The display must be on.** Screenshots and menu detection copy from the screen. With the display off (monitor asleep, laptop lid closed) Windows stops composing application windows. The game keeps running, but every capture returns the last composed frame (the taskbar clock still updates, new windows never appear), `PrintWindow` returns black for the D3D9 window, and focusing the window can fail with *Could not bring the game window to the foreground*. `WmiMonitorBasicDisplayParams` then lists no active monitor. A closed lid cannot be woken remotely. Otherwise a mouse move plus a `WM_SYSCOMMAND` / `SC_MONITORPOWER` (on) broadcast wakes it, and a process that holds `SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED)` keeps it on during a long `verify-seed.ps1` run.
+
+Verified this way (Jan 28 2025 exe, stock `re0hd.exe`, gbe_fork `release-2026_09_27`, no Steam client installed): `verify-seed.ps1` on a local seed reached 89/89 rooms in 2 launches, 351 records (278 ok, 73 gated, 0 mismatched, 0 missing) and 79 swapped enemies spawned, about 11 minutes. The loader logged `exe build: MasterRelease Jan 28 2025 16:45:59 (supported)` and loaded the seed from `mods\biorand.zip`. `pl11` needed its usual retry.
 
 ### Verifying a seed in game (`tools/verify-seed.ps1`)
 
