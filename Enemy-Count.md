@@ -2,7 +2,7 @@
 
 Research for [#102](https://github.com/biorand/re0/issues/102): randomizing how many enemies a room has, including adding enemies to rooms that have none in vanilla. Addresses are for the Steam **Jan 28 2025** `re0hd.exe` ([[Executable]]). Related: [[Enemy Spawn Format]], [[Item Placement Format]], [[Loader]].
 
-**Status: the add part needs a decision from the maintainers** (see [Options](#options-for-added-enemies)). Removing enemies needs no decision.
+**Status: decided, option A** ([comment](https://github.com/biorand/re0/issues/102#issuecomment-7569562670)). Added enemies are new records appended at the end of a room's block; removed enemies are set to type `0` in place. Implemented behind `enemies/count/enabled` (default off), see [Implementation](#implementation-phase-2).
 
 ---
 
@@ -63,7 +63,8 @@ Test table: vanilla enemies of the room set to type `0`, then *N* records of one
 | `sh00` | Zombie (`0x10`) | 24 | 24 | 31 | OK, all walk to the player |
 | `sh00` | Zombie (`0x10`) | 60 | **53** | 59 | Records 58–64 (`sh00/58..64`) skipped, and the room's 4 `locfix00` objects after them too (they are flag-gated, so they would not have spawned anyway in this run) |
 | `sh0b` | Cerberus (`0x2A`) | 24 | 24 | 29 | OK |
-| `sh0b` | Cerberus (`0x2A`) | 32 / 45 | — | — | 45: **the game exits while loading the room** (right after `em2a.arc`), also from a fresh start. 32 not reached in the run. |
+| `sh0b` | Cerberus (`0x2A`) | 29 / 32 / 33 | 29 / 32 / 33 | 34 / 37 / 38 | OK |
+| `sh0b` | Cerberus (`0x2A`) | 34 / 45 | — | — | **The game exits while loading the room** (right after `em2a.arc`), also from a fresh start. |
 | `sh1e` | Plague Crawler (`0x2C`) | 24 | 24 | 26 | OK |
 | `sh1e` | Plague Crawler (`0x2C`) | 45 | — | — | **The game exits while loading the room** (right after `em2c.arc`). |
 | `pl21` | Hunter (`0x2F`) | 30 | 30 | 33 | OK |
@@ -75,7 +76,7 @@ Test table: vanilla enemies of the room set to type `0`, then *N* records of one
 So:
 
 * About **53 enemies** (59 live units in `sh00`) is where the game stops creating units. It skips the remaining records of the room in slot order, which includes the room's `locfix00` objects and any pickup after them, so an over-full room can lose objects the story needs.
-* **Cerberus and Plague Crawler crash the game** somewhere between 25 and 44 in one room (both are `sEnemy` pooled families; the wiki's 20-slot pool figure was exceeded at 24 without trouble, so the real limit is not 20).
+* **Cerberus crashes the game at 34 in one room**; 33 load and spawn. Plague Crawlers crash somewhere between 25 and 44 (not narrowed). Both are `sEnemy` pooled families; the wiki's 20-slot pool figure was exceeded without trouble, so the real limit is not 20.
 * Zombies, Hunters and Eliminators showed no crash up to the unit ceiling.
 * Vanilla's largest non-Leech room is `tr06` with 12 records (not all live at once); a randomizer cap of 12–16 per room stays far below every limit above.
 
@@ -92,3 +93,41 @@ From the issue and earlier findings; these apply whichever option is chosen.
 * **Spawn points**: walkable cells of the room's main floor level with enough `<room>a.sbc` clearance (`RoomCollision.MeasureClearance`, [[Collision Format]]), away from `.bscn` entry points and door zones, apart from each other. Save and safe rooms stay empty.
 * **Budgets**: stay well under the limits above, and keep `sEnemy` pooled families (Cerberus, Plague Crawler) at or below 20 per room.
 * **Spoiler**: list added (new room index) and removed records; `tools/verify-seed.ps1` checks them in the spawn log.
+
+---
+
+## Implementation (Phase 2)
+
+`EnemyCountRandomizer` (`src/BioRand.RE0/Randomization/EnemyCountRandomizer.cs`) runs after the type randomizer with its own RNG stage (`enemy-count`), so with the option off seeds are byte-identical. Config page *Enemies*, group *Enemy Count*:
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `enemies/count/enabled` | `false` | Switch. |
+| `enemies/count/min`, `enemies/count/max` | `0`, `6` | Target enemies per room (0–16), drawn per room. |
+| `enemies/count/empty-rooms` | `0.25` | Chance that a room without vanilla enemies takes part. |
+
+### The rule on added records
+
+"Records are never added" is replaced by: **records may only be appended at the end of a room's block** of `loctbl0100`. Nothing is inserted or moved, so every record already in a room keeps its room index (`EnemyDeath(slot)`, `ObjPosSetOff`, the spoiler and the spawn log). Saves stay safe for a seed because `sArrange::loadFromSave` (`0x4103E0`) restores all 1,000 nodes, `roomHeads` and the initial record count from the save ([above](#what-shifting-save-slots-actually-breaks)); only spawn-pose resets read the installed table. The config warning tells players to start a new game per seed. `ArrangeAddition` (mod builder) appends and checks that each new record lands at `vanilla count + k`.
+
+### Rules applied
+
+* **Rooms left alone**: `save`, `safe` and `box` rooms, boss rooms, slot-based `EnemyDeath(slot)` rooms (`tr02`, `tr07`, `tr0b`, `tr10`, `tr16`, `tr1b`, `tr1f`), rooms outside the seed's map.
+* **Removal**: only records that are not fixed (`EnemyTypes.IsFixed`: bosses, Edward, special creatures, script-checked types) and whose enemy, act and display flags are all `0`. The type edit of a removed record is dropped. Combat rooms keep their checked type because it is fixed.
+* **Addition**: never in a room with any `.bes2` enemy-type script check (`EnemyDeathTypeAll` opcode/trigger, `ObjPosSetOff`). A room with enemies keeps its single SE family and gets types it already has; rooms with mixed or non-placeable families (Crows, Spiders, Bats, Leeches, Lurkers) get none. A room without enemies gets one family by `enemies/distribution/*` (only families `EnemyTypes.CanHost` allows there) and at most 2 types. No Lurker anywhere. New records have all flags `0`, the class default `state`, and `param` taken from the room's zombies or from `enemies/difficulty`.
+* **Caps**: 16 added per room; 20 enemies of a pooled `sEnemy` family per room; `loctbl0100` + `locfix00` records + added `<= 53` per room; the Normal table at most 880 records (980 saved slots minus 100 left for dropped items), i.e. at most 291 added per seed.
+* **Spawn points**: `src/BioRand.RE0/data/enemy-spawns.json` (737 points in 75 rooms), generated by `tools/enemies/generate-spawns.cs` from `data/rooms/<room>.json` and the scene archives: walk-grid cells of the main floor level (`|y| <= 50`, no stairs), `>= 60 cm` `<room>a.sbc` clearance in the room and in each variant scene, `>= 250 cm` from entry points, `>= 150 cm` from save points and item boxes, `>= 100 cm` from vanilla enemies, `>= 75 cm` from pickups and `locfix00` objects, outside door/entry trigger zones (+100 cm) and event/use-item/pickup zones (+50 cm), `>= 100 cm` apart, at most 24 per room. Wide families also need `>= 50 cm` (all points have 60).
+* **Spoilers**: *Enemy Count* section in the text and HTML logs; `enemyCount.removed` / `enemyCount.added` in the spoiler JSON. `tools/verify-seed.ps1` checks removed records are type `0` with no unit and added records have the spoiler's type, state and param, no spawn flag and a live unit.
+
+### Verified in game
+
+Steam Jan 28 2025 build, Normal, new game per seed, loader spawn log, `tools/verify-seed.ps1` (warps every changed room).
+
+| Check | Seed / config | Result |
+|---|---|---|
+| Max density | `min = max = 16`, `empty-rooms = 1` (291 added, the table cap) | 38/38 rooms reached in 2 launches; 454 records: 423 ok, 31 gated by flags, 0 mismatch, 0 missing; **added 291/291 spawned** with the spoiler's type, state and param. No crash. `pl11` hung once and was black on retry (known [#71](https://github.com/biorand/re0/issues/71) black room, not an added record). Variant scenes (`ch0c` → `ch1c`, `sh0f` → `sh25`) loaded with their added enemies. |
+| Emptied rooms | `min = max = 0` | 17/17 rooms reached in 1 launch; 85 records: 83 ok, 2 gated; **removed 37/37 gone** (type `0`, no unit). The rooms load and play their room-init scripts. Story events in emptied rooms were not played through one by one. |
+| Fight and save/load | `sh15`: records 0, 1 (type-randomized) and added 5, 6 (zombies, enemy HP 1) | All four spawned, attacked and were killed. Saved, quit, restarted, *Load Game* → *Continue*: the spawn log shows `sh15/0,1,5,6` with `unit=0` (saved positions and dead states restored), so **added enemies stay dead after a reload**. |
+| Cerberus limit | test tables, `sh0b` | 33 OK, 34 exits while loading the room (table above). The randomizer's pooled cap of 20 stays below it. |
+
+The bot's `LoadSlot` debug action is not a reliable way to test loading: it started the new-game opening instead and the game exited while entering `tr07` (a room the seed does not touch). Loading through the title menu worked.

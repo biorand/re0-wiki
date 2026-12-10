@@ -605,6 +605,7 @@ Both **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)** and trigger **`cond = 25` (`0x005
 * **`sArrange` (`[0xDCC010]`)**: **980** persistent save slots (`0..979`), **20** overflow slots (`980..999`), and **256** non-saved fixed slots (`1000..1255`).
 * **Measured in game** ([#102](https://github.com/biorand/re0/issues/102), see [[Enemy Count]]): a room stops creating enemies at about 53 (59 live units in `sh00`) and skips its remaining records, `locfix00` objects included. 45 Cerberus or 45 Plague Crawlers in one room make the game exit while the room loads; 24 of each, 50 Eliminators and 53 zombies or Hunters load fine.
 * **Saves and added records**: `loadFromSave` (`0x4103E0`) restores all 1,000 nodes, `roomHeads` and the initial record count (`+0x24FAC`) from the save; only the spawn poses (`+0x1C388`, `0x410E90`) are rebuilt from the installed table. Details in [[Enemy Count#what-shifting-save-slots-actually-breaks]].
+* **Rule for added records** ([#102](https://github.com/biorand/re0/issues/102), option A): the randomizer no longer keeps "records are never added". Enemy records may be appended at the end of a room's block in `loctbl0100` (never inserted or moved), so existing records keep their room index. The caps the enemy count option applies (16 added per room, 20 pooled per room, 53 records with `locfix00` per room, 880 records per table) are in [[Graph Design#enemy-count]].
 
 ---
 
