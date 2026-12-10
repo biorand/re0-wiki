@@ -32,6 +32,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Item IDs]] | Item ID table |
 | [[Debug Menu]] | The loader's in-game debug menu (F5): room jump, save, invincibility, inventory; entry points (#71) |
 | [[Bot Channel]] | Loader named-pipe bot channel (`biorand-debug.ini` `bot=1`), binary snapshot/input protocol, C# & PowerShell clients (#95) |
+| [[Bot]] | Bot v0 door sweep (`tools/bot/Bot`): planning over walk grids, tank steering, outcomes, report, `verify-seed.ps1 -DoorSweep` (#96) |
 | [[Room IDs]] | Room / stage table |
 | [[Enemy IDs]] | Enemy type table |
 | [[References]] | Third-party projects and docs used as reference |

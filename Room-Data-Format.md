@@ -51,10 +51,10 @@ dotnet run --project tools/rooms -- render --check
 ## 3. Coordinate Conventions
 
 * **Room-local world coordinates**: Every spatial array (`bounds`, `floor`, `walls`, `entries[].pos`, `cameras[].pos`, `zones`, `pickups[].pos`, `enemies[].pos`, `save.pos`) uses the scene's room-local MT Framework coordinates (`Y` up, ground floor at `Y = 0`, units treated as cm by enemy/collision code).
-* **Stage translation (`translation`)**: The root `translation` vector comes from `.bscn` `mTrans` (`SceneFile.Translation`, e.g. `[2690, 0, 0]` for `tr05`).
-* **Entry heading (`heading`, `headingDeg`)**: Computed as `-rot0.y` in radians (`headingDeg = heading * 180 / π`), matching `SceneEntry.HeadingRadians`.
-* **`loctbl` raw vs world coordinates**: `pickups[].pos` and `enemies[].pos` currently store the same coordinates as `rawPos` (`ArrangeEntry.Position`), rounded to 3 decimal places (`-0.0` normalized to `0`). Step 2 (`biorand/re0#94`) will verify live in-game positions/headings and camera target/axis conventions; `cameras[].target` remains `null` until Step 2 settles camera projection math (see [§ 8](#8-offline-svg-viewer--preliminary-coordinate-verification-94) for statically deduced conventions vs items pending live verification).
-* **Provisional player radius**: Walk grids use `cellSize = 25.0`, `playerRadius = 30.0`, `wallMask = 1` (`RoomCollision.PrimaryWallMask`) pending Step 2 measurement.
+* **Stage translation (`translation`)**: The root `translation` vector comes from `.bscn` `mTrans` (`SceneFile.Translation`, e.g. `[2690, 0, 0]` for `tr05`). **Measured in game**: the live player position (`cUnit + 0x40`, bot snapshot `posX/Y/Z`, the bot `Teleport` action) is the **stage** position `pos + translation`, including `Y` (`sh00` `E5` `[811, 350, 104]` is live `[2661.2, 650, 3003.8]`). Subtract `translation` to get room-local coordinates (see [§ 8](#8-offline-svg-viewer--live-coordinate-verification-94)).
+* **Entry heading (`heading`, `headingDeg`)**: Computed as `-rot0.y` in radians (`headingDeg = heading * 180 / π`), matching `SceneEntry.HeadingRadians`. **Measured in game**: the live yaw (`QuatToYaw`, `2 * atan2(qy, qw)`) after a warp equals `heading` exactly; forward is `(sin yaw, cos yaw)` in `(X, Z)`, so `0° = +Z` and `+90° = +X`; turning left (A) raises yaw.
+* **`loctbl` raw vs world coordinates**: `pickups[].pos` and `enemies[].pos` currently store the same coordinates as `rawPos` (`ArrangeEntry.Position`), rounded to 3 decimal places (`-0.0` normalized to `0`). Step 2 (`biorand/re0#94`) will verify live in-game positions/headings and camera target/axis conventions; `cameras[].target` remains `null` until Step 2 settles camera projection math (see [§ 8](#8-offline-svg-viewer--live-coordinate-verification-94) for statically deduced conventions vs items pending live verification).
+* **Player radius**: Walk grids use `cellSize = 25.0`, `playerRadius = 30.0`, `wallMask = 1` (`RoomCollision.PrimaryWallMask`). **Measured in game**: walking straight into the `tr05` wall at local `Z = 235` stops Rebecca at `Z = 205.0`, 30 units off.
 
 ---
 
@@ -272,7 +272,7 @@ Optional JSONC file (comments and trailing commas allowed) merged after extracti
 
 ---
 
-## 8. Offline SVG Viewer & Preliminary Coordinate Verification (`#94`)
+## 8. Offline SVG Viewer & Live Coordinate Verification (`#94`)
 
 `tools/rooms render` (`RoomCoordinateMath`, `RoomSvgRenderer`, `RoomViewerGenerator`) renders deterministic top-down `<scene>.svg` maps and a self-contained offline `index.html` gallery/inspector from `data/rooms/` into `out/room-viewer/` (no `RE0_GAME_DIR` required).
 
@@ -282,21 +282,46 @@ Optional JSONC file (comments and trailing commas allowed) merged after extracti
 |---|---|---|
 | **Top-down SVG axes** | Looking down `-Y` (`+Y` up): `svgX = +worldX` (right), `svgY = +worldZ` (down) | Non-mirrored right-handed top-down view matching `WalkGrid` row-major `(cx, cz)` and `Loader` movement |
 | **Entry heading (`mEntry`)** | `h = -rot0.y`, `headingDeg = h * 180 / π`, forward XZ = `(+sin h, +cos h)`: `0° = +Z`, `+90° = +X`, `±180° = -Z`, `-90° = -X` | Matches inward vector from nearest door `*b.evc2` zone center to `entries[].pos` on **`227 / 230`** (`98.7%`, mean dot `+0.974`) canonical door-adjacent entries |
-| **Rotation handedness** | `yaw = 2 * atan2(qy, qw)`; **W** moves along `(sin yaw, cos yaw)`, **A** raises yaw (**CCW** viewed down `-Y`), **D** lowers yaw (**CW**) | Consistent with live `sPlayer+0x50` quaternion check from `#32` (see [[Loader]]) and top-down `(0°=+Z → +90°=+X)` CCW visual rotation |
-| **Stage offset (`mTrans`)** | `stagePos = pos + translation` (`mTrans` from `.bscn`) | `156 / 159` gameplay scenes have non-zero `mTrans` (e.g. `tr05 = [2690, 0, 0]`, `sh00 = [1850, 300, 2900]`, `ch00 = [0, 0, 0]`); [[Loader]] previously observed `cUnit + 0x40` includes a per-room offset (~`+2667` in `tr05`) |
+| **Rotation handedness** | `yaw = 2 * atan2(qy, qw)`; **W** moves along `(sin yaw, cos yaw)`, **A** raises yaw (**CCW** viewed down `-Y`), **D** lowers yaw (**CW**) | **Verified live** (below) |
+| **Stage offset (`mTrans`)** | `stagePos = pos + translation` (`mTrans` from `.bscn`) | **Verified live** on 17 entries in 8 rooms (below); `156 / 159` gameplay scenes have non-zero `mTrans` |
 | **Camera Euler orientation (provisional)** | `M = Rz(r2) * Ry(-r0) * Rx(r1)` (`rot = [r0, r1, r2]` rad), `fwd = M * (0, 0, -1)`, `up = M * (0, 1, 0)` | Tested exhaustively across Euler orders/axes/signs against `601` non-dummy canonical cameras: mean 3D dot toward camera-zone/room center is **`+0.8841`** (`566 / 601 > 0.5`), and `up.Y > 0` in **`598 / 601`** (`99.5%`; the 3 remaining cuts have `r1 = π/2`) |
 | **Dummy cameras & placeholders** | `[100, 100, -100]` with `dist = 24` (`85` cuts) and `[0, 0, 0]` zero cuts (`pl01:11`); `bt02/5` (`y = -50000`) | Excluded from SVG viewport bounds so room layouts remain cleanly scaled |
 
-### Pending Live Windows Verification (`@IntelOrca`, `#94`)
+### Live Verification (Jan 28 2025 build, bot snapshot, [#94](https://github.com/biorand/re0/issues/94) / [#96](https://github.com/biorand/re0/issues/96))
 
-> [!IMPORTANT]
-> The items below remain **provisional** until checked in live RE0 HD using the F5 Debug Menu / bot snapshot (`cUnit + 0x40` and `QuatToYaw`).
+Measured on Windows with the loader's [[Bot Channel]] (`bot=1`): a new game on Normal, Control Type Original, then the `WarpRoom` debug action to each entry and `GetSnapshot` once the room was playable (Rebecca controlled). `live` is the snapshot's `posX/Y/Z` (`cUnit + 0x40`) and `yaw` (`QuatToYaw`, in degrees).
 
-1. **World vs room-local coordinates**: Confirm whether live `cUnit + 0x40` reports room-local `entries[].pos` or stage-offset `entries[].pos + mTrans` (check both `mTrans = [0, 0, 0]` in `ch00` and non-zero `mTrans` rooms such as `tr05`, `sh00`, `pl01`).
-2. **`0°` facing direction & `mEntry.headingDeg`**: Confirm live `QuatToYaw` / F5 heading on `0°` (`+Z`), `±90°` (`±X`), and `±180°` (`-Z`) entry spawns matches `-rot0.y` (`(+sin h, +cos h)`).
-3. **Yaw handedness (`A` vs `D`)**: Confirm pressing `A` (turn left) increases yaw CCW (`0° → +90°`, `+Z → +X`) and `D` decreases yaw CW (`0° → -90°`).
-4. **Camera eye/target & projection (`cameras[].target`)**: Confirm `Rz(r2) * Ry(-r0) * Rx(r1) * (0, 0, -1)` and `dist`/`fov_flag` framing in-game before populating `cameras[].target` in `data/rooms/*.json`.
-5. **Wall-clearance sanity check**: Verify provisional `playerRadius = 30.0` against actual wall-slide collision in narrow rooms (`tr05`, `tr07`).
+| Room | Entry | `pos` (local) | `translation` | `pos + translation` | Live position | `headingDeg` | Live yaw |
+|---|---|---|---|---|---|---:|---:|
+| `tr05` | 0 | `[71, 0, 188]` | `[2690, 0, 0]` | `[2761, 0, 188]` | `[2760.6, 0, 188.4]` | 180 | -180 |
+| `tr07` | 0 | `[54, 0, 189]` | `[4690, 0, 0]` | `[4744, 0, 189]` | `[4743.7, 0, 188.7]` | 90 | 90 |
+| `tr07` | 1 | `[1438, 0, 189]` | `[4690, 0, 0]` | `[6128, 0, 189]` | `[6127.7, 0, 188.7]` | -90 | -90 |
+| `tr0c` | 3 | `[902, 0, 302]` | `[3165, 250, 0]` | `[4067, 250, 302]` | `[4067.4, 250, 301.6]` | 0 | 0 |
+| `sh00` | 0 | `[1516, 0, 909]` | `[1850, 300, 2900]` | `[3366, 300, 3809]` | `[3366.2, 300, 3809.2]` | -90 | -90 |
+| `sh00` | 2 | `[792, 0, 1400]` | `[1850, 300, 2900]` | `[2642, 300, 4300]` | `[2641.8, 300, 4300.2]` | 180 | -180 |
+| `sh00` | 4 | `[798, 150, 481]` | `[1850, 300, 2900]` | `[2648, 450, 3381]` | `[2647.6, 450, 3381.4]` | 0 | 0 |
+| `sh00` | 5 | `[811, 350, 104]` | `[1850, 300, 2900]` | `[2661, 650, 3004]` | `[2661.2, 650, 3003.8]` | 0 | 0 |
+| `dm00` | 0 | `[1246, 0, 1179.5]` | `[300, 600, 2750]` | `[1546, 600, 3929.5]` | `[1546.4, 600, 3929.9]` | -90 | -90 |
+| `dm00` | 2 | `[50, 0, 94]` | `[300, 600, 2750]` | `[350, 600, 2844]` | `[350.3, 600, 2844.3]` | 90 | 90 |
+| `ch00` | 0 | `[896, 180, 3731]` | `[0, 0, 0]` | `[896, 180, 3731]` | `[895.8, 180, 3731.3]` | 180 | -180 |
+| `ch00` | 2 | `[106, 0, 750]` | `[0, 0, 0]` | `[106, 0, 750]` | `[106.0, 0, 750.0]` | -90 | -90 |
+| `bt00` | 0 | `[1022, 0, 324]` | `[400, 900, 800]` | `[1422, 900, 1124]` | `[1421.6, 900, 1123.6]` | 90 | 90 |
+| `bt00` | 1 | `[1246, 100, 872]` | `[400, 900, 800]` | `[1646, 1000, 1672]` | `[1645.7, 1000, 1671.7]` | -90 | -90 |
+| `bt00` | 2 | `[262, 400, 876]` | `[400, 900, 800]` | `[662, 1300, 1676]` | `[661.7, 1300, 1676.3]` | 180 | -180 |
+| `pl01` | 0 | `[610, 475, 64]` | `[2200, 1200, 850]` | `[2810, 1675, 914]` | `[2810.2, 1675, 913.8]` | 0 | 0 |
+| `pl01` | 1 | `[54, 0, 704]` | `[2200, 1200, 850]` | `[2254, 1200, 1554]` | `[2254.1, 1200, 1554.1]` | 90 | 90 |
+
+Every live position is within 0.6 units of `pos + translation` (the spawn is not snapped to the walk grid), and the snapshot's `entryIndex` matched the warp. `tr0c:3` loaded `tr0c`, not the variant `tr18`, because flag 94 was not set.
+
+**Settled conventions**
+
+1. **World vs room-local**: `cUnit + 0x40` is the stage position `pos + translation` in all three axes, also with zero `translation` (`ch00`). Room-local = live − `translation`.
+2. **Heading**: live yaw = `headingDeg` (`-rot0.y`), forward = `(sin yaw, cos yaw)`: `0° = +Z`, `+90° = +X`, `±180° = -Z`, `-90° = -X`. Measured by walking: W at yaw `0°` moved `+Z` (`tr05`, `Z` 185.7 → 205.0), at `-90°` moved `-X` (`X` 71.2 → 46.5), at `136.3°` moved `(+24.3, −26.4)`, a direction of `137.4°` (`pl01`).
+3. **Handedness**: A raises yaw, D lowers it, at 2.571° per frame from the fourth frame of the press (A for 20 frames: 90° → 136.3°; A for 78 frames: −180° → −2.2°; D for 40 frames: 0° → −90°; rate from `bot measure`, see [[Bot#movement-model]]). Seen from above (`+Y`, `X` right, `Z` down as in the SVGs), A turns counter-clockwise.
+4. **Camera eye/target**: not checked yet; `cameras[].target` stays `null`.
+5. **Player radius**: 30 units, measured in `tr05` (see [§ 3](#3-coordinate-conventions)). Walk speed is 1.567 units per frame and run (Space) 4.443 after a 3-frame onset ([[Bot#movement-model]]).
+
+Controls for automation (default keyboard, Control Type Original): W/S walk, A/D turn, F interact. The bot channel's DirectInput arrow codes (`0xC8`…) do not move Rebecca; the arrow keys move the partner (see [[Workflow]]). F with Rebecca at local `Z ≈ 200` facing `+Z` opened the `tr05` door (zone `b[0]` from `Z = 225`) to `tr02:4`, matching `doors[0]`.
 
 ### Reference Checkpoints (8 Representative Rooms)
 

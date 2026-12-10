@@ -66,6 +66,14 @@ Snapshots are captured inside POD-only Windows SEH (`__try / __except`) guards f
 1. `cRoomPhaseMain::update` (`0xCE6BAC` / `0x608AD0`): drains room-playable queued debug setup actions, refreshes invincibility, and publishes the room snapshot.
 2. `sGameTool::move` (`0xCB4CB4 + 0x24 = 0xCB4CD8`, called late every frame at `0x67CF09`): runs across **every** game area and phase (startup, logos, title, menus, doors, loading, events, movies, pause, game over). When `cRoomPhaseMain` did not already publish in the current frame, `BotOnLateFrame()` advances `frameNumber` and wakes any `WaitNextFrame` caller; when `cRoomPhaseMain` already ran, `BotOnLateFrame()` refreshes UI/phase fields without double-incrementing `frameNumber`.
 
+### Reliability of the UI fields (measured, Jan 28 2025 exe)
+
+Measured live by Bot v0's frame traces ([#96](https://github.com/biorand/re0/issues/96), [[Bot]]):
+
+* **Not usable:** the in-game message fields read from `cGUIMessage` (`uiMsg + 0x278..0x2AC`, `msgObj + 0x184/0x188`) are constant during play, with or without a message on screen: `messageVisible = 1`, `requestChoice = 1`, `messagePhase = 7`, `choiceType = -1` or `0`, and `messageGroup` reads like a float (`0x41000000`, `0x40000000`, `0x3F2A...`). Do not use them to detect a message; Bot v0 checks whether a held turn key changes the yaw instead.
+* **Reliable:** `doorActive`, `RoomPlayable` and `RoomLoading` (they follow door transitions and warps), `movieActive` (set during the `tr0c` → `tr06` movie), the snapshot room/entry/position, and `eventActive` + `eventSkippable` during event rooms such as `0xB1` / `0xB2` in `tr08`. A standing scene that fires on arrival (for example after walking `tr01` → `tr00` in a new game) sets none of them; only the missing yaw response shows it.
+* `snapshotFlags` bit `0x80` (`kSnapshotInputActive`) is set while bot input is held, as designed.
+
 `Snapshot.entryIndex` is recorded by hooking the room transition call site at `0x00610C99` (`sRoomControl::changeRoom` calling `0x0061E2C0(sSceneInfo*, room, entry, flags)`), with `sDoorLoad+0x24` (`0x00DCBEB8`) as fallback.
 
 ## Unfocused Input Injection & Tank Controls
@@ -81,19 +89,15 @@ When `bot=1`:
 
 ### Tank Controls Configuration for Bots
 
-Configure in-game **Control Type A / Original Tank Controls** for deterministic movement:
+Pick **Control Type: Original** in Game Setup (`boot-new-game.ps1 -TankControls`). The default, Alternate, moves relative to the camera. With Original, measured in game ([#96](https://github.com/biorand/re0/issues/96), see [[Room Data Format]] § 8):
 
-- Forward / Backward move strictly along `unit.yaw`, and Left / Right rotate in place without camera-cut sign flips or analog-angle ambiguity.
-- DirectInput keyboard arrow scan codes are **extended Set-1 codes** (prefixed with `0x80`):
-  - `Up = 0xC8` (do not use `0x48` Numpad 8)
-  - `Left = 0xCB` (do not use `0x4B` Numpad 4)
-  - `Right = 0xCD` (do not use `0x4D` Numpad 6)
-  - `Down = 0xD0` (do not use `0x50` Numpad 2)
-  - Confirm / Interact: `Return = 0x1C` / `Space = 0x39` / `F = 0x21`
-  - Cancel / Back: `Escape = 0x01` / `Q = 0x10`
-  - Run / Cancel in menus: `LShift = 0x2A` / `RShift = 0x36`
-  - Partner Switch: `X = 0x2D`, Team Mode toggle: `C = 0x2E`, Status/Inventory: `I = 0x17`, Map: `M = 0x32`
-- On XInput gamepad (`InputFlags.Pad`), drive movement via `BotXInputButtons.DPadUp / DPadDown / DPadLeft / DPadRight` (`0x0001..0x0008`), interact with `A` (`0x1000`), cancel/run with `B` (`0x2000`) / `X` (`0x4000`), and map/status with `Y` (`0x8000`) / `Back` (`0x0020`).
+- **W** (`0x11`) walks along the facing `(sin yaw, cos yaw)`, **S** (`0x1F`) backs up, **A** (`0x1E`) turns left (yaw rises) and **D** (`0x20`) turns right, at 2.25° per frame. Walking reaches about 1.6 units per frame.
+- **F** (`0x21`) is interact (doors, examine) and closes messages; it answers a Yes/No prompt with the default (Yes). **Esc** (`0x01`) skips movies and skippable events and closes menus; it does not close an in-game message. **Space** (`0x39`) is run: held with W it runs (4.443 units/frame against 1.567 walking), and S + Space from a standstill is the 180° quick turn (46 frames, a 4-frame tap is enough; not while running). **Shift** is aim; **Enter** confirms in menus. Measured with `bot measure`; see [[Bot#movement-model]].
+- The DirectInput arrow codes (`Up = 0xC8`, `Left = 0xCB`, `Right = 0xCD`, `Down = 0xD0`) did **not** move Rebecca: with the default bindings the arrow keys move the partner (see [[Workflow]]). `BotDikKeys.Up/Left/Right/Down` are still the right codes for the menu cursor.
+- On XInput gamepad (`InputFlags.Pad`), the D-pad is `BotXInputButtons.DPadUp / DPadDown / DPadLeft / DPadRight` (`0x0001..0x0008`), interact `A` (`0x1000`), cancel/run `B` (`0x2000`) / `X` (`0x4000`), map/status `Y` (`0x8000`) / `Back` (`0x0020`). Not measured.
+- Positions in the snapshot and in `Teleport` are stage coordinates (room-local `pos + translation`), and `yaw` equals `data/rooms` `headingDeg` after a warp.
+
+[[Bot]] (Bot v0, `tools/bot/Bot`) drives the game this way.
 
 ## Input-Only Gameplay vs Debug Test Setup
 
@@ -113,7 +117,7 @@ Set-Re0Debug -Bot                 # writes <game>\biorand-debug.ini with bot=1
 # ... launch RE0 with Start-Re0 ...
 Connect-Re0Bot                    # keeps the pipe session open across commands
 $snap = Get-Re0Snapshot           # immediate snapshot read
-Send-Re0Input -Keys @('Up') -TtlFrames 90
+Send-Re0Input -Keys @('W') -TtlFrames 90
 $next = Get-Re0Snapshot -AfterFrame $snap.FrameNumber -TimeoutMs 1000
 Send-Re0Input -Clear
 Send-Re0DebugAction -Action WarpRoom -I0 5 -I1 0

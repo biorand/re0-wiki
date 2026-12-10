@@ -80,6 +80,13 @@ What it does:
 
 `-Rooms tr05,sh00` checks only some rooms. A full Normal seed (about 87 rooms) takes about 10 minutes in one launch.
 
+**Door sweep** ([#96](https://github.com/biorand/re0/issues/96)). `-DoorSweep` adds one more launch with `bot=1` and Control Type Original (`boot-new-game.ps1 -TankControls`), in which [[Bot]] v0 (`tools/bot/Bot`) warps next to each door, walks to its trigger zone, presses F and checks the room, entry and position it arrives at against the spoiler's `doors[]` (vanilla targets for unchanged doors; a sealed door must not open). The rooms are those with door changes, else the rooms of the item and enemy check; `-DoorSweepRooms tr05,tr07` picks them and `-DoorSweepOnly` skips the item and enemy walk. The bot writes `door-sweep/door-sweep.json` and `door-sweep/door-sweep.md` (plus the launch's `biorand.log`); `report.md` gets the door table and `report.json` a `doorSweep` object and `doorsSwept` / `doorsPassed` / `doorFailures` in its summary. A wrong room or entry, a softlock, or an aborted sweep makes the exit code 1; doors that need story state the warp skipped are listed as not verified. Outcomes and how a door is walked: [[Bot]].
+
+```powershell
+./tools/verify-seed.ps1 -Seed out/biorand-re0-1234.zip -DoorSweep
+./tools/verify-seed.ps1 -Seed out/biorand-re0-1234.zip -DoorSweepOnly -DoorSweepRooms tr05,tr07
+```
+
 **Warps skip the story.** A warped room loads with the flags of a new game. Some rooms start an entry event or load a variant; enemies and pickups that a story flag gates stay out (`gated`). That is expected and is not a randomizer bug, unless the records differ from the spoiler.
 
 **Results so far** (Jan 28 2025 exe, [#28](https://github.com/biorand/re0/issues/28)): three seeds (one from beta, two local, one of them with all 142 random locations empty), 87/87 rooms each, about 320 records per seed. There were no mismatches. Every empty location had record type 0 and no pickup unit, and 66–68 swapped enemies per seed spawned with the new type. `pl11` needs a retry (see [Loader § How the warp works](Loader#how-the-warp-works)).
@@ -109,7 +116,7 @@ How the door randomizer was verified ([#32](https://github.com/biorand/re0/issue
 * Start Game → save-icon notice (OK) → "Loading content" → "Load successful" (OK) → main menu. Press Enter **once per dialog**, only when its OK prompt is visible. Blind repeated Enter presses got buffered and skipped the difficulty menu.
 * With save data the main menu is Load Game / New Game / Options / Extras, cursor on Load Game. A profile without save data may differ; the script assumes save data exists.
 * New Game → Easy / Normal / Hard (cursor on Normal) → Game Setup (Display, Control Type, Subtitles; Enter accepts) → opening text crawl. **Esc skips the whole opening** to the caption "The door to safety is shut. There is no turning back..." and then the first room (Rebecca in the train).
-* `boot-new-game.ps1` takes about 35 s from launch to the first room.
+* `boot-new-game.ps1` takes about 35 s from launch to the first room. `-TankControls` sets Control Type to Original in Game Setup (Down, Right), which the bot needs. On this machine "Loading content" after Start Game took about 15 s.
 * Screen capture copies from the desktop, so the game window must be visible and in front. Do not use the mouse or keyboard while a script runs. Windowed and borderless capture fine. Exclusive fullscreen may capture black.
 
 ## Beta generator agent
