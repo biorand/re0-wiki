@@ -1,8 +1,39 @@
 # Loader (`dinput8.dll`)
 
-Source: `src/loader` (C++, CMake, 32-bit). Build: `src/loader/build.ps1`, or `cmake -S src/loader -B build/loader -A Win32` then `cmake --build build/loader --config Release`. CI uploads the DLL as the `dinput8` artifact.
+Source: `src/loader` (C++, CMake, 32-bit). The shipped DLL is a MinGW-w64 build made by the `Dockerfile` (see [Building](#building)). CI uploads it as the `dinput8` artifact.
 
 All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR).
+
+## Building
+
+Since [#115](https://github.com/biorand/re0/pull/115) ([#99](https://github.com/biorand/re0/issues/99)), the loader is built from the same checkout as the generator, so a deployed image always has the loader of its own commit. Nothing is downloaded.
+
+| Way | Command | Notes |
+|---|---|---|
+| Docker (MinGW) | `tools/build-loader.sh` | Runs the `Dockerfile`'s `loader-dll` target and writes `src/BioRand.RE0/data/dinput8.dll`. |
+| MinGW, no Docker | `cmake -S src/loader -B build/loader -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-i686.cmake` then `cmake --build build/loader` | Debian/Ubuntu: `g++-mingw-w64-i686-posix cmake ninja-build`. With 32-bit Wine installed, `ctest --test-dir build/loader` runs the tests under Wine. |
+| MSVC (Windows) | `src/loader/build.ps1`, or `cmake -S src/loader -B build/loader -A Win32` then `cmake --build build/loader --config Release` | Output `artifacts/loader/Release/dinput8.dll`. Static CRT. |
+
+**Dockerfile stages.** `loader` (Debian trixie) runs the four format tests natively, then builds the DLL with MinGW. `loader-test` adds `wine32:i386` and runs every loader test under Wine, `guard_test` included. `loader-dll` exports only the DLL. `test` embeds the DLL, depends on `loader-test`, and runs `dotnet test`. The default target, the deployed image, does not depend on `loader-test`, so it has no Wine. `docker build --target test .` reproduces CI's `Build and test` job. CI's `Loader (MSVC)` job builds `src/loader` with MSVC on `windows-latest` and runs its tests, so the `_MSC_VER` branches keep compiling. The shipped DLL is the MinGW one.
+
+**Imports.** The MinGW DLL imports only `KERNEL32`, `USER32`, `GDI32`, `ADVAPI32` and `msvcrt.dll`. libstdc++, libgcc and winpthread are linked in statically (`-static -s`). `--enable-stdcall-fixup` keeps `dinput8.def`'s undecorated export names.
+
+**GCC code generation** (`mingw_codegen` in `CMakeLists.txt`, applied to the DLL and to the tests):
+* `-mincoming-stack-boundary=2 -msse2 -mfpmath=sse`: the game calls our hooks with 4-byte stack alignment, and GCC otherwise assumes 16 for SSE spills.
+* `-fno-strict-aliasing -fno-delete-null-pointer-checks`: the casts into game memory and the null checks follow MSVC rules.
+
+**Things that differ from MSVC:**
+* **SEH guards.** GCC has no `__try`/`__except`, and clang's i686-mingw target crashes on them. Every guarded game read (`bot.cpp`, `room.cpp`, `spawn.cpp`, `debugdraw.cpp`) calls `biorand::Guarded`, `GuardedOr` or `GuardedResult` (`src/guard.h`).
+  * Under MSVC, `GuardedCall` is a plain `__try`/`__except (EXCEPTION_EXECUTE_HANDLER)`.
+  * Under GCC (`src/guard.cpp`), it pushes an x86 `EXCEPTION_REGISTRATION_RECORD` on `fs:[0]`. On a fault the handler calls `RtlUnwind`, which runs and pops the unwind handlers of any game frames above it, then `__builtin_longjmp`s back into `GuardedCall`.
+  * In both cases destructors inside the guarded lambda are skipped on a fault, so guarded code holds no C++ objects with destructors.
+  * `test/guard_test.cpp` covers faults, exception codes, nested guards, `RaiseException`, unwinding through an inner SEH frame and, under GCC, a guard entered at each 4-byte stack offset.
+* **`DllMain` is `extern "C"`.** Otherwise MinGW silently links its own empty `DllMain` and the loader never initialises.
+* **Return address in `Hook_SceneForRoom`** (the [entry check](#how-the-warp-works)). MSVC uses `_AddressOfReturnAddress()`. GCC uses `&room - 1`, the slot below the first stack argument. `__builtin_frame_address(0) + 1` is wrong there: GCC realigns that frame to 16 bytes, and `ebp+4` is then a copy of the return address, away from the arguments. To catch a compiler change that moves `room` off its incoming slot, the hook compares that slot with `__builtin_return_address(0)`. On a mismatch it logs `error: entry check: the return address is not below the stack arguments; check off` once and skips the check.
+
+**Verified** (Jan 28 2025 exe):
+* Under Wine (`tools/re0-wine.sh`, [[Linux and Wine]]): New Game reaches `tr07`, the F5 menu works, and a room jump to `tr08:0` loads `tr08`.
+* On Windows without the Steam client (gbe_fork, [[Workflow]] § Without the Steam client), with CI's MinGW DLL: every hook logs `ok`, the spawn log is written in `tr07`, and the warps to `tr08:0` and `tr08:9` (clamped to 0) load `tr08`.
 
 ## How it hooks into a SteamStub exe
 

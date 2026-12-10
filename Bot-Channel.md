@@ -61,7 +61,7 @@ Every message on `\\.\pipe\biorand-re0-bot` starts with a 16-byte `MessageHeader
 
 ## Snapshot Capture & Phases
 
-Snapshots are captured inside POD-only Windows SEH (`__try / __except`) guards from **both**:
+Snapshots are captured under POD-only SEH guards (`biorand::Guarded` in `src/loader/src/guard.h`: `__try / __except` under MSVC, a hand-registered x86 SEH frame under MinGW; see [Loader § Building](Loader#building)) from **both**:
 
 1. `cRoomPhaseMain::update` (`0xCE6BAC` / `0x608AD0`): drains room-playable queued debug setup actions, refreshes invincibility, and publishes the room snapshot.
 2. `sGameTool::move` (`0xCB4CB4 + 0x24 = 0xCB4CD8`, called late every frame at `0x67CF09`): runs across **every** game area and phase (startup, logos, title, menus, doors, loading, events, movies, pause, game over). When `cRoomPhaseMain` did not already publish in the current frame, `BotOnLateFrame()` advances `frameNumber` and wakes any `WaitNextFrame` caller; when `cRoomPhaseMain` already ran, `BotOnLateFrame()` refreshes UI/phase fields without double-incrementing `frameNumber`.
