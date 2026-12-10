@@ -25,7 +25,10 @@ dotnet test biorand-re0.slnx
   * `IntelOrca.Biohazard.BioRand.Common`'s `Graph.GenerateRoute` (`RouteFinder` / `RouteSolver`) is single-threaded and allocation-heavy across immutable state trees (hundreds of milliseconds per real-map seed).
   * Calling `Parallel.For` without `MaxDegreeOfParallelism` passes `int.MaxValue` replicas to .NET's `TaskReplicator`; combined with concurrent xUnit collections and single-heap Workstation GC, this triggers `PortableThreadPool` thread injection, stop-the-world Gen0/Gen2 GC thrashing, multi-GB RSS growth, and stalls on multi-core hosts.
   * `BioRand.RE0.Tests.csproj` enables `<ServerGarbageCollection>true</ServerGarbageCollection>` (DATAS in .NET 10), `SeedTestCollection` prevents overlapping multi-seed suites, and `SeedParallel` bounds workers via `Math.Clamp(Environment.ProcessorCount, 1, GCSettings.IsServerGC ? 8 : 4)`.
-* **Line endings on Windows.** With `core.autocrlf=true`, git checks `data/rooms/*.json` out with CRLF, and `RoomDataGameDataTests.Generator_IsDeterministic_AndMatchesCommittedRoomData` fails with `Differs: …data\rooms\…` for every room, because it compares bytes with the generator's LF output. The data is fine. Clone with `core.autocrlf=false` (or `input`), or convert those files to LF before running the test.
+* **Line endings on Windows.** `.gitattributes` forces LF for the committed JSON under `data/`, `src/BioRand.RE0/data/` and `test/BioRand.RE0.Tests/data/` ([#117](https://github.com/biorand/re0/issues/117)). A checkout made with `core.autocrlf=true` before that change keeps its CRLF copies even though `git status` is clean, and `RoomDataGameDataTests.Generator_IsDeterministic_AndMatchesCommittedRoomData` fails with `Differs: …data\rooms\…`. Neither `git checkout -- <file>` on its own nor `git add --renormalize` rewrites them. To refresh them:
+  1. List the affected files (the lines showing `w/crlf`): `git ls-files --eol -- data src/BioRand.RE0/data test/BioRand.RE0.Tests/data`
+  2. Save local edits first: `git status --short -- <file>` must print nothing. If it lists the file, commit it or copy your version outside the repo, because the next step discards uncommitted changes.
+  3. For each affected file, delete it and restore it: `rm <file>`, then `git checkout -- <file>`.
 
 ## In-game test harness
 
