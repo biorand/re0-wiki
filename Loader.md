@@ -203,6 +203,8 @@ start=<room>:<entry>
 
 Both warps use the same mechanism as the debug warp (see "How the warp works"). Without `start.ini`, nothing changes. Log lines start with `start:`.
 
+Step 1 runs every time `tr07` becomes playable, including after a debug or bot warp into `tr07`, so with a door-randomized seed installed a door sweep of `tr07` arrives in `pl0f:0` instead of the door's target (`OnStartRoom`, `room.cpp:363`; seen on Windows with seed 12401, [#124](https://github.com/biorand/re0/pull/124#issuecomment-7602222691)).
+
 ## Debug options (`biorand-debug.ini`)
 
 These are for automated in-game tests only. They are **off** unless `<game>\biorand-debug.ini` exists (before [#109](https://github.com/biorand/re0/issues/109): `<game>\biorand\debug.ini`), or the environment variable `BIORAND_DEBUG_INI` names an ini file. The environment variable only helps when you start `re0hd.exe` directly, because Steam does not pass the environment on. The file is **never read from a mod**, so no seed or other mod can turn these options (or the [[Bot Channel]]) on. Seed zips never contain it anyway: `ModBuilder.AddFile` refuses any file named `biorand-debug.ini`. The harness writes and deletes the file (`Set-Re0Debug`, `Clear-Re0Debug`, `boot-new-game.ps1 -Warp`, see [[Workflow]]).
