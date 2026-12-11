@@ -23,7 +23,7 @@ item_box=typewriter
 allow_leave=0
 ```
 
-`item_box` is `none`, `typewriter` or `box` (anything else: `none`, with a log line). With `box`, the typewriter messages are not patched, and examining a box opens it ([[Item Box Model]] § Examine). Without `seed.ini` the box is off. Only seeds with a box carry `seed.ini` and the patched message archives; a `None` seed has neither.
+`item_box` is `none`, `typewriter` or `box`. Anything else means `none`, with a log line, even after an earlier valid line. `allow_leave` is `0`/`1` (or `false`/`true`, `no`/`yes`, `off`/`on`); anything else means `0`, with a log line. The parsing is `ParseSettings` in `itembox_logic.h`, unit-tested. With `box`, the typewriter messages are not patched, and examining a box opens it ([[Item Box Model]] § Examine). Without `seed.ini` the box is off. Only seeds with a box carry `seed.ini` and the patched message archives; a `None` seed has neither.
 
 ## How it works
 
@@ -40,7 +40,7 @@ The typewriter code (`0x57AD03` checks for an ink ribbon, item `0x37`) shows `co
 
 ### Messages (`commonmsg` in `msg_<lang>.arc`)
 
-The generator patches `nativePC\arc\message\msg_<lang>.arc` for every language whose archive is in the game folder (eng, fre, ger, ita, spa, jpn, chS, chT), entry `message\message_commonmsg_<lang>` (type `0x242BB29A`, `rGUIMessage`), and ships them in the seed (`src/BioRand.RE0/Mod/ItemBoxMessages.cs`). The game has a three-choice selector already: `<SEL Yes_No_Use>` shows Yes, No and message 99 ("Use", "Utiliser", "Verwenden", "Usa", "Usar", "使う", "使用", "使用").
+The generator patches `nativePC\arc\message\msg_<lang>.arc` for every language (eng, fre, ger, ita, spa, jpn, chS, chT). If any of the eight archives is missing from the game folder, generating fails with a user error that names them: a language left vanilla would show message 13 without a choice while the loader waits for one. It patches entry `message\message_commonmsg_<lang>` (type `0x242BB29A`, `rGUIMessage`), and ships them in the seed (`src/BioRand.RE0/Mod/ItemBoxMessages.cs`). The game has a three-choice selector already: `<SEL Yes_No_Use>` shows Yes, No and message 99 ("Use", "Utiliser", "Verwenden", "Usa", "Usar", "使う", "使用", "使用").
 
 | Message | Vanilla (eng) | Patched (eng) |
 |---------|---------------|---------------|
@@ -85,7 +85,7 @@ The box uses the inventory's partner bag view (the exchange screen). While the b
 | `0x5E1EBF` inventory open animation | `E8 AC A2 FF FF` `call 0x5DC170` (arg 4) | Box open: show the partner bag panel (`[menu+0x2CA]=1`, animation 1). |
 | `0x5E1EF6` inventory start | `FF 87 94 02 00 00` `inc [edi+0x294]` | Box open: allow exchanging (`[menu+0x28B]=0`, saved and restored), even when alone. |
 | `0x5E2F3A` change character | `80 BF CA 02 00 00 01` `cmp byte [edi+0x2CA],1` | Box open: the partner panel stays the box. |
-| `0x5D8D03` inventory close | `8B 46 60 6A 00` | Close the box (log `itembox: closed (n slots) [...]`) and restore the exchange state. |
+| `0x5D8D03` inventory close | `8B 46 60 6A 00` | Close the box (log `itembox: closed (n slots) [...]`). The exchange state at `[menu+0x28B]` is not written back: the game sets it again from its story flag (`0x5E7B0D`) the next time the menu opens. |
 | `0x5E4204` exchange: partner free slots | `E8 77 72 EF FF` `call 0x4DB480` | Putting a two-slot item on a box slot that has no free aligned pair: make room (insert two empty slots after the cursor's row, scrolling first when the cursor is on the last row). Logged as `itembox: made room for a two-slot item`. |
 | `0x5E40E3` exchange: shaft key check | `E8 A8 23 F4 FF` `call 0x526490` | The check that keeps the two Shaft Keys apart reads the partner (`ecx`), which is null when the box is used alone. Box open or no partner: skip it (`jmp 0x5E41AD`). |
 | `0x5E39A4` Leave: sound | `00 08 00 00` (imm of `push 0x800`) | Only with `allow_leave=0`: `0x805` (the fail sound). |
@@ -103,7 +103,7 @@ Useful functions and fields: `sPlayer` `*(0xDCBF3C)`, partner at `+0x3C`; `sItem
 * A two-slot item always starts on an even slot. If it would start on an odd one, the next one-slot item fills the gap first; if there is none, the last one-slot item before it moves to the end.
 * Stray fillers are dropped and every two-slot item gets its filler.
 
-The view is six slots from `top` (even). Scrolling down stops once the last item's row is the view's top row; neither direction wraps.
+The view is six slots from `top` (even). Scrolling down stops once the last item's row is the view's top row; neither direction wraps. Scrolling and closing first take into the box any change the game made in the view (`SyncFromView`), so they don't depend on the organize pass having run.
 
 ### New game
 
@@ -124,8 +124,8 @@ All little-endian. Empty slots may be in the list (re0box writes them); they are
 
 | Site | Original | What we do |
 |------|----------|------------|
-| `0x8B3755` read (memory stream over the file buffer) | `55 53 8D 4C 24 34 E8 A0 69 E4 FF` `push ebp(size); push ebx(buf); lea ecx,[esp+0x34]; call 0x6FA100` | The game read the whole file into `buf` (`ISteamRemoteStorage::FileRead`, vtable `+4`, size from `GetFileSize`, vtable `+0x30`). We parse what follows the vanilla 2,337,008 bytes and give the game only the vanilla size. |
-| `0x8B3AA1` write | `50 8B 07 8B CB FF D0` `push eax(name); mov eax,[edi]; mov ecx,ebx; call eax` (`FileWrite`, vtable `+0`, returns to `0x8B3AA8`) | When the game writes the vanilla size, write the vanilla data plus our block in one `FileWrite`. `ISteamRemoteStorage` is `[0xCB1458]`. |
+| `0x8B3755` read (memory stream over the file buffer) | `55 53 8D 4C 24 34 E8 A0 69 E4 FF` `push ebp(size); push ebx(buf); lea ecx,[esp+0x34]; call 0x6FA100` | The game read the whole file into `buf` (`ISteamRemoteStorage::FileRead`, vtable `+4`, size from `GetFileSize`, vtable `+0x30`). The file name is the game's own buffer at `[esp+0x7C]` here (built at `0x8B36A1`, `[esp+0x70]` before the three pushes). Only for `data0.bin`: we parse what follows the vanilla 2,337,008 bytes and give the game only the vanilla size. Another file is left alone (logged). |
+| `0x8B3AA1` write | `50 8B 07 8B CB FF D0` `push eax(name); mov eax,[edi]; mov ecx,ebx; call eax` (`FileWrite`, vtable `+0`, returns to `0x8B3AA8`) | When the game writes `data0.bin` with the vanilla size, write the vanilla data plus our block in one `FileWrite`. Any other write is passed on unchanged. `ISteamRemoteStorage` is `[0xCB1458]`. |
 | `0x6136D9` save slot | `69 FF 50 C8 01 00` `imul edi,edi,0x1C850` | `edi` = slot (0–19): the live box goes into that slot's box. |
 | `0x6127E1` load slot | `69 F6 50 C8 01 00` `imul esi,esi,0x1C850` | `esi` = slot: that slot's box becomes the live box. The game runs this for **every** slot when it reads `data0.bin` (at startup and again before loading), and last for the slot being loaded. |
 
@@ -134,6 +134,9 @@ Rules:
 * `item_box=none`: only the two read/write sites are installed. Whatever follows the vanilla data is kept byte for byte and written back on every save (log `itembox: wrote data0.bin: 2337008 + 172 bytes (kept as read)`). A re0box or BioRand box in a save is never lost by playing a `None` seed.
 * `item_box=typewriter`: an IBOX block is read; a save without one starts with empty boxes. If the bytes after the vanilla data are not a valid IBOX block, they are kept as they are, **no box data is written** (the log says so with `itembox: error:`), and the game still works.
 * A slot's box is kept when the game shows that slot as "No Data"; it is replaced the next time the slot is saved.
+* Loading a slot drops items with an id outside 1–180 or a negative count, with a log line, so a damaged or foreign block never reaches the bag code.
+* Why the save hooks are installed with `item_box=none` too: without them the game writes only the vanilla 2,337,008 bytes, so one save with a `None` seed would delete every box saved by a box seed (or re0box). The decisions (`ReadSave`, `TailToWrite` in `itembox_logic.h`) are unit-tested for both modes.
+* Patching is all or nothing. Every site is checked first; if writing one fails, the patches already written are put back and nothing is installed (a read hook without its write hook would drop the box data on the next save). With `item_box=typewriter` the log then says that the typewriter still offers the box (the seed's messages) but choosing it does nothing.
 
 ## re0box
 
@@ -155,7 +158,7 @@ In `biorand-debug.ini` ([[Loader]] § Debug options):
 
 ## Logging
 
-Every line starts with `itembox:`. At startup: `seed.ini from …`, `item_box=… allow_leave=…`, `installed 27 patches (item box and save data)` (or `installed 2 patches (save data pass-through only)`), or `error: unexpected code at 0x… (…)` and nothing installed. During play: `read save data; IBOX block with N non-empty boxes, M bytes after it`, `loaded from slot N (…) […]`, `new game, box emptied`, `typewriter choice …`, `opened`, `closed`, `saved to slot N`, `wrote data0.bin: 2337008 + N bytes (IBOX)`.
+Every line starts with `itembox:`. At startup: `seed.ini from …`, `item_box=… allow_leave=…`, `installed 27 patches (item box and save data)` (or `installed 2 patches (save data pass-through only)`), or `error: unexpected code at 0x… (…)` / `error: could not patch 0x… (…); undoing the N patches written, nothing installed`, then `error: the item box is not available: …` with a box seed. `unknown item_box '…'` and `unknown allow_leave '…'` for bad settings. During play: `read save data; IBOX block with N non-empty boxes, M bytes after it`, `read <file> (N bytes): not the save file, left alone`, `slot N: dropped M items with an unknown id or a negative count`, `loaded from slot N (…) […]`, `new game, box emptied`, `typewriter choice …`, `opened`, `closed`, `saved to slot N`, `wrote data0.bin: 2337008 + N bytes (IBOX)`.
 
 ## Verified in game (#129)
 
@@ -180,3 +183,11 @@ Jan 28 2025 build, gbe_fork, seed 129, room `tr04` (Cabin, typewriter zone `(259
 The debug bot's `LoadSlot` action is not a reliable way to test loading: once it started a new game instead. Loading from the title screen's Load Game was used.
 
 Forcing the train partner join out of order (setting flag 85 and warping into `tr0f` to run its join events) makes the game stop itself in its fatal-error routine `0x401F50` (it formats a message, then writes to address 0; WER reports `re0hd.exe+0x1F78`), with the item box on or off. Use the `pl0f:0` warp to get a partner instead.
+
+### After the review fixes (#140)
+
+Same build, gbe_fork, seed 129 (`Typewriter`), new game warped to `tr04`:
+
+* The first build of the fix gave the read hook an empty file name: the emitter's `lea ecx,[esp+disp8]` sign-extends, so `0x84` became `−0x7C`. With that bug the hook would have left `data0.bin` alone and read no boxes. `LeaEcxEsp` and `PushEspDisp` now use a 32-bit displacement above `0x7F` (unit-tested).
+* With the fix: `read save data (2337008 bytes, no box data)` at startup. The typewriter without a ribbon opens the box (`typewriter choice 1 (without ink ribbon): open the box`, `opened`, `closed`). With a ribbon, Yes saves to slot 0: `saved to slot 0`, then `wrote data0.bin: 2337008 + 84 bytes (IBOX)`.
+* `data0.bin` was restored from its backup afterwards (hash checked).
