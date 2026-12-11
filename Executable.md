@@ -24,6 +24,8 @@ The shipped exe is wrapped in **SteamStub Variant 3.1 (x86)**. [Steamless](https
 
 If your packed hash differs you have a different build: stop and check the build string.
 
+The unpacked hash can differ between Steamless runs: unpacking the same packed exe with Steamless 3.1.0.5 on Windows on 2026-12-11 gave `59c3ea8cdb2b7cbcb191afc8ca5ce767be188ca2ec876c3514b4c45b82964d3b`. Check the packed hash, not the unpacked one.
+
 Work on a **copy** of the exe, never inside the game folder. Never commit or upload the unpacked exe.
 
 **Windows**: `Steamless.CLI.exe re0hd.exe` → writes `re0hd.exe.unpacked.exe` next to it.
@@ -294,3 +296,27 @@ Statically verified in the unpacked Jan 28 2025 Steam `re0hd.exe` (image base `0
 Save/load screen (Jan 28 2025): dispatch `0x005D2A70`, load page `0x005D3520`, load worker `0x005D18F0` (calls `0x00613C40`), save worker `0x005D1D00` (calls `0x00613CB0`, or `0x00613CC0` when `sGameState+0x5C == 1`), confirm menu `0x005D36F0` (result `+0x3C8`: 3 load, 4 clear-save New Game, 5 Leech Hunter), read by the title in `0x005ECA90`. Until [#127](https://github.com/biorand/re0/pull/127) the bot channel's `LoadSlot` called `0x00613CC0` and mode 2, which is why it started a new game (#95).
 
 See [[Bot Channel]] for pipe protocol and client details, and [[References]] for links.
+
+## Co-op research addresses (Jan 28 2025 static analysis)
+
+Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, tables and what is inferred: [[Co-op]].
+
+| Address / Offset | What |
+|---|---|
+| `0x5177E0` | `uPlayer::swapThink(this, other, attach)`: swaps the think `unique_ptr` at unit `+0x67B8` (getter `0x533930`); `0x4FC7A0` swaps think state back, `0x4FB290` sets `think+0x04` owner |
+| `0x4EB980` | `sPlayer::swapSlots`: swaps `mCharPlayer[0]` (`+0x20`) and `[1]` (`+0x30`); getters controlled `0x4EC780`, partner `0x96CD30` |
+| `0xCCBBE8` / `0xCC99B8` | `cPlayerThink` (DTI `0xDCEBAC`, size `0xD0`) / `cPlayerSubThink` (DTI `0xDCEB7C`, size `0x1A0`) vtables; input getter at vtable `+0x50` (`0x4F9F10` channel 0, `0x4F4BE0` channel 1) |
+| `0x600630` | `sGamePad::getPlayerInput(channel)`: `+0xC24 + channel*8`, dummy `+0xC34` when input is off; channels built by `0x600AB0`, `0x600C50` |
+| `0x526B30` | `uCharaBase` move (vtable `+0x20`): non-player charas outside the current scene return early when game-state flags bit 14 is set; ends with the per-type update (vtable `+0xA4`) |
+| `0x61A2B0` / `0x61D7F0` | `sSceneInfo::getCurrentScene` / `setCurrentScene`; scenes `cScene*[4]` at `sSceneInfo+0x2DC70` |
+| `0x6534F0` | `uGameModel::setHideReason(bit, visible)` (`+0xFC8` mask → `cUnit+0x0C` `0x4000`) |
+| `*0xE2D434` | `sGameUnit*`: move lines at `+0x28` (stride `0x18`: flags, head), line count `+0x620`; pause-mode mask `+0x33D8D0`; `setPauseMode(mode, on)` `0x652CE0`, `isPauseMode` `0x652BC0`, line update `0x652BE0`; mode line masks `0xDB5EF0` (14 × 8 bytes) |
+| `0x8FB300` | `uCharaBase::getMoveLine` → `9` (all players and enemies) |
+| `0x51FA40` / `0x726EC0` | `sGameChara::create(type, id, flags)` / `sUnit::add(line, unit)` |
+| `0x60BF20` / `0x60C030` | `cRoomPhaseSubScreen` enter (pause modes 7, 8) / update; leave turns them off at `0x60C5B4` |
+| `0x684D90` / `0x684CF0` / `0xE2CCB0` | `MtRandom::next` (xorshift128) / `seed` / the global RNG state |
+| `0x6136D0` / `0x6127D0` | `cSaveManager` capture slot (game → record, no disk) / apply slot (file mirror → game) |
+| `0x59BA30`/`0x59B9A0`, `0x59D4A0`/`0x59D400`, `0x4DDDD0`/`0x4DDCE0`, `0x4ECBB0`/`0x4ECA20`, `0x404340`/`0x403430` | Save/load serialisers: `sFlag`, `sGameState`, `sItem`, `sPlayer`, `*0xDCBF38` |
+| `0x521AC0`, `0x521B00` | `uCharaBase` motion setters *(inferred)* |
+| `0x571890`, `0x56E180`, `0x5714C0`, `0x56F180` | Opcodes `Demo_Start`, `PlayMovie`, `EventExec`, `GameOver` |
+| `0xCE5100` / `0xD1E7B8` | `sGameNetwork` / `sNetwork` vtables (MT network layer, no P2P transport in this exe) |
