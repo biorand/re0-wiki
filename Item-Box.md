@@ -8,7 +8,7 @@ Later work: a box placed in rooms ([#132](https://github.com/biorand/re0/issues/
 
 | Config key | Values | Default | What |
 |------------|--------|---------|------|
-| `itembox/mode` | `None`, `Typewriter` | `None` | `None` is the vanilla game. `Typewriter`: every typewriter offers the box, with or without an ink ribbon. `ItemBoxMode` in `src/BioRand.RE0/Randomization/ItemBoxOptions.cs`, so more modes (e.g. `Box`, #132) can be added. |
+| `itembox/mode` | `None`, `Typewriter`, `Box` | `None` | `None` is the vanilla game. `Typewriter`: every typewriter offers the box, with or without an ink ribbon. `Box`: an item box (RE1HD's model) stands in every typewriter room and opens when examined; typewriters only save, as in vanilla. See [[Item Box Model]] (#132). `ItemBoxMode` in `src/BioRand.RE0/Randomization/ItemBoxOptions.cs`. |
 | `itembox/allow-leave` | `true`, `false` | `false` | Whether the inventory's Leave option still drops items on the floor while there is a box. Like re0box's `allowLeave`. |
 
 Shown on the General page, group "Item Box".
@@ -23,7 +23,13 @@ item_box=typewriter
 allow_leave=0
 ```
 
-`item_box` is `none` or `typewriter` (anything else: `none`, with a log line). Without `seed.ini` the box is off. Only seeds with a box carry `seed.ini` and the patched message archives; a `None` seed has neither.
+`item_box` is `none`, `typewriter` or `box` (anything else: `none`, with a log line). A `box` seed also lists every box, one line per room and variant:
+
+```
+box=<room id>,<minX>,<minZ>,<maxX>,<maxZ>,<minY>,<maxY>
+```
+
+The box's footprint in world coordinates and the heights between which a character's feet are kept out of it (the box's floor −20 to +60). Up to 64 lines. With `box`, the typewriter messages are not patched, and examining a box opens it ([[Item Box Model]] § Examine). Without `seed.ini` the box is off. Only seeds with a box carry `seed.ini` and the patched message archives; a `None` seed has neither.
 
 ## How it works
 

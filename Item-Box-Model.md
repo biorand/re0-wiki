@@ -2,7 +2,7 @@ The item box model from Resident Evil HD Remaster (RE1HD, Steam app 304240) in a
 
 ![The RE1HD item box in tr04, next to the typewriter](images/item-box-model/tr04.png)
 
-Status: the model renders in RE0 rooms. Collision, the examine prompt, the `Box` setting, the placement in every typewriter room and the key logic are not done yet (see [What is left](#what-is-left)).
+Status: the `Box` item box mode is done ([#143](https://github.com/biorand/re0/pull/143)). The box, at half size, stands in every typewriter room and its variants. Examining it opens the item box, and the loader keeps the characters out of it. The key logic and the lid animation are not done yet (see [What is left](#what-is-left)).
 
 ## RE1HD's files in RE0
 
@@ -80,9 +80,88 @@ The box then renders with RE0's standard shading. Without a material whose name 
 | `model\na\na1f\na1f` | `.mrl` | built as above |
 | `model\na\na1f\na1f` | `.mod` | RE1HD `ido012.mod`, unchanged |
 
-The seed has to be generated with an RE1HD install: the files are Capcom's and are not in the repository.
+The seed has to be generated with an RE1HD install: the files are Capcom's and are not in the repository. BioRand reads them from the folder in the **`RE1HD_GAME_DIR`** environment variable (`Re0RandomizerOptions.Re1hdGamePath`). Without it, generating a `Box` seed fails with a user error.
+
+### Half size
+
+At full size the box (140 × 91 × 85) is bigger than a typewriter desk. BioRand halves it (`ItemBoxModel.DefaultScale = 0.5`, `ScaleModel`); the vertices stay as they are:
+
+* the header's bounding sphere and box (`+0x40`, `+0x50`, `+0x60`);
+* each bone's length and offset (bone info, 24 bytes per bone) and the translation of its local matrix;
+* each bone's vertex **decode matrix** (the third 64-byte matrix array after the bone info): its three axes and its offset. Vertex positions are 16-bit values that this matrix turns into model space, so scaling it scales the mesh;
+* the group's bounding sphere and, for each mesh, the 144-byte record after the meshes (sphere, box, matrix translation, extent).
+
+Scaling by a power of two is exact: scaling the result by 2 gives back the original bytes. The half box renders and lights like the full one. Its footprint is about 70 × 50 (`ItemBoxPlacement.HalfLength = 35`, `HalfDepth = 25`).
+
+## Collision
+
+Obstacles have **no collision with the characters**, for every `Param5` tried (`0x00`, `0x07`, `0x08`): Rebecca, teleported into the box, walked out of it. Where the game's own crates block the characters must come from elsewhere (likely the room's collision, `.sbc`; not checked).
+
+So the loader keeps the characters out (`src/loader/src/itembox.cpp`). `seed.ini` lists every box (see [[Item Box]] § `seed.ini`). Once per frame, for the controlled character and the partner, if a character's feet are inside a box's footprint grown by 22 (`kBoxKeepOut`), the loader puts the character back. It first restores the previous z, then the previous x, then both, so the character slides along the box. It never pushes a character through a nearby wall.
+
+| Address | What |
+| --- | --- |
+| `0xCB4CB4 + 0x24` | `sGameTool` vtable slot `move`, called once per frame in the game. The loader puts its hook in the slot and calls the old value first, which keeps it compatible with the bot hook in the same slot. |
+| `0xDCBF3C` | `sPlayer`; `+0x2C` the controlled unit, `+0x3C` the partner. |
+| unit `+0x40` | position (world: room-local plus the scene's `translation`). |
+| unit `+0xFF4` | `cScene*`; `+0x0C` its room id, `+0x08` the base room (for variants). |
+
+## Examine
+
+### Examine zone (`scene\event\<room>b.evc2`)
+
+Examining something means the player's forward probe hits a zone of the room's `b` event collision (`scene\event\<room>b`, `.evc2`, [[Collision Format]]). The game's zones lie on the examined object itself. BioRand adds one zone, an axis-aligned box of 12 triangles, around the item box. It is the footprint plus 10 on each side, from the floor −10 to +10.
+
+The file is XFS 15.1. `ItemBoxRooms.WriteEventCollision` writes it with the template's header and class schema. It round-trips all 550 shipped `evc2` files byte for byte. The data after the schema (at `0x18 + [0x14]`):
+
+```
+object header: u16 classIndex*2+1, u16 objectId, u32 size (bytes after this field)
+object 0  rEventCollision: u32 1 (mData), <object 1>, u32 1 (mQuality), s32 quality
+object 1  MtArray:         u32 1, u8 mAutoDelete, u32 N (mpArray), <objects 2..N+1>
+object 2+ EventCollisionDataMesh: u32 triangleCount, triangle[48]: 3 × (f32 x, y, z, f32 w)
+```
+
+Header `+0x08` is the object count (`N + 2`). An empty zone is a mesh with no triangles.
+
+Variant scene archives (e.g. `tr1c` of `tr04`) each have their own `b.evc2` but share the room script. The box zone gets the same index in all of them: the largest zone count among them. The others are padded with empty zones.
+
+### Trigger (room script)
+
+The room script (`.bes2`, [[Room Script Format]]) gets one trigger: condition `2` (examine zone), `Param1` = the zone index. Its target is two new instructions at the end of the bytecode, `save_point (id | 0x80)` and `exit`. `id` is the room's own typewriter save point (each typewriter room's script has exactly one `save_point` operand). The script must be the same in every variant archive, and BioRand checks this.
+
+### Loader: `save_point` with `0x80`
+
+`save_point` (handler `0x57A9D0`, operand byte at `[esp+0xB]`) runs the typewriter. At `0x57AC6E` (`C7 47 10 00 00 80 3F`, `mov dword [edi+0x10],1.0`) it starts the "There is a typewriter" prompt. The loader patches it:
+
+* With bit `0x80` clear, the original runs: the typewriter saves as in vanilla.
+* With bit `0x80` set, the loader clears the bit and jumps to the "Yes" path at `0x57AE02`. That path stores the save point in `sSaveManager+0x28` and asks for room phase 6 at `0x57AE36`. The loader's existing hook there (from #129) turns phase 6 into phase 5, the item box screen, when the box was asked for.
+
+Logged: `itembox: box examined (save point N)`.
+
+## Placements
+
+One box per typewriter room, at the same room-local spot in the room's variants (`ItemBoxRooms.Placements`). The spots were chosen on top-down maps of each room's floor (`.sbc`), doors, entries, items and examine zones, against a wall, away from doors, items and other zones, and without cutting a path. Turned means the box's long side runs along z (yaw π/2).
+
+| Room | Variants | Position (local) | Turned |
+| --- | --- | --- | --- |
+| `bt04` | | (265, 0, 220) | yes |
+| `ch05` | `ch17`, `ch18`, `ch19` | (640, 0, 130) | |
+| `ch0d` | | (220, 0, 305) | |
+| `ch0f` | | (190, 0, 100) | |
+| `dm03` | | (340, 0, 100) | yes |
+| `dm05` | | (220, 0, 50) | |
+| `pl01` | `pl1a` | (440, 475, 165) | yes |
+| `pl07` | | (480, 0, 360) | |
+| `pl20` | | (50, 0, 450) | yes |
+| `sh00` | `sh0a`, `sh29` | (690, 0, 1200) | yes |
+| `sh0b` | `sh22`, `sh23`, `sh24` | (230, 0, 1200) | |
+| `tr04` | `tr1c` | (165, 0, 180) | yes |
+
+In the mod (`ModBuilder.ItemBoxes`): an obstacle record per room and variant in `locfix00`, after BioRand's own edits to it. Each scene archive of these rooms gets the zone and the trigger, on top of any door patch.
 
 ## Verified in game
+
+### The model
 
 Jan 28 2025 RE0 build, gbe_fork, new game warped to `tr04`, box record in `locfix00` room 4 at (200, 0, 120), yaw 0, `Param5` `0x08`:
 
@@ -91,9 +170,20 @@ Jan 28 2025 RE0 build, gbe_fork, new game warped to `tr04`, box record in `locfi
 * RE1HD's `.mod` with `na02`'s `.mrl` renders as checkerboard; `na02`'s `.mod` with RE1HD's `.mrl` (remapped or not) does not load.
 * **No collision:** Rebecca walks through the box.
 
+### `Box` mode
+
+Jan 28 2025 build, gbe_fork, seed 132 with `itembox/mode` `Box`, new game, each room warped to with the debug options:
+
+* The loader logs `item_box=box allow_leave=0 boxes=22`, 25 patches and `box collision (sGameTool::move): ok`.
+* In all 12 base rooms, examining the box logs `box examined` and opens the item box screen.
+* The typewriter asks "Record data? Yes / No" as in vanilla.
+* The box is seen from the room's cameras in every room. In `bt04` it is in front of the desk, in `pl07` at the edge of the camera, and in `sh0b` small, under a far camera.
+* Walking into the box from each side, Rebecca stops at its edge.
+
+Not tried in game: the variant rooms (the same files are checked by the tests) and Billy as the partner walking into the box.
+
 ## What is left
 
-* Collision: the obstacle has none. Options: a room collision (`.sbc`) block, or the crate's collision if it comes from the obstacle type.
-* Examine: open the box when the player examines it (an examine zone or a loader hook), and the lid animation (`motion\ido\ido012`, perhaps as an `ia` obstacle, which loads a motion).
-* `Box` in the **Item box** setting: place the box in every typewriter room, and typewriters no longer open it.
-* Key logic: box rooms instead of typewriter rooms (#131).
+* The lid animation (`motion\ido\ido012`, perhaps as an `ia` obstacle, which loads a motion).
+* Collision from the room (`.sbc`) instead of the loader, so that enemies and the camera see it too.
+* Key logic: the box rooms are the typewriter rooms, and the generator does not use the item box yet (#131).
