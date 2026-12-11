@@ -81,7 +81,7 @@ The box then renders with RE0's standard shading. Without a material whose name 
 | `model\ia\ia7f\ia7f` | `.mod` | RE1HD `ido012.mod`, at half size (below) |
 | `motion\ia\ia7f\ia7f` | `.lmt` | RE1HD `motion\ido\ido012`, its two motions swapped ([Lid animation](#lid-animation)) |
 
-The seed has to be generated with an RE1HD install: the files are Capcom's and are not in the repository. BioRand reads them from the folder in the **`RE1HD_GAME_DIR`** environment variable (`Re0RandomizerOptions.Re1hdGamePath`). Without it, generating a `Box` seed fails with a user error.
+The seed has to be generated with an RE1HD install: the files are Capcom's and are not in the repository. BioRand reads them from the folder in the **`RE1HD_GAME_DIR`** environment variable (`Re0RandomizerOptions.Re1hdGamePath`). Without it, generating a `Box` seed fails with a user error that says to pick the `Typewriter` or `None` item box. The agent (`biorand-re0 agent`) takes the folder as `--re1hd` (default `RE1HD_GAME_DIR`). It checks for `nativePC\arc\id\e_rom\room\r_106\r_106.arc` at start-up and logs whether it can make `Box` seeds. A missing RE0 `na02.arc` (the source of the materials) is also a user error.
 
 ### Half size
 
@@ -136,7 +136,7 @@ object 2+ EventCollisionDataMesh: u32 triangleCount, triangle[48]: 3 × (f32 x, 
 
 Header `+0x08` is the object count (`N + 2`). An empty zone is a mesh with no triangles.
 
-Variant scene archives (e.g. `tr1c` of `tr04`) each have their own `b.evc2` but share the room script. The box zone gets the same index in all of them, and the others are padded with empty zones. The index is the largest zone count among them, or higher if a vanilla examine trigger already names that zone (`ItemBoxRooms.GetFreeZoneIndex`).
+Variant scene archives (e.g. `tr1c` of `tr04`) each have their own `b.evc2` but share the room script. The box zone gets the same index in all of them, and the others are padded with empty zones. The index is the largest zone count among them, or higher if a vanilla trigger already names that zone (`ItemBoxRooms.GetFreeZoneIndex`). Every condition whose `Param1` is a zone counts (`EventScriptConditionType.UsesEventZone`: examine, use item in zone, and the others), except `Param1 = 0xFFFFFFFF`, which means anywhere in the room.
 
 Some scripts have examine triggers for zones that their collision doesn't have. `pl07` has zones 0–6, and its trigger for zone 7 shows "A coffee pot and a glass. Both are empty." With the box at zone 7, examining the box ran both triggers: the message came first, and the box opened only after it was closed. The box in `pl07` now uses zone 8.
 
@@ -165,6 +165,10 @@ exit
 * With bit `0x80` set, the loader clears the bit and jumps to the "Yes" path at `0x57AE02`. That path stores the save point in `sSaveManager+0x28` and asks for room phase 6 at `0x57AE36`. The loader's existing hook there (from #129) turns phase 6 into phase 5, the item box screen, when the box was asked for.
 
 Logged: `itembox: box examined (save point N)`.
+
+The Yes path from `0x57AE02` to the phase request at `0x57AE36` is straight-line code. It reads the save point from `[esp+0xB]` (`[esp+0xF]` after its `push ebx`), stores it in `sSaveManager+0x28` and calls `0x610E00`. Jumping into it from the examine site leaves nothing unset.
+
+If re0box's loader is installed, BioRand's typewriter choice hook stays off, and that includes the jump above. In `Box` mode the loader then patches `0x57AC6E` on its own (`InstallBoxSavePointFallback`, only if the site still has its vanilla bytes). The patch is `and byte [esp+0xB],0x7F` followed by the original `mov`. The box then still opens the typewriter's save prompt for its own save point, instead of a save point that doesn't exist. In `Typewriter` mode the choice trampoline is built only for that mode.
 
 ## Lid animation
 
