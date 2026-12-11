@@ -81,7 +81,7 @@ The box then renders with RE0's standard shading. Without a material whose name 
 | `model\ia\ia7f\ia7f` | `.mod` | RE1HD `ido012.mod`, at half size (below) |
 | `motion\ia\ia7f\ia7f` | `.lmt` | RE1HD `motion\ido\ido012`, its two motions swapped ([Lid animation](#lid-animation)) |
 
-The seed has to be generated with an RE1HD install: the files are Capcom's and are not in the repository. BioRand reads them from the folder in the **`RE1HD_GAME_DIR`** environment variable (`Re0RandomizerOptions.Re1hdGamePath`). Without it, generating a `Box` seed fails with a user error that says to pick the `Typewriter` or `None` item box. The agent (`biorand-re0 agent`) takes the folder as `--re1hd` (default `RE1HD_GAME_DIR`). It checks for RE1HD `nativePC\arc\room\st01\r100.arc` at start-up and logs whether it can make `Box` seeds. A missing RE0 `na02.arc` (the source of the materials) is also a user error.
+The seed has to be generated with an RE1HD install: the files are Capcom's and are not in the repository. BioRand reads them from the folder in the **`RE1HD_GAME_DIR`** environment variable (`Re0RandomizerOptions.Re1hdGamePath`). Without it, generating a `Box` seed fails with a user error that says to pick the `Typewriter` or `None` item box. `Box` is local-only. A `Box` seed carries a model and textures built from RE1HD's files, which must not reach players who don't own that game. The cloud agent (`biorand-re0 agent`) builds its randomizer with `OfferBox = false`. The configuration then offers only `None` and `Typewriter`, the agent refuses a `Box` request with a user error, and it ignores `RE1HD_GAME_DIR`. A player makes `Box` seeds with `biorand-re0 generate` and their own RE1HD install. A missing RE0 `na02.arc` (the source of the materials) is also a user error.
 
 ### Half size
 
@@ -168,7 +168,7 @@ Logged: `itembox: box examined (save point N)`.
 
 The Yes path from `0x57AE02` to the phase request at `0x57AE36` is straight-line code. It reads the save point from `[esp+0xB]` (`[esp+0xF]` after its `push ebx`), stores it in `sSaveManager+0x28` and calls `0x610E00`. Jumping into it from the examine site leaves nothing unset.
 
-Without the item box hooks, the boxes' scripts still run `save_point (id | 0x80)`, and the game would keep `0x81`–`0x8D` as the save's location. That happens if re0box is loaded, if the game code differs, or if the install failed. In that case, in `Box` mode, the loader patches only `0x57AC6E`, and only if the site still has its vanilla bytes (`InstallBoxSavePointFallback`). The patch is `and byte [esp+0xB],0x7F`, then the original `mov`. Examining a box is then the room's typewriter, with its own save point. The typewriter choice trampoline is built only in `Typewriter` mode.
+Without the item box hooks, the boxes' scripts still run `save_point (id | 0x80)`, and the game would store `0x81`–`0x8D` as the save's location. That happens if re0box is loaded, if the game code differs, or if the install failed. In that case, in `Box` mode, the loader masks the flag where the Yes path reads the save point (`InstallBoxSavePointFallback`, only if `0x57AE02` still has its vanilla bytes `53 8A 5C 24 0F`). The trampoline is `push ebx; mov bl,[esp+0xF]; and bl,0x7F; jmp 0x57AE07`. It installs once; re0box doesn't patch that address. Masking at the prompt site (`0x57AC6E`) is not enough: `save_point` reads its operand into `[esp+0xB]` again every frame (`call 0x57CCC0` at `0x57A9E7`). On the later frames, `[edi+0x38]==1` jumps to `0x57AC75`, past the prompt site, and Yes then reads the unmasked byte. (Found by emulating the handler in the review of #143.) With the fallback, examining a box is the room's typewriter, with its own save point. The typewriter choice trampoline is built only in `Typewriter` mode.
 
 ## Lid animation
 
@@ -202,7 +202,7 @@ One box per typewriter room, at the same room-local spot in the room's variants 
 | `ch05` | `ch17`, `ch18`, `ch19` | (640, 0, 130) | |
 | `ch0d` | | (220, 0, 305) | |
 | `ch0f` | | (190, 0, 100) | |
-| `dm03` | | (340, 0, 100) | yes |
+| `dm03` | | (140, 0, 210) | yes |
 | `dm05` | | (220, 0, 50) | |
 | `pl01` | `pl1a` | (440, 475, 165) | yes |
 | `pl07` | | (480, 0, 360) | |
@@ -210,6 +210,12 @@ One box per typewriter room, at the same room-local spot in the room's variants 
 | `sh00` | `sh0a`, `sh29` | (690, 0, 1200) | yes |
 | `sh0b` | `sh22`, `sh23`, `sh24` | (230, 0, 1200) | |
 | `tr04` | `tr1c` | (165, 0, 180) | yes |
+
+### Reachability
+
+The boxes are solid, so each spot must leave the room as usable as it was. `ItemBoxReachabilityTests` checks this on the committed room data (`data/rooms`, no game needed). It uses a walk model: character centres on a 5-unit grid, at least 26 from every wall segment of the box's floor level and from the box's footprint, flooded out from the room's entries. A zone (door, typewriter, examine) counts as usable from a centre within 26 + 35 of it; the examine probe (`0x50A880`) reaches the radius plus 35 ahead. With the box in place, every zone that was usable must stay usable. Every pickup must stay as close to the nearest centre (or within 61), and no entry or enemy may be inside the footprint plus 26.
+
+The first `dm03` spot, (340, 0, 100), stood between the room and the typewriter desk (zone 2, x 387–440). The model gave the same numbers as the review: the typewriter could not be used, the Ink Ribbon's nearest spot went from 32 to 82, and the Eliminator record at (325, 0, 124) was inside the box. The box now stands against the shelf wall at (140, 0, 210). Verified in game: examining it opens the box (save point 4), and the typewriter works from the old spot.
 
 In the mod (`ModBuilder.ItemBoxes`): an obstacle record per base room in `locfix00` (variants spawn it too), after BioRand's own edits to it. Each scene archive of these rooms gets the zone and the trigger, on top of any door patch.
 
