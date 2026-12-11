@@ -23,13 +23,7 @@ item_box=typewriter
 allow_leave=0
 ```
 
-`item_box` is `none`, `typewriter` or `box` (anything else: `none`, with a log line). A `box` seed also lists every box, one line per room and variant:
-
-```
-box=<room id>,<minX>,<minZ>,<maxX>,<maxZ>,<minY>,<maxY>
-```
-
-The box's footprint in world coordinates and the heights between which a character's feet are kept out of it (the box's floor −20 to +60). Up to 64 lines. With `box`, the typewriter messages are not patched, and examining a box opens it ([[Item Box Model]] § Examine). Without `seed.ini` the box is off. Only seeds with a box carry `seed.ini` and the patched message archives; a `None` seed has neither.
+`item_box` is `none`, `typewriter` or `box` (anything else: `none`, with a log line). With `box`, the typewriter messages are not patched, and examining a box opens it ([[Item Box Model]] § Examine). Without `seed.ini` the box is off. Only seeds with a box carry `seed.ini` and the patched message archives; a `None` seed has neither.
 
 ## How it works
 

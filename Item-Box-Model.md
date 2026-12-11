@@ -2,7 +2,7 @@ The item box model from Resident Evil HD Remaster (RE1HD, Steam app 304240) in a
 
 ![The RE1HD item box in tr04, next to the typewriter](images/item-box-model/tr04.png)
 
-Status: the `Box` item box mode is done ([#143](https://github.com/biorand/re0/pull/143)). The box, at half size, stands in every typewriter room and its variants. Examining it opens the lid, then the item box, and the lid closes again afterwards. The loader keeps the characters out of the box. The key logic is not done yet (see [What is left](#what-is-left)).
+Status: the `Box` item box mode is done ([#143](https://github.com/biorand/re0/pull/143)). The box, at half size, stands in every typewriter room and its variants. Examining it opens the lid, then the item box, and the lid closes again afterwards. The game's own obstacle collision keeps the characters out of the box: the loader adds the box to the game's table of obstacle collision boxes. The key logic is not done yet (see [What is left](#what-is-left)).
 
 ## RE1HD's files in RE0
 
@@ -40,7 +40,7 @@ RE0 places fixed objects (crates, the train's props) as `uObstacle` units: arran
 
 So obstacle subtype `n < 0x20` loads `nativePC\arc\game\na\na<n>\na<n>.arc` and its resource `model\na\na<n>\na<n>` (`.mod`, with the `.mrl` of the same path). The game ships `na02`–`na07`, `na09`, `na0a`–`na0c`, `na11`, `na12` (`na10` is placed but has no archive). Subtypes `0x13`–`0x1F` are free. BioRand first used `na1f`; the box is now an animated `ia` obstacle (see [Lid animation](#lid-animation)). When the model in the archive does not load, the game asks for the loose file `nativePC\model\na\na<n>\na<n>.mod` (seen in the loader's file log, about five times) and the unit spawns without a model.
 
-`locfix00` positions are room-local (without the room's `translation`), like the other arrange tables. Parameter byte 5 (`Param5`) is `0x07` on the pushable crates and `0x08` or `0x00` on the fixed ones; with `0x08` the `na02` crate renders and the box too. The record spawns as `kind=object` in the loader's spawn log.
+`locfix00` positions are room-local (without the room's `translation`), like the other arrange tables. Parameter byte 5 (`Param5`) is `0x07` on the pushable crates and `0x08` or `0x00` on the fixed ones; with `0x08` the `na02` crate renders and the box too. It holds the obstacle's collision flags (see [Collision](#collision)); the box uses `0x00`. The record spawns as `kind=object` in the loader's spawn log.
 
 ## Materials
 
@@ -96,16 +96,28 @@ Scaling by a power of two is exact: scaling the result by 2 gives back the origi
 
 ## Collision
 
-Obstacles have **no collision with the characters**, for every `Param5` tried (`0x00`, `0x07`, `0x08`): Rebecca, teleported into the box, walked out of it. Where the game's own crates block the characters must come from elsewhere (likely the room's collision, `.sbc`; not checked).
+An obstacle's collision with the characters is not in its archive (the `na`/`ia` archives hold only the model, its materials and motions). It is a box in the obstacle's own space, from one of two tables in the exe, by the obstacle's subtype. The setup at `0x4E6CB0` (called from `0x4E6E50`) reads the obstacle's flags at unit `+0x67A0`, which come from `Param5`:
 
-So the loader keeps the characters out (`src/loader/src/itembox.cpp`). `seed.ini` lists every box (see [[Item Box]] § `seed.ini`). Once per frame, for the controlled character and the partner, if a character's feet are inside a box's footprint grown by 22 (`kBoxKeepOut`), the loader puts the character back. It first restores the previous z, then the previous x, then both, so the character slides along the box. It never pushes a character through a nearby wall.
-
-| Address | What |
+| Flags | Collision |
 | --- | --- |
-| `0xCB4CB4 + 0x24` | `sGameTool` vtable slot `move`, called once per frame in the game. The loader puts its hook in the slot and calls the old value first, which keeps it compatible with the bot hook in the same slot. |
-| `0xDCBF3C` | `sPlayer`; `+0x2C` the controlled unit, `+0x3C` the partner. |
-| unit `+0x40` | position (world: room-local plus the scene's `translation`). |
-| unit `+0xFF4` | `cScene*`; `+0x0C` its room id, `+0x08` the base room (for variants). |
+| `& 0x08` | None: the setup returns at once, and the collision code (`0x53E3A0`, `0x543860`) skips the obstacle. |
+| `& 0x07` | Table 1 at `0xD88DF8`, the pushable crates: 16-byte entries `s32 subtype, f32 x, y, z` (sizes; x and z are halved into `+0x6880`). Subtypes `0x02`–`0x07`, `0x09`–`0x0C`, `0x58`. With `& 0x04` the crate can be pushed. |
+| none of `0x0F` | Table 2 at `0xD88EB8`: 32-byte entries `s32 subtype, f32 max.x, min.x, max.y, min.y, max.z, min.z, u8 shape` (shape at `+0x1C`, then 3 bytes of padding), ended by subtype `-1`. 22 entries, all `ia` obstacles except `na0d`. Up is −y: `ia22` is 103 × 201 × 5 (`max (51.5, 0, 2.5)`, `min (−51.5, −201, −2.5)`). Shape is 4 on all but `ia42` (2) and `ia45` (0). |
+
+The setup copies the entry to unit `+0x68B0` (max) and `+0x68C0` (min), the shape to `+0x68A2`, and sets `+0x67A4` to 12. `0x4E72A0` then turns the box into 12 world points at `+0x67C8` with the unit's matrix. The collision code takes an obstacle only if bit `shape` is set in the mask its caller passes.
+
+A subtype in neither table has no collision, whatever `Param5` is. That was the box at first (`na1f`, then `ia7f`): Rebecca walked through it with `0x00`, `0x07` and `0x08`.
+
+So the loader adds the box to table 2 (`src/loader/src/itembox.cpp`, `item_box=box` only). It copies the game's 22 entries, appends one for subtype `0x9F`, ends the copy with `-1`, and points the setup at the copy:
+
+| Address | Original | Patched |
+| --- | --- | --- |
+| `0x4E6DA0` | `83 3D B8 8E D8 00 FF` `cmp dword [0xD88EB8], -1` | `cmp dword [copy], -1` |
+| `0x4E6DA7` | `BF B8 8E D8 00` `mov edi, 0xD88EB8` | `mov edi, copy` |
+
+The box's entry is the half-size model: `max (35, 0, 21)`, `min (−35, −43, −25)`, shape 4. The record's `Param5` is `0x00`. The game then blocks the box like any other obstacle, for every character it applies obstacle collision to.
+
+Before this, the loader kept the characters out itself: once a frame (`sGameTool::move`, vtable slot `0xCB4CB4 + 0x24`) it put Rebecca and Billy back out of the footprints listed in `seed.ini` as `box=` lines. Both the hook and the lines are gone.
 
 ## Examine
 
@@ -206,19 +218,27 @@ Jan 28 2025 RE0 build, gbe_fork, new game warped to `tr04`, box record in `locfi
 * The box renders with its textures next to the typewriter (screenshot above), from `na17` and from `na1f`.
 * RE0's own `na02` renamed to `na13` renders (the archive and the renaming work).
 * RE1HD's `.mod` with `na02`'s `.mrl` renders as checkerboard; `na02`'s `.mod` with RE1HD's `.mrl` (remapped or not) does not load.
-* **No collision:** Rebecca walks through the box.
+* **No collision:** Rebecca walks through the box (its subtype is in neither collision table, [Collision](#collision)).
 
 ### `Box` mode
 
 Jan 28 2025 build, gbe_fork, seed 132 with `itembox/mode` `Box`, new game, each room warped to with the debug options:
 
-* The loader logs `item_box=box allow_leave=0 boxes=22`, 25 patches and `box collision (sGameTool::move): ok`.
+* The loader logs `item_box=box allow_leave=0 boxes=22`, 25 patches and `box collision (sGameTool::move): ok`. (That build still had the loader's keep-out; see [Collision](#collision).)
 * In all 12 base rooms, examining the box logs `box examined` and opens the item box screen.
 * The typewriter asks "Record data? Yes / No" as in vanilla.
 * The box is seen from the room's cameras in every room. In `bt04` it is in front of the desk, in `pl07` at the edge of the camera, and in `sh0b` small, under a far camera.
 * Walking into the box from each side, Rebecca stops at its edge.
 
-Not tried in game: Billy as the partner walking into the box.
+Not tried in game: Billy as the partner walking into the box, and enemies. They go through the same obstacle collision code.
+
+### Collision
+
+Same build and seed, `tr04` (box at world x 2530–2580, z 145–215), loader keep-out off. Rebecca is teleported to (2625, 180), beside the box, and walks into it for 3 s:
+
+* With the box in the collision table she stops at x = 2606, at the box's edge (the edge plus the character's radius) and slides along it. Again from (2625, 97).
+* With the same loader, but the entry's subtype changed so that it never matches, she walks to x = 2552, into the box.
+* With the final build (no keep-out code, no `box=` lines): she stops at x = 2606, and examining the box from (2606, 180) opens the lid and the item box (`box examined (save point 1)`); the lid closes after it.
 
 ### Lid
 
@@ -231,5 +251,4 @@ Same build and seed, after the changes above:
 
 ## What is left
 
-* Collision from the room (`.sbc`) instead of the loader, so that enemies and the camera see it too.
 * Key logic: the box rooms are the typewriter rooms, and the generator does not use the item box yet (#131).
