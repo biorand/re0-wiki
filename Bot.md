@@ -2,7 +2,7 @@
 
 Bot v0 ([#96](https://github.com/biorand/re0/issues/96), step 4 of [[Room Data and Bot Plan]]) is a door sweeper. It plays the game through the loader's [[Bot Channel]]: for every door of a room it warps to an entry, walks Rebecca to the door's trigger zone with tank controls, presses F, and checks that she arrives in the room and at the entry the door should lead to. It is `tools/bot/Bot` (C#, .NET 10) and needs nothing but `data/rooms/` ([[Room Data Format]]), a running game and, for a seed, its spoiler JSON.
 
-Bot v1 (explorer, playthroughs, [#97](https://github.com/biorand/re0/issues/97)) builds on the same pieces.
+Bot v1 (explorer, playthroughs, [#97](https://github.com/biorand/re0/issues/97)) builds on the same pieces. Its first part is the [playthrough](#playthrough) mode: it plays a whole seed from its spoiler, walking every door and taking every key, without warps.
 
 ## Running it
 
@@ -104,6 +104,79 @@ After a softlock the bot waits for any playable room; if there is none, the rema
 
 `door-sweep.json` (`format: 1`): `summary` (`doors`, `pass`, `failures`, `warnings`, `skipped`, `notRun`, `remaining` (doors still to run, including second attempts), `launches`, `lostControlAfter`, `crashes`, `byOutcome`, `aborted`, `abortReason`) and `results[]` with `room`, `scene` (the scene actually loaded, e.g. a `bgchange` variant), `door`, `binding`, `expected` (`<room>:<entry>` or `sealed`), `vanilla`, `randomized`, `hasRequirements`, `outcome`, `arrived`, `fromEntry`, `spawnError`, `arrivalError`, `teleported`, `recoveries`, `frames` (game frames for the door, warp to settle), `navFrames`, `cinematicFrames` (`movieActive` or `eventActive`), `menuFrames` (paused room loop: messages, prompts, menus), `loadingFrames` (door animation and loading), `pathLength` (the smoothed route), `gridPathLength` (the A* route through cell centres), `travelled`, `skipPresses`, `messagePresses`, `wallMs`, `detail`, `lostControl`, `stuck`, `launch` and `attempts`. `door-sweep.md` starts with `## Door sweep`, lists broken doors, doors not verified, and a table of all doors.
 
+## Playthrough
+
+`playthrough` plays a seed from its start room to its end room, the route the playthrough checker proves, with no warps, teleports or given items. Start it once the seed's start sequence is over and the player stands in the start room (same game setup as above: loader, `bot=1`, `-TankControls`).
+
+```powershell
+dotnet run --project tools/bot/Bot -c Release -- route --spoiler out/biorand-re0-21249-spoiler.json
+dotnet run --project tools/bot/Bot -c Release -- playthrough --spoiler out/biorand-re0-21249-spoiler.json --out out/playthrough --trace out/playthrough/trace.txt
+dotnet run --project tools/bot/Bot -c Release -- playthrough --spoiler out/biorand-re0-21249-spoiler.json --from-step 7 --out out/playthrough
+```
+
+* `route` prints the step list without the game (`--json` for JSON).
+* `playthrough` runs the steps in order and writes `playthrough.md` and `playthrough.json` to `--out`. It stops at the first step that does not pass and prints `resume: --from-step N`.
+* `--from-step N` starts at step N. The player must already stand in that step's room (checked against the snapshot), with the items the earlier steps took.
+
+### Where the route comes from
+
+The seed's map is rebuilt from the spoiler (`SeedLayout.FromSpoiler`, `src/BioRand.RE0/Randomization/SeedLayout.cs`): the vanilla map, the seed's `rooms`, `start` and `doors`, and `items` for the placements. A randomizable door side of a seed room that `doors` does not list was connected back to its vanilla target, with its requirements cleared, so the rebuild needs only the door pool (`DoorRules`). The randomizer builds its own map with the same function (`DoorRandomizer.BuildSeedMap`). A test checks that the rebuilt map serializes the same as the generator's map for 120 seeds.
+
+The `PlaythroughChecker` (moved from the tests to `src/BioRand.RE0/Randomization/`) plays that map and records `Events` next to its log: `Enter` (room, the room it was entered from, the map door id, and `reversed` when the door is listed only on the entered room's side), `PickUp`, `Flag`, `NoReturn`, `Split`, `Drop`. The checker tests and the bot read the same events.
+
+`RoutePlanner` (`tools/bot/Bot/Playthrough/`) turns them into steps:
+
+| Step | Text | Expected |
+|---|---|---|
+| `Walk` | `Walk sh13/0 -> ch0e:0` | landing room and entry |
+| `UseKey` | `UseKey pl17/1 [102,127] -> pl20:0` | the door's key items in a bag; landing; consumable keys leave the bag |
+| `Pickup` | `Pickup ch0e/0 item 96` | the item reaches a bag |
+| `Puzzle` | `Puzzle ch06 [96] -> flag chamber-sterilized` | always unplannable (where to use the items, or how an event sets the flag, is not in the room data) |
+| `SwitchPartner` | `SwitchPartner billy` | `controlledChar` changes (debug `SwitchCharacter`) |
+| `NoReturn` | `NoReturn pl20/2 -> pl18:0` | landing; every room behind is left |
+
+* Rooms are entered in the checker's order, each through the door the checker used. Between them the bot walks the shortest way over doors already opened. Keys are taken as soon as the bot stands in their room. A door's first use with item requirements is a `UseKey`.
+* Fixed key locations (e.g. `ch0e/104`) are visited only for an item something on the route needs, and puzzles (`Puzzle`) only for a flag a door or key needs; a needed fixed key's own requirements count as needed too. Every needed flag gets a `Puzzle` step, with or without items (`floodgate`, `lab-power` and the ladders have none).
+* Map door ids are the `doorId`s of `data/rooms` (checked for every door randomizer room). A door listed only on the other side is found by its target.
+* Each step is checked against the room data: the door has a plan and a path from the entry the bot comes in by, and the item has a standing cell reachable from that entry. Otherwise the step carries `unplannable` and its reason. The bot stops there; do the step by hand and resume with `--from-step N+1`.
+
+Seed 21249 (`doors/randomize`, `doors/rooms` 0.5) is 43 steps. Its rooms come in the checker's order sh13 → ch0e → sh04 → sh08 → sh01 → dm03 → sh16 → sh0f → sh17 → ch0f → pl06 → pl21 → ch06 → pl17 → sh03 → pl20 → pl18, with keys ch0e/0 (96), sh08/8 (127), sh01/5 (99), pl17/2 (102) and pl20/2 (100). One step is unplannable: Microfilm A at `sh01/5` lies on sh01's raised floor (level 1, y 80), and no walk-grid cell joins it to the main floor (the stairs are not in the grid). Over 60 seeds at 0.5 and 30 at 1.0, 19 of 3323 steps are unplannable: raised-floor pickups (`sh01/5`, `sh10/3`, `sh0d/2`, `sh02/0`, `sh1a/2`) and the `chamber-sterilized` puzzle.
+
+### Pickups
+
+`PickupPlanner` takes the item's position from the snapshot's `pickups[]` (same item id, nearest the room data position, current room first), or from `data/rooms` `pickups[].pos`. Script pickups (`scriptPickups[]`, location 100 and up) use their trigger zone like a door. Goal cells are the walkable cells on the item's floor level within 45 units of the item, or within the nearest cell's distance plus 19 (items on tables are up to 99 units from the grid). The bot walks there, faces the item, presses F, presses F through the take prompt (default Yes), and checks that a bag holds one more of the item. It tries 3 times (straight, a step forward, a step back).
+
+* A full bag (no empty slot in the controlled character's 6; keys do not stack) is `Error` "bag full", before walking.
+* An item missing from a non-empty `pickups[]` is `Unreachable` (`spawnFlag` in the detail when the room data has one: `pl17` items appear with flag 159).
+* Routes cross floor levels where a cell is walkable on both levels and the two levels' `minY`..`maxY` ranges meet within 5 units (`PathPlanner.FindPathAcrossLevels`), when the goal is not reachable on its own level. A balcony over a floor does not join it.
+* The bot does not track which character carries a key. A step whose key is only in the partner's bag says so in its detail and goes ahead.
+
+### Watchdog
+
+Every step runs under a `StepWatchdog` that sees every snapshot:
+
+* frame budget 18000 frames (5 min, events included) and wall-clock budget 10 min;
+* no progress for 900 frames: progress is a state the step has not been in yet (room, entry, 25-unit cell, 30° heading bucket, bag contents, controlled character, message open) or a message page accepted (`messagePhase` 2/4 to anything else). Frames with `eventActive`/`movieActive`, `doorActive` or `RoomLoading` do not count;
+* the same action (a door, an item) pressed more than 3 times without progress;
+* `deadActive` ends the step as `Error` "the character died";
+* a message that reopens is still caught by the door sweeper's cap of 24 presses.
+
+### Outcomes and exit codes
+
+| Outcome | Meaning |
+|---|---|
+| `Pass` | The step did what it expects (landing, bag) |
+| `WrongTarget` | A door led elsewhere or to another entry, or the player left the room on the way to an item |
+| `Unreachable` | Unplannable, the door or item could not be reached, F did nothing, the item is not in the room, or the player is not in the step's room |
+| `Stuck` | Watchdog, no control, or a message that never closes |
+| `Error` | Bag full, a key item missing before `UseKey`, death, the bot channel failed, or the game is not in the start room |
+
+Exit code 0: all steps passed; 1: `WrongTarget` or `Unreachable`; 4: `Stuck`; 5: `Error`; 2: usage. On any step that does not pass, `playthrough-dump-NNN.json` goes next to the report: the step, its result, the watchdog counters, the last 120 snapshots (room, position, yaw, message, event, door, death and bag fields) and the last 400 trace lines.
+
+`playthrough.json`: `totalSteps`, `fromStep`, `completed`, `stoppedAt`, `resumeFrom`, `exitCode`, `summary` and `results[]` (`index`, `kind`, `step`, `outcome`, `arrived`, `detail`, `frames`, `wallMs`, `bags`, `dump`).
+
+Not run in the live game yet (as of [PR #145](https://github.com/biorand/re0/pull/145)); everything above is checked in the simulator.
+
 ## Planner coverage (Jan 28 2025 data)
 
 Of the 245 canonical doors, `plan --all` finds a route from an entry for 238; 7 are skipped: `tr06/3` (`UseItemInZone`), `ch01/2`, `ch03/3`, `ch0d/5` (Hookshot `DirectUseItem`), `ch20/0` and `ch20/1` (`RoomEntry`), and `ch00/3` (the church doors: zone 2 units deep, no walkable cell near it on the ground floor).
@@ -115,6 +188,7 @@ Of the 245 canonical doors, `plan --all` finds a route from an entry for 238; 7 
 * `SimulatedGame` is an `IBotGame` with tank physics from `TankSteering.Model` on the real walk grids (walk, run, back, standing and moving turn rates, the turn wind-up, the Back + Space quick turn, wall sliding), messages that pause the room loop and take input after 6 frames, a 900-frame arrival movie that Esc skips, door triggers from `data/rooms` (an F probe 55 units ahead, walk-in zones), warps, teleports, messages that only F closes, use-key prompts, the constant message fields of the live game, redirected, sealed, softlocking and crashing doors, event rooms, arrival scripts that move the character, entries and arrivals that leave no control, and camera-relative controls.
 * `FakeLoaderServer` answers the RBOT protocol over anonymous pipes from that simulation, so a sweep runs through `ChannelBotGame`, `BotGameplayClient` and `BotDebugSetupClient` byte for byte.
 * `SweepBenchmarkTests` runs the 40 train-room doors in simulation twice (nearest entry, and farthest entry to exercise running, curves and quick turns) and fails when success drops or mean / p95 frames per door rise more than 2% over the last `simulated` line of `tools/bot/benchmarks.jsonl`, or the stuck count rises. A change that makes the bot faster appends a new line.
+* `RoutePlannerTests`, `SeedLayoutTests`, `PickupPlannerTests`, `StepWatchdogTests` and `PlaythroughRunnerTests` cover the playthrough: the seed 21249 route and its spoiler rebuild, door ids, plannability over 90 seeds, stand cells, the watchdog rules, and the whole 21249 route in the simulator (seed door redirects, keys at their room data positions, a use-key prompt at `pl17/1`) with resume, a looping take prompt, a full bag, a missing item, a wrong door and a long event. The simulator models items on the floor (snapshot `pickups[]`, take prompt, bag slots) and `SwitchCharacter` for them.
 * `DoorSweepTests` covers the walk grid, planner and steering conventions, spoiler overlays, each outcome, restarts and `--resume` merging (crash and softlock retries), the report files, the CLI, and a sweep of all 245 canonical doors in simulation (no failures).
 
 ## Live results
