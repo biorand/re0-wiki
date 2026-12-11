@@ -42,7 +42,7 @@ Since [#115](https://github.com/biorand/re0/pull/115) ([#99](https://github.com/
 * Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`; all triggers defer without latching while `.text` is still encrypted.
 * Build check: the loader scans the exe's non-executable sections for `MasterRelease `. The Jan 28 2025 exe contains `MasterRelease Jan 28 2025 16:45:59`. If the build differs, the loader shows a message box once the game runs, still forwards DirectInput, and does nothing else.
 * Under Wine it works with `WINEDLLOVERRIDES="dinput8=n,b"`, with the unmodified exe started by the gbe_fork Steam emulator. Tested in [[Linux and Wine]] (#5).
-* At startup (in `DllMain`, before the file hooks go in) the loader loads the mods (see [Mods](#mods)). During deferred init it applies `patches.dat` from the mods (if any) and then loads `*.asi` files in the game folder.
+* At startup (in `DllMain`, before the file hooks go in) the loader loads the mods (see [Mods](#mods)). During deferred init it applies `patches.dat` from the mods (if any), loads `*.asi` files in the game folder, and then installs the [[Item Box]] code patches (`InstallItemBox`, `itembox.cpp`).
 
 ## Mods
 
@@ -67,6 +67,7 @@ Installing a seed (extract into the game folder, overwrite) replaces `mods\biora
 | `nativePC\<path>` | Replaces `<game>\nativePC\<path>` (whole files, e.g. `nativePC\arc\arrange\loctbl.arc`, `nativePC\arc\scene\tr02.arc`). |
 | `patches.dat` | [Memory patches](#memory-patches). |
 | `start.ini` | [Seed start room](#seed-start-room-startini). |
+| `seed.ini` | Loader settings of the seed: the item box (`item_box`, `allow_leave`), see [[Item Box]]. |
 | anything else | Ignored by the loader. A seed has `biorand-re0.json` (seed, config, version) and `log.txt` (spoiler log) here. |
 
 **Load order.** Mods load in name order: case-insensitive (ASCII), with names that differ only in case ordered ordinally, so the order never depends on the file system. A later mod wins on the same file, and every such conflict is logged: `mods: conflict: nativePC\arc\x.arc is in a.zip and b; using b`. This applies to `patches.dat` and `start.ini` too: only the last mod's file is used, they are not merged. A zip and a folder with the same base name are two mods (`biorand` sorts before `biorand.zip`).
@@ -166,7 +167,7 @@ Written to the game folder and truncated at each start. Each line has the second
 
 (Illustrative; the numbers vary. At the next start with the same zip, `mods: biorand.zip: cache is up to date` replaces the two extraction lines.)
 
-Lines you can grep for: `exe build:`, `mods:` (mod list, cache, conflicts, errors), `mod file:` (the first 200 files the mods provide), `warning:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `spawn:` (debug spawn log), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
+Lines you can grep for: `exe build:`, `mods:` (mod list, cache, conflicts, errors), `mod file:` (the first 200 files the mods provide), `warning:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `itembox:` ([[Item Box]]), `spawn:` (debug spawn log), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
 
 ## Room tracking (always on)
 
@@ -217,7 +218,8 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` are ignore
 | `warp_list` | `<room>:<entry>,...` | Each press of the warp key warps to the next room in the list, looping. Only while a room is being played and the game window has focus. |
 | `warp_key` | virtual-key code | Default `0x78` (F9). |
 | `warp_delay_ms` | ms | Default 1500. |
-| `give` | `<item id>[:<count>]`, repeatable | In the first room, puts the item in Rebecca's first empty bag slot (`sItem+0x20`, see [[Item IDs]]). One-slot items only. |
+| `give` | `<item id>[:<count>]`, repeatable | In the first room, puts the item in Rebecca's bag (`sItem+0x20`, see [[Item IDs]]) with the game's bag add (`0x4DB4C0`), so two-slot items work too. |
+| `box_items` | `<item id>[:<count>],...` | In the first room, fills the [[Item Box]] (fillers are added after two-slot items). Ignored when the seed has no box. |
 | `spawn_log` | `0` or `1` | Default `1`: log each room's records and spawned units ([Spawn log](#spawn-log-debug-only)). |
 | `spawn_log_delay_ms` | ms | Default 1000: how long a room must have been playable before its spawn log. |
 | `menu` | `0` or `1` | Default `1`: the in-game debug menu ([[Debug Menu]]). |
