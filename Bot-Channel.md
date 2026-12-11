@@ -107,6 +107,19 @@ Pick **Control Type: Original** in Game Setup (`boot-new-game.ps1 -TankControls`
 - **`BotDebugSetupClient`**: separate test-setup client for automated scenario fixtures (`WarpRoomAsync`, `TeleportAsync`, `GiveItemAsync`, `SetBagSlotAsync`, `EquipSlotAsync`, `ClearBagAsync`, `SetFlagAsync`, `SaveSlotAsync`, `LoadSlotAsync`, `SwitchCharacterAsync`, `SetHpAsync`, `SetInvincibleAsync`, `SetTeamModeAsync`, `SetSpeedMultiplierAsync`).
   - **Teleport caveat**: `Teleport` writes raw world `(x, y, z)` coordinates directly to `cUnit + 0x40` with no collision or floor-height snapping; callers must pass a valid walkable floor position so the unit does not fall below room geometry.
 
+### SaveSlot / LoadSlot (Jan 28 2025)
+
+`SaveSlot N` (in a playable room) sets `sSaveManager+0x28` (savePoint) from the room and calls `0x00613CB0(slot, 0)`: `cSaveManager` op 3. Handler `0x00613080` writes slot N to the save file; on success `sSaveManager+0x24 = N`.
+
+`LoadSlot N` ([#127](https://github.com/biorand/re0/pull/127)) does what the title's Load Game does:
+1. `0x00613C40(slot)` (op 5, `ret 4`, one argument). Handler `0x00612E30` reads and validates the file, applies slot N and sets `sSaveManager+0x24 = N`.
+2. Once the save manager is idle with result 0, and `sSaveManager+0x24 == N`, and the slot is not a clear save (record `+0x04 == 0x0C`): `0x0059D530(sGameState, record[+0x08] != 0)`.
+3. `sGameState::setMode(1)` (`0x00A891F0`), then `sArea::changeArea(aInGameStart = 0x00DCBFE4)`. Mode 1 (`0x00405460`) applies the slot again and continues the game.
+
+`LoadSlot` is accepted only on the title screen and one at a time; otherwise the channel replies `Rejected` (-4) with "LoadSlot is only allowed on the title screen" or "a LoadSlot is already in progress". The `Ok` ack means the load was queued. A failed read, a clear save, leaving the title, or the 15 s timeout logs one loader line and leaves the game on the title. Loading a never-used slot is untested.
+
+Before #127, `LoadSlot` called `0x00613CC0` (op 4, a copy-save that overwrites slot N with slot `[+0x24]`) and mode 2 (New Game from a clear save), so it started a new game and could overwrite a save (#95).
+
 ## PowerShell Harness (`tools/Re0Harness.psm1`)
 
 Because the loader clears injected bot input as soon as the pipe client disconnects, keep a persistent session open with `Connect-Re0Bot` (reused by `Get-Re0Snapshot`, `Send-Re0Input`, and `Send-Re0DebugAction`), or pass `-HoldMs` to `Send-Re0Input`:
