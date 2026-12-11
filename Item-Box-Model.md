@@ -215,7 +215,11 @@ One box per typewriter room, at the same room-local spot in the room's variants 
 
 The boxes are solid, so each spot must leave the room as usable as it was. `ItemBoxReachabilityTests` checks this on the committed room data (`data/rooms`, no game needed). It uses a walk model: character centres on a 5-unit grid, at least 26 from every wall segment of the box's floor level and from the box's footprint, flooded out from the room's entries. A zone (door, typewriter, examine) counts as usable from a centre within 26 + 35 of it; the examine probe (`0x50A880`) reaches the radius plus 35 ahead. With the box in place, every zone that was usable must stay usable. Every pickup must stay as close to the nearest centre (or within 61), and no entry or enemy may be inside the footprint plus 26.
 
-The first `dm03` spot, (340, 0, 100), stood between the room and the typewriter desk (zone 2, x 387–440). The model gave the same numbers as the review: the typewriter could not be used, the Ink Ribbon's nearest spot went from 32 to 82, and the Eliminator record at (325, 0, 124) was inside the box. The box now stands against the shelf wall at (140, 0, 210). Verified in game: examining it opens the box (save point 4), and the typewriter works from the old spot.
+The first `dm03` spot, (340, 0, 100), stood between the room and the typewriter desk (zone 2, x 387–440). The model gave the same numbers as the review: the typewriter could not be used, the Ink Ribbon's nearest spot went from 32 to 82, and the Eliminator record at (325, 0, 124) was inside the box. The test also fails if the flood finds no spot, or if a wall runs through a box (touching one is fine).
+
+`tr04` has the least margin: with a radius of 34 or more, its box cuts off the room's west strip (Green Herb 45 → 120, Investigation Orders 45 → 100). The in-game radius is about 26, so re-check `tr04` if that estimate goes up.
+
+The box now stands against the shelf wall at (140, 0, 210). Verified in game: examining it opens the box (save point 4), and the typewriter works from the old spot.
 
 In the mod (`ModBuilder.ItemBoxes`): an obstacle record per base room in `locfix00` (variants spawn it too), after BioRand's own edits to it. Each scene archive of these rooms gets the zone and the trigger, on top of any door patch.
 
