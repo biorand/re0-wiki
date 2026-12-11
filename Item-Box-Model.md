@@ -2,7 +2,7 @@ The item box model from Resident Evil HD Remaster (RE1HD, Steam app 304240) in a
 
 ![The RE1HD item box in tr04, next to the typewriter](images/item-box-model/tr04.png)
 
-Status: the `Box` item box mode is done ([#143](https://github.com/biorand/re0/pull/143)). The box, at half size, stands in every typewriter room and its variants. Examining it opens the item box, and the loader keeps the characters out of it. The key logic and the lid animation are not done yet (see [What is left](#what-is-left)).
+Status: the `Box` item box mode is done ([#143](https://github.com/biorand/re0/pull/143)). The box, at half size, stands in every typewriter room and its variants. Examining it opens the lid, then the item box, and the lid closes again afterwards. The loader keeps the characters out of the box. The key logic is not done yet (see [What is left](#what-is-left)).
 
 ## RE1HD's files in RE0
 
@@ -38,7 +38,7 @@ RE0 places fixed objects (crates, the train's props) as `uObstacle` units: arran
 | `0x4E4C40` | Builds the paths of obstacle model `id` (stack argument 1) into a 0x200-byte buffer: `id < 0x20` → `na\na%02x\na%02x` (`0xCC80A8`); otherwise `ia\ia%02x\ia%02x` (`0xCC80BC`) and `motion\ia\ia%02x\ia%02x` (`0xCC80D0`) with `id - 0x20`. Then `arc\game\%s` (`0xCBA46C`) and `model\%s` (`0xCBA478`). |
 | `0x4E6C8B`, `0x4E806C` | Its two callers (`push 2`, `push 0x70`). |
 
-So obstacle subtype `n < 0x20` loads `nativePC\arc\game\na\na<n>\na<n>.arc` and its resource `model\na\na<n>\na<n>` (`.mod`, with the `.mrl` of the same path). The game ships `na02`–`na07`, `na09`, `na0a`–`na0c`, `na11`, `na12` (`na10` is placed but has no archive). Subtypes `0x13`–`0x1F` are free; BioRand uses **`na1f`**. When the model in the archive does not load, the game asks for the loose file `nativePC\model\na\na<n>\na<n>.mod` (seen in the loader's file log, about five times) and the unit spawns without a model.
+So obstacle subtype `n < 0x20` loads `nativePC\arc\game\na\na<n>\na<n>.arc` and its resource `model\na\na<n>\na<n>` (`.mod`, with the `.mrl` of the same path). The game ships `na02`–`na07`, `na09`, `na0a`–`na0c`, `na11`, `na12` (`na10` is placed but has no archive). Subtypes `0x13`–`0x1F` are free. BioRand first used `na1f`; the box is now an animated `ia` obstacle (see [Lid animation](#lid-animation)). When the model in the archive does not load, the game asks for the loose file `nativePC\model\na\na<n>\na<n>.mod` (seen in the loader's file log, about five times) and the unit spawns without a model.
 
 `locfix00` positions are room-local (without the room's `translation`), like the other arrange tables. Parameter byte 5 (`Param5`) is `0x07` on the pushable crates and `0x08` or `0x00` on the fixed ones; with `0x08` the `na02` crate renders and the box too. The record spawns as `kind=object` in the loader's spawn log.
 
@@ -72,13 +72,14 @@ The box then renders with RE0's standard shading. Without a material whose name 
 
 ## The box archive
 
-`nativePC\arc\game\na\na1f\na1f.arc`:
+`nativePC\arc\game\ia\ia7f\ia7f.arc` (obstacle subtype `0x9F`):
 
 | Entry | Type | From |
 | --- | --- | --- |
 | `model\ido\ido012\ido012_00_NM`, `_BM`, `_MM` | `.tex` | RE1HD, unchanged |
-| `model\na\na1f\na1f` | `.mrl` | built as above |
-| `model\na\na1f\na1f` | `.mod` | RE1HD `ido012.mod`, unchanged |
+| `model\ia\ia7f\ia7f` | `.mrl` | built as above |
+| `model\ia\ia7f\ia7f` | `.mod` | RE1HD `ido012.mod`, at half size (below) |
+| `motion\ia\ia7f\ia7f` | `.lmt` | RE1HD `motion\ido\ido012`, its two motions swapped ([Lid animation](#lid-animation)) |
 
 The seed has to be generated with an RE1HD install: the files are Capcom's and are not in the repository. BioRand reads them from the folder in the **`RE1HD_GAME_DIR`** environment variable (`Re0RandomizerOptions.Re1hdGamePath`). Without it, generating a `Box` seed fails with a user error.
 
@@ -123,11 +124,26 @@ object 2+ EventCollisionDataMesh: u32 triangleCount, triangle[48]: 3 × (f32 x, 
 
 Header `+0x08` is the object count (`N + 2`). An empty zone is a mesh with no triangles.
 
-Variant scene archives (e.g. `tr1c` of `tr04`) each have their own `b.evc2` but share the room script. The box zone gets the same index in all of them: the largest zone count among them. The others are padded with empty zones.
+Variant scene archives (e.g. `tr1c` of `tr04`) each have their own `b.evc2` but share the room script. The box zone gets the same index in all of them, and the others are padded with empty zones. The index is the largest zone count among them, or higher if a vanilla examine trigger already names that zone (`ItemBoxRooms.GetFreeZoneIndex`).
+
+Some scripts have examine triggers for zones that their collision doesn't have. `pl07` has zones 0–6, and its trigger for zone 7 shows "A coffee pot and a glass. Both are empty." With the box at zone 7, examining the box ran both triggers: the message came first, and the box opened only after it was closed. The box in `pl07` now uses zone 8.
 
 ### Trigger (room script)
 
-The room script (`.bes2`, [[Room Script Format]]) gets one trigger: condition `2` (examine zone), `Param1` = the zone index. Its target is two new instructions at the end of the bytecode, `save_point (id | 0x80)` and `exit`. `id` is the room's own typewriter save point (each typewriter room's script has exactly one `save_point` operand). The script must be the same in every variant archive, and BioRand checks this.
+The room script (`.bes2`, [[Room Script Format]]) gets one trigger: condition `2` (examine zone), `Param1` = the zone index. Its target is new instructions at the end of the bytecode (`ItemBoxRooms.AddExamineTrigger`):
+
+```
+PlayerPause; CharPause                      ; the characters wait for the lid
+anim_settype2 0x70, 0x9F, 1, 0, 0.0, 61.0   ; close motion: only makes it the current motion
+anim_settype2 0x70, 0x9F, 0, 0, 0.0, 0.0    ; open the lid
+anim_WaitType 0x70, 0x9F                    ; until the motion ends
+CharContinue; PlayerContinue
+save_point id | 0x80                        ; the item box; the script goes on when it closes
+anim_settype2 0x70, 0x9F, 1, 0, 0.0, 0.0    ; close the lid
+exit
+```
+
+`id` is the room's own typewriter save point (each typewriter room's script has exactly one `save_point` operand). The script must be the same in every variant archive, and BioRand checks this.
 
 ### Loader: `save_point` with `0x80`
 
@@ -137,6 +153,28 @@ The room script (`.bes2`, [[Room Script Format]]) gets one trigger: condition `2
 * With bit `0x80` set, the loader clears the bit and jumps to the "Yes" path at `0x57AE02`. That path stores the save point in `sSaveManager+0x28` and asks for room phase 6 at `0x57AE36`. The loader's existing hook there (from #129) turns phase 6 into phase 5, the item box screen, when the box was asked for.
 
 Logged: `itembox: box examined (save point N)`.
+
+## Lid animation
+
+RE0's animated props are obstacles too: subtype `0x20 + n` loads `nativePC\arc\game\ia\ia<n>\ia<n>.arc` with `model\ia\ia<n>\ia<n>` and the motion list `motion\ia\ia<n>\ia<n>` (`0x4E4C40`). The game ships `ia01`–`ia74`, with gaps. BioRand uses **`ia7f`** (subtype `0x9F`). Room scripts play an obstacle's motions by entity type and subtype. For example, `tr03` opens `ia02` with `anim_settype2 112, 34, 2, 0, 0, 0` (bytes `0045 70 22 0002 0000 00000000 00000000`) and waits with `anim_WaitType 112, 34` (`004B 00000070 22`).
+
+RE1HD's `motion\ido\ido012` loads in RE0 unchanged: an LMT of the same version (`0x43`), header `"LMT\0", u16 0x43, u16 count, u32 offset[count]`, motions of 0x40 bytes (`u32 trackOffset, u32 trackCount, u32 frameCount, s32 loopFrame, …`). It has two motions with two tracks each: the root, and the rotation of bone 3, the lid. Rotations don't change with the half-size model. Its motion 0 **closes** the lid (62 frames, starting open); motion 1 **opens** it (65 frames, starting closed).
+
+What the game does with an obstacle's motions:
+
+| Where | What |
+| --- | --- |
+| spawn | A new obstacle shows the first frame of motion 0 and doesn't play it. With RE1HD's order the box stood open. |
+| `anim_settype2` (opcode `0x45`, handler `0x579A90`) | Finds the unit (`0x40FFC0`, type and subtype), then plays the motion through `0x521AC0` → `0x4144D0`. It does nothing if the motion is the unit's current one (`word [unit+0x4A4]`) or not below the list's motion count (`[[unit+0xEF4]+0x68]+6`). |
+| `anim_WaitType` (opcode `0x4B`) | Waits until the unit's motion has ended. If the motion was never started, it waits forever. |
+
+So BioRand swaps the two entries of the LMT's offset table (`ItemBoxModel.BuildMotion`): motion 0 opens and starts closed, so the box stands closed. A new box's current motion is 0, though, so the first "open" would be ignored and `anim_WaitType` would hang. That is why the trigger asks for "close" just before. Both instructions run in the same frame, so the close motion is never seen, and "open" is then a change. After the box closes, "close" plays. The next time, "close" is already the current motion and its request does nothing.
+
+The opcode handlers are in a table of 12-byte entries; the handler is the third dword, at `0xCD5BA4 + (opcode − 0x51) × 12` (`save_point` `0x51` → `0x57A9D0`).
+
+### One box per base room
+
+The game spawns a base room's `locfix` records in its variants too, and no vanilla variant has records of its own. At first BioRand added a record per variant: `tr04` then spawned two boxes (`tr04` and `tr1c`), and `ch05`/`sh0b` spawned four. `anim_settype2` moves only the first one, so the lid seemed not to move. The record now goes in the base room only.
 
 ## Placements
 
@@ -157,7 +195,7 @@ One box per typewriter room, at the same room-local spot in the room's variants 
 | `sh0b` | `sh22`, `sh23`, `sh24` | (230, 0, 1200) | |
 | `tr04` | `tr1c` | (165, 0, 180) | yes |
 
-In the mod (`ModBuilder.ItemBoxes`): an obstacle record per room and variant in `locfix00`, after BioRand's own edits to it. Each scene archive of these rooms gets the zone and the trigger, on top of any door patch.
+In the mod (`ModBuilder.ItemBoxes`): an obstacle record per base room in `locfix00` (variants spawn it too), after BioRand's own edits to it. Each scene archive of these rooms gets the zone and the trigger, on top of any door patch.
 
 ## Verified in game
 
@@ -180,10 +218,18 @@ Jan 28 2025 build, gbe_fork, seed 132 with `itembox/mode` `Box`, new game, each 
 * The box is seen from the room's cameras in every room. In `bt04` it is in front of the desk, in `pl07` at the edge of the camera, and in `sh0b` small, under a far camera.
 * Walking into the box from each side, Rebecca stops at its edge.
 
-Not tried in game: the variant rooms (the same files are checked by the tests) and Billy as the partner walking into the box.
+Not tried in game: Billy as the partner walking into the box.
+
+### Lid
+
+Same build and seed, after the changes above:
+
+* `tr04`: before examining, the lid is closed. Pressing examine pauses Rebecca: holding a direction moves her nowhere. The lid rises over about a second, and the item box opens when it is up (about 1.2 s after the press). After the box closes, the lid comes down. A second examine works the same way.
+* The spawn log shows one box (`type=0x70 sub=159`) in each room. Before the fix, `tr04` showed two.
+* All 12 rooms: examining opens the item box (`pl07` too, with the box at zone 8).
+* Warping to the variant ids `tr1c`, `sh0a`, `ch17` and `pl1a` gives one box each, and examining it opens the item box. The harness reports the base room's code there, so it is not certain that the variant's own scene was loaded.
 
 ## What is left
 
-* The lid animation (`motion\ido\ido012`, perhaps as an `ia` obstacle, which loads a motion).
 * Collision from the room (`.sbc`) instead of the loader, so that enemies and the camera see it too.
 * Key logic: the box rooms are the typewriter rooms, and the generator does not use the item box yet (#131).
