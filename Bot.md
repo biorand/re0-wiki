@@ -44,6 +44,16 @@ In a seed check, `tools/verify-seed.ps1 -DoorSweep` runs it in extra launches an
 5. **Arrive**: wait until the room is playable again, then compare the snapshot's scene, `roomId` and `entryIndex` with the expected target, and the position on the **first frame of the new room** with that entry's `pos` (`arrivalError`). Arrival scripts often move the character later (`tr0c/1` → `tr06:2` plays a movie and moves Rebecca 660 units), so the position is not taken from the playable frame.
 6. **Settle**: wait until the character takes input again (up to 1200 frames). A movie or skippable event gets Esc on its first frame and a message F; when the room is playable but the character does not turn, Esc goes in at once and again every 10 frames (arrival scenes of `tr07/1` and `tr0f/0` end on one Esc). If it never does, the door keeps its result with `lostControl: true` and the launch ends (exit 3): the warps broke a story event and only a restart recovers the game.
 
+### Waiting out events ([#124](https://github.com/biorand/re0/pull/124))
+
+Every wait above (warp, walk, door press, event room, arrival, settle) is **event-aware**: frames with `eventActive` or `movieActive` set do not count against the wait's own limit, so a long unskippable scene is waited out instead of being reported as a softlock. The Rebecca-meets-Billy scene after `tr07/1` (about 3300 frames, `eventSkippable = 0` until its last frames) is the case that needed it. Bounds:
+
+* One wait skips at most `MaxWaitFrames` (7200) event frames; past that the door is `Softlock` with "event did not end N frames after …" (the end of the arrival, the door press, the warp, the walk interruption).
+* One walk skips at most `MaxWaitFrames` event frames in total, so a trigger that re-arms its event cannot keep the walk going; it then fails with "event time cap of 7200 frames reached during the walk".
+* The teleport fallback is not used while an event plays ("no teleport during an event"); the door is `Unreachable`.
+* Timeouts after an event count from the end of the event ("no control N frames after the event ended").
+* Inside an unskippable event, F goes in only when a page waits for a press: `messagePhase` 2 or 4 and no live choice (`requestChoice = 0` with `choiceCount > 0`). `choiceCount` keeps its value after a yes/no prompt closes, so it alone does not mark a choice. See [[Bot Channel]] for the field values. A door that answers with such an event (`ch04/2`, the Marcus bust) is not pressed again: "not retried: the door press played an event with a message".
+
 The first door also checks the control type: walking forward must move along the character's facing (dot product ≥ 0.8), otherwise the sweep stops with "set Control Type to Original".
 
 ### Checking control
