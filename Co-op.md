@@ -42,18 +42,18 @@ name=Rebecca                bind=127.0.0.1
 4. **Cutscenes play on both PCs together.** Esc (or Start/Back on an XInput pad) is a **skip vote**. The skip happens when both players voted, or 5 s after the host voted alone. Outside a cutscene, Esc does nothing for a spectator.
 5. A game window keeps running in the background (`background=1`), so both can run on one PC.
 
-**Status line** (bottom left, 64 columns, so the end can be cut):
+**Status line** (bottom left):
 
 | Seen | Meaning |
 |---|---|
-| `co-op guest \| 0ms \| spectating until Billy joins \| Rebecca tr07` | B before the join: round trip, story state, the other player's character and room |
+| `co-op guest \| 0ms \| spectating until Billy joins \| Rebecca tr07 (here) \| sync ok \| AI:peer 3` | B before the join: round trip, story state, the other player's character and room |
 | `co-op host \| 0ms \| Billy tr07 (here) \| sync ok \| AI:me 3` | A: `(here)` = the other player is in this room. `sync ok` = flags, bags and rooms agree (`desync n` / `(n fixed)` = rooms resynced). `AI:me 3` = this PC runs the room's 3 live enemies (`AI:peer` on the other PC) |
 | `... \| holding for Demo 2`, `skip voted`, `Esc: skip too`, `the host chooses` | A cutscene waits for the other PC, a vote is in, or the host answers a choice |
 | `co-op guest \| connecting \| partner: AI` | Not connected: single-player, with the AI partner |
 
 **What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies; one game over for both was tested in M5, not since the story sync), the host deciding script choices, the story splits 1, 2, 3, 9 and 10.
 
-**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 4–8 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), the leech-form Marcus on the other PC (invisible or in T-pose there, see [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet)), lobbies and invites. The status line is cut at 64 columns.
+**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 4–8 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), the leech-form Marcus on the other PC (invisible or in T-pose there, see [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet)), lobbies and invites.
 
 ## Summary
 
@@ -1353,7 +1353,7 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 * **Shared death not re-tested with story on.** The bot's `SetHp 0` doesn't kill. The code path is the M5 one plus `GameOverPolicy`.
 * **Warped into a demo room** (fixed in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip): the rest of the script runs after a direct playback): a PC warped (not walked) into `tr08` while Demo 2 plays gets no script copy and plays the demo **directly**. Billy's unit is then created without `PlayerEquip` (that op is in T11's script), and B asserted at `ResourcePtr.h:181` (from `0x50DFFB`). Through the real door the script is replayed and there's no crash. Next step: run the event's `PlayerEquip` after a direct playback, or pull through the door instead of a warp.
 * The skip vote is **keyboard Esc only** (M6b: an XInput pad's Start or Back votes too). A gamepad's skip button still skips locally, and then the other PC continues after the 15 s end timeout. The pressed Esc reaches a background window only through the bot's focus override (`sApp+0x2551`). Without the bot, an alt-tabbed player skips when the window is focused again.
-* While spectating, the guest's status line is cut at 64 columns (`spectating until Billy joins, Demo 2, Esc: s…`).
+* While spectating, the guest's status line is cut at 64 columns (`spectating until Billy joins, Demo 2, Esc: s…`). **Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet):** 112 columns.
 * Some triggers start every frame while their condition holds, and the script exits at once (tr08 T10/T11 after Demo 2). Each is still sent once a second. That's harmless, because the replay's script exits too, but it's network noise.
 * After the join, A logs `our change to Billy's bag (proposal 1/2) was rejected by its owner: nothing of ours to undo`, and the status line shows `desync 3` on both: the room `tr08` nodes differed (`first differing byte per node: 45+58:02>01`) and were resynced. The flag hashes and bags agree after it. **Found in M6b: the zombie's variant byte (node 45 `+0x58`), fixed.** The guesses at the time: the join script's flags or room changes run on both PCs (`SubMove`, Flag 64 → `tr21`), or Demo 2's room changes on the spectating PC.
 * The trigger type table was fixed after the run: **type 12 is "the room's p1-th enemy is dead"** (`0x564D00`), shared state, so it's RoomAuto now, not Local. tr0f T05 (Marcus dead → the join) would otherwise run on both PCs. The run above joined through T06.
@@ -1499,7 +1499,7 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 | A in tr07, B joined | `co-op host \| 0ms \| Billy tr07 (here) \| sync ok \| AI:me 3` | `co-op guest \| 0ms \| spectating until Billy joins \| Rebecca tr07` |
 | After the join (tr21) | `co-op host \| 0ms \| Billy tr21 (here) \| sync ok (1 fixed) \| AI:me` | `co-op guest \| 0ms \| Rebecca tr21 (here) \| sync ok (1 fixed) \| AI` |
 
-The last two are cut at 64 columns (`AI:me 0` and `AI:peer 0`). B joined on its own (`story: on (guest, Billy)`, roles `Rebecca play, Billy spectate (split 1, ends at 2)`). A's Rebecca walked with W, and B followed her. ![](images/coop/m6d-plain-spectate.jpg)
+Those runs cut the line at 64 columns (`AI:me 0` and `AI:peer 0`, and B's first line lost `(here) | sync ok | AI:peer 3`). **Fixed:** the status line now has 112 columns (`kStatusColumns` in `debugdraw.cpp`; the menu lines keep 64). The final run, with no bot on either PC: A `co-op host | 0ms | Billy tr07 (here) | sync ok | AI:me 3`, B `co-op guest | 0ms | spectating until Billy joins | Rebecca tr07 (here) | sync ok | AI:peer 3`, and B's Esc logged `Esc ignored: this player spectates`. ![](images/coop/m6d-final-plain.jpg) B joined on its own (`story: on (guest, Billy)`, roles `Rebecca play, Billy spectate (split 1, ends at 2)`). A's Rebecca walked with W, and B followed her. ![](images/coop/m6d-plain-spectate.jpg)
 
 Reaching Billy's join by keys alone would mean playing the train to tr0f, so **A** got a `biorand-debug.ini` with `bot=1` for the M6 route (`SetFlag 2`, `Teleport`, the door's F). **B never had a bot.** Every skip vote was a real Esc keypress (`SendInput`), B first, then A: Demo 2, Movie 3, Movie 4 and Demo 26 were all skipped on both PCs. When each vote passed, B was the background window. It pressed Esc itself (`event 4 skipped by vote; pressing Esc here`, then `still playing here after the skip; pressing Esc again` once), through the `sGameKeyboard::move` focus hook. B's log shows that hook (`bot: hook sGameKeyboard::move: ok`) and the XInput hook installed without the bot. B: `Billy plays again: taking control of Billy`. The Player's Manual pages close with Esc. Then A's bot was disconnected and its ini renamed (`biorand-debug.ini.off`). Both players walked with keys, and the session kept running: `net connected rtt 0.0 ms lost 0`, 30 states/s each way, `remote tr21`, no assert. ![](images/coop/m6d-joined-nobot.jpg)
 
@@ -1516,7 +1516,6 @@ Nothing else was found that works only with the bot. The focus hook (`InstallKey
 **Known bugs / open**
 
 * The leech-form Marcus is invisible or T-posed on the non-owner (above).
-* The status line is still cut at 64 columns (`AI:me 0` → `AI:me`, `sync ok (`).
 * LAN between two PCs and `transport=steam` weren't run (one PC, `127.0.0.1`).
 
 ## Open questions (need the game)
