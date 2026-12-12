@@ -160,11 +160,11 @@ The title area `aTitle` (vtable `0xCB5DA0`) builds its GUI in its init (vtable `
 |---|---|---|
 | `0x00..0x05` | `Intro` (2) | `4` fades and plays sEventMovie `0x2C` (title movie); `5` waits for the movie (`0x005FC740`). |
 | `0x06..0x07` | `PressStart` (3) | `6` fades in and goes to `7` by itself; `7` waits on Start Game / Quit (`cursor` 0 / 1). |
-| `0x08..0x12` (not `0x0A`) | `Notice` (4) | Save notice: `0x0D` opens the dialog (`0x005A7730`), `0x0F` shows message `0x10`, `0x10` waits for OK, `0x12` goes to `0x1F` or `0x13` (`+0x279`). |
+| `0x08..0x12` (not `0x0A`) | `Notice` (4) | Save notice: `0x0D` opens the dialog (`0x005A7730`), `0x0F` shows message `0x10`, `0x10` waits on a timer (`+0x2BC`) and on the save manager (`*0xDCF6F0`) before it takes OK, `0x12` goes to `0x1F` or `0x13` (`+0x279`). |
 | `0x13..0x1E` | `LoadDialog` (5) | Reading the save file: `0x13` starts op 6 (`0x00613BD0` → `0x00612A10`), `0x14` reads the result (`0x00613C10`): 0 → `0x19` (op 5, `0x00613C40`), 3 → `0x15`, else an error dialog and `0x1B`. `0x1A` shows "Load successful" (`0x005A77F0(0x12, 0xA, …)`) and goes to `0x1F`. The other states are the no-save-data and error dialogs. |
-| `0x1F..0x20` | `MainMenu` (6) | `0x1F` opens the main menu and dismisses "Load successful"; `0x20` takes input (`cursor` = `+0x288`). Cancel → `6`. |
+| `0x1F..0x20` | `MainMenu` (6) | `0x1F` opens the main menu and waits for the player to close "Load successful" (it lasts a single frame when the title is re-entered from a menu, with no dialog; an Enter there would confirm the menu item under the cursor); `0x20` takes input (`cursor` = `+0x288`). Cancel → `6`. |
 | `0x21..0x22` | `Difficulty` (7) | `0x22` takes input (`cursor` = `+0x2A0`). Confirm writes the difficulty (below) and goes to `0x2E`; cancel → `0x1F`. |
-| `0x23..0x25` | `LoadGame` (9) | `0x25`: setMode 1 or 2, `changeArea(0x00DCC024)`. |
+| `0x23..0x25` | `LoadGame` (9) | `0x25` covers three cases: `setMode(1)` + `changeArea(0x00DCBFE4)`, `setMode(2)` + `changeArea(0x00DCBFE4)`, and `changeArea(0x00DCC024)` with no `setMode`. |
 | `0x26..0x28` | `Options` (10) | |
 | `0x29..0x2A`, `0x32..0x37` | `Extras` (11) | Four items → `0x32` / `0x34` / `0x36` / `0x38`. |
 | `0x2B..0x2C` | `Exit` (12) | |
@@ -178,12 +178,17 @@ The title area `aTitle` (vtable `0xCB5DA0`) builds its GUI in its init (vtable `
 
 `i0` = difficulty (`0` Easy, `1` Normal, `2` Hard), `i1` = flags (bit 0 = dry run; other bits → `InvalidRequest`). Accepted only when the last snapshot is in the title area at state `0x20` or `0x22`, i.e. after the save file was read: starting during `0x13..0x1E` could leave the save manager's slots unread. The game thread checks the title GUI, its state and sGameState again before acting, then does what the difficulty confirm and the Game Setup confirm do, without the menus:
 
-1. `sGameState+0x34 = difficulty`. The difficulty confirm stores its cursor there at `0x005EC9ED` / `0x005ECA20` / `0x005ECA53` through `0x004024C0` (`*0xDCBE9C`) → `0x0059CEC0` (`+0x2C`) → `[+8]`; the enemy tables read it (switch at `0x004CA889`).
+1. `sGameState+0x34 = difficulty`. The difficulty confirm stores its cursor there at `0x005EC9ED` / `0x005ECA20` / `0x005ECA53` through `0x004024C0` (`*0xDCBE9C`) → `0x00404FE0` → `0x0059CEC0` (`+0x2C`) → `[+8]`; the enemy tables read it (switch at `0x004CA889`).
 2. `0x0059D530(sGameState, 0)`: `void __thiscall(sGameState*, bool)`, `ret 4`, sets `sGameState+0x60 = arg != 0`. The Game Setup confirm calls it with 0 (`0x005ED203`), the Extras start with 1 (`0x005ED9CE`), Load Game with `record[+0x08] != 0`.
 3. `sGameState::setMode(0)` (`0x00A891F0`: `mov [ecx+0x74],eax; ret 4`), as at `0x005ED22F`.
 4. `sArea::changeArea(aInGameStart = 0x00DCBFE4)` (sArea vtable `+0x28`), as at `0x005ED241`.
+5. `uGUITitle+0x27C = 0x3A`, after the area change, so a held Enter/Esc or a key press cannot move the title GUI on before the area change lands. The Extras start (`0x38..0x3A`, around `0x005ED9CE`) ends in the same state.
 
 Game Setup itself only edits profile options (display, control type, subtitles); its confirm passes nothing else to the steps above.
+
+What `NewGame` skips: the `0x2F` transition (so no fade-out and no `0x00661040` / sSound `0x0064A960` calls; the title music may carry into the opening) and Game Setup (so `-TankControls` cannot apply on this path).
+
+State race: the pipe thread admits `NewGame` from the last published snapshot, which can be a frame old. If the title moved `0x20` → `0x21` before the game thread ran, the game thread refuses with "title is not at the main menu or difficulty menu" (`newGameResult` = `4`). `boot-new-game.ps1` waits for `0x20`/`0x22` and retries once.
 
 `TitleInfo.newGameResult`: `1` Queued (on the ack), then `2` Started, `3` DryRunOk (dry run: checks only, nothing written) or `4` Failed (with a `bot: action #N NewGame ...` log line giving the reason). It keeps the last result until the next `NewGame`. The snapshot published just before the request can still hold the previous result; wait for a frame after the ack's `frameNumber + 1`.
 
