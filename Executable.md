@@ -449,6 +449,26 @@ Used by the shared-state glue (`src/loader/src/coop/sync_glue.cpp`). Results: [[
 | `0x5ADCA0` | `startGameOver(uPlayer*, cause)` `__thiscall` `ret 8`, `ecx = *0xDCE11C`; returns at once if the room phase is already 14. Called by the player think (`0x5037F1`, `0x4FED6D`) |
 | `*0xDCBEB4 + 0xCC` | `sRoomControl` current room phase (14 = `cRoomPhaseDead`) |
 
+### Co-op M5, checked in game (Jan 28 2025)
+
+Used by the enemy glue (`src/loader/src/coop/enemy_glue.cpp`). Results: [[Co-op#m5-enemies]].
+
+| Address / Offset | What |
+|---|---|
+| `0x4A01CD`, `0x4449A9`, `0x4CCC28`, `0x4BFFAD`, `0x4A01D5` | The five AI routine thunks (routines 0..4), 8 bytes each: `8B 01 FF A0 <0x104 + r*4>` (`mov eax,[ecx]; jmp [eax+disp]`). Routines take no stack argument (`ecx` = unit; the zombie update `0x420F70` calls `table[+0x67A4]()`). Patched with a `jmp` to a trampoline: skipping the routine leaves every other step of the update running |
+| enemy vtable `+0x8C` | Damage entry `u32 __thiscall(unit, attacker, vec4* hitPos, HitInfo*)` `ret 0xC`, hooked in 35 class vtables (zombie `0x4200C0` in `0xCBDCD8`, `0xCC4F28..0xCC5970`, `0xCC5DD8..0xCC6530` step `0x178`; the others per [[Enemy IDs]]). `HitInfo +0x14` (skip) set → nothing happens |
+| enemy vtable `+0xFC` | `setAction(routine, sub, step, arg)` `ret 0x10`: step 0 re-inits the sub; used for a takeover |
+| `0x512570` | `uPlayerBase::damage(attacker, vec4* hitPos, group, index, extra)` `ret 0x14`, returns a bool in `al` (the upper bytes of `eax` are garbage). The zombie bite: `group 0, index 0`; Marcus: `group 21, index 1/3`. A grab only proceeds when it returns true |
+| `0x4FB2A0` | `changeState(think, state, sub, step)` `__thiscall` `ret 0xC`: leaves the old state (`0x4FA7F0`), enters the new (`0x4FA5B0`), writes think `+0x08/+0x0C/+0x10`. Used to fire/reload on the puppet `(1, 5|6, 0)` and to put its think state back after a forwarded hit |
+| `0x4FD160` / `0x4FD370` | Player damage state (`pl_damage.inl`, think state 2): grab steps by phase. Crashed at `0x4FD370` (read `[0+8]`, from `0x513570`) on a puppet left in this state after the zombie let go |
+| `0x517340` | `setGrabPhase(phase)` `__thiscall` `ret 4`: `unit+0x69CC = phase`. Zombie grab: phase 0 at the bite, 1 at the release |
+| player `+0x68FC` | The enemy attacking (grabbing) this player |
+| `0x4DB9C0` | `Bag::useAmmo(unit, n)` `__thiscall` `ret 8` → rounds left (`0xFFFF` infinite). 3 call sites (`E8` scan) |
+| `0x4DB6B0` | `Bag::reload()` `__thiscall` → 1 if reloaded. 1 call site |
+| `0x528EE0` / `0x528EC0` | `+0x16EC \|= bits` / `&= ~bits & 0x3FF`: bit 1 makes the puppet not solid (checked: the local player stands inside it) |
+| enemy `+0x6810` | Velocity (`float[4]`); zeroed on puppets |
+| `sArrange` node `+0x0C` | Record type = chara id of the unit with that arrange slot; enemies `0x10..0x6F` except `0x3B` |
+
 ### Puppet weapons, collision and enemy puppets (static)
 
 Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-static]].

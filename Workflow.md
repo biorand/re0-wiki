@@ -82,6 +82,8 @@ Use-Re0Instance -Instance B; Connect-Re0Bot; Get-Re0Snapshot   # \\.\pipe\bioran
 * `-LoadSlot N` loads a save through the menus. The load list ignores keys for a few seconds after it opens and needs ~600 ms between presses, and "Loading content" shows before Continue / Restart / Back; the script waits for both. Check `boot-load-slotN.png` if the wrong slot loads.
 * For a co-op session the ini needs only `role=host` (A) and `role=guest` + `peer=127.0.0.1` (B). A status line at the bottom left shows the connection.
 * PowerShell tool sessions that end close the bot pipe. Re-import the module and call `Use-Re0Instance` at the start of every script.
+* **Aim, fire, inventory** (default keyboard, through the bot channel, also on an unfocused instance): hold `Shift` to aim (locks on the nearest enemy), `Shift`+`Space` to fire, `C` opens the status/inventory screen, `Esc` closes it. Tab, I and the pad's Start/Back/Y don't open it. The keys must be re-sent while held: `Send-Re0Hold -Keys Shift -Ms 700` sends them every 50 ms with a short TTL; `Send-Re0Fire -Count 3` aims and fires three times; `Open-Re0Inventory` / `Open-Re0Inventory -Close`. A grabbed or staggered character doesn't fire, so count the shots by the ammo in the bag (`(Get-Re0Snapshot).BillyBag.Slots`).
+* Test setup for co-op combat: the bot's `SetInvincible -I0 1` on both, `WarpRoom` the host first (the host owns a room both are in), `SetBagSlot -I0 1 -I1 4 -I2 4 -I3 15` refills Billy's handgun (slot 4) in slot 5's bags.
 * A Windows Firewall prompt (`PickerHost.exe`) takes the foreground, and focusing the game then fails. Cancel it with Esc (that keeps the block), and keep test programs on `127.0.0.1`.
 
 ### Without the Steam client (Windows)
