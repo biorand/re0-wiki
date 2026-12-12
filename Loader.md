@@ -202,6 +202,21 @@ start=<room>:<entry>
 1. When the player can play in `tr07` (the New Game room) for 1 s, it warps to `pl0f:0`. The entry event there (the plant rejoin) brings Billy into the party.
 2. When the player can play in `pl0f` for 1 s, it warps to the start room.
 
+### Solo (`partner=0`, `partner_join`)
+
+A Solo seed ([[Graph Design]] § Door randomization, `doors/mode`, [#164](https://github.com/biorand/re0/issues/164)) adds two lines:
+
+```
+partner=0
+partner_join=<room>:<entry>
+```
+
+* `partner=0`: step 1 is skipped. The player can play in `tr07` for 1 s and the loader warps straight to the start room, so Rebecca plays alone (`start: new game, solo, warping to <room>:<entry>`).
+* `partner_join`: the entrance of the end piece (`pl21:1` in every layout so far), whose rooms need both characters. The first time the player can play there for 1 s without a partner, the loader warps to `pl0f:0` (the plant rejoin brings Billy into the party, as in step 1) and, once `pl0f` is playable for 1 s, back to `<room>:<entry>` (`start: solo, <room> reached without a partner, ...`).
+* "Without a partner": the partner unit pointer is null. `sPlayer*` is at `0xDCBF3C` (Jan 28 2025 build); `+0x2C` is the controlled unit, `+0x3C` the partner (`HasPartner` in `room.cpp`). It is null from the New Game until Billy joins, and set from then on, also after loading a save, so the join happens once.
+* The rejoin event in `pl0f` plays before the player is back: about 50 s from `pl21` to `pl21` (seed 5, `doors/rooms-percent` 50, F9 debug warp to `pl21:1`; checked in game on Windows, Billy and Rebecca together at `pl21:1` afterwards).
+* `partner=1` (the default) keeps the Co-op behaviour. `partner_join` is ignored unless `partner=0`.
+
 Both warps use the same mechanism as the debug warp (see "How the warp works"). Without `start.ini`, nothing changes. Log lines start with `start:`.
 
 Step 1 runs every time `tr07` becomes playable, including after a debug or bot warp into `tr07`, so with a door-randomized seed installed a door sweep of `tr07` arrives in `pl0f:0` instead of the door's target (`OnStartRoom`, `room.cpp:363`; seen on Windows with seed 12401, [#124](https://github.com/biorand/re0/pull/124#issuecomment-7602222691)).
