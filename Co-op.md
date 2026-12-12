@@ -18,7 +18,7 @@ Research into online co-op ([#139](https://github.com/biorand/re0/issues/139)): 
 | How to puppet the partner? | Replace its per-type update (vtable `+0xA4`, `0xCCFDB4` / `0xCCF644`) with one that writes position, rotation and motion and runs only the motion and model steps. [Puppeting the player](#puppeting-the-player-static) |
 | How to sync flags, bags, floor items and room state? | Diff the flag bitset and both bags every frame; pickups and drops are `sArrange` node events; a room's state is its `sArrange` node list. [Shared state](#shared-state-static) |
 | How to puppet enemies and send hits? | Puppet through vtable `+0xA4`; player→enemy hits at enemy `+0x8C`, enemy→player at player `+0x88`. [Enemies (static)](#enemies-static) |
-| Steam networking | `steam_api.dll` is an old SDK (`SteamClient014`, `SteamNetworking005`, `SteamMatchMaking009`). The exe already uses `ISteamMatchmaking`. [Steam](#steam) |
+| Steam networking | `steam_api.dll` is an old SDK (`SteamClient014`, `SteamNetworking005`, `SteamMatchMaking009`), but the Steam client serves `SteamNetworkingMessages002` through it (`GetISteamGenericInterface`). The exe already uses `ISteamMatchmaking`. [Steam](#steam) |
 
 These findings support the design in #139: **host-authoritative state sync with one owner per room.** Each PC makes its own character the controlled one, and only the PC whose player is in a room runs that room's enemies.
 
@@ -433,10 +433,35 @@ The exe contains MT Framework's network layer: `sNetwork` (DTI `0xE2D92C`, vtabl
 
 ## Steam
 
-`steam_api.dll` next to the game: FileVersion `02.19.34.93`. Its interface strings are `SteamClient014`, `SteamUser017`, `SteamFriends014`, `SteamUtils007`, `SteamMatchMaking009`, `SteamMatchMakingServers002`, `SteamNetworking005`, `SteamGameServer012`. It has no `SteamNetworkingSockets`/`SteamNetworkingMessages`.
+`steam_api.dll` next to the game: FileVersion `02.19.34.93`. Its interface strings are `SteamClient014`, `SteamUser017`, `SteamFriends014`, `SteamUtils007`, `SteamMatchMaking009`, `SteamMatchMakingServers002`, `SteamNetworking005`, `SteamGameServer012`. It has no `SteamNetworkingSockets`/`SteamNetworkingMessages`, and no flat API (`SteamAPI_ISteam*` exports).
 
-* The exe imports `SteamMatchmaking` (IAT `0xCB142C`), `SteamClient`, `SteamFriends`, `SteamUser`, `SteamUserStats`, `SteamUtils`, `SteamApps`, `SteamRemoteStorage` and the callback functions. The DLL also exports `SteamNetworking` (`ISteamNetworking005`: P2P with relay fallback, deprecated but still served by the client) and `SteamAPI_GetHSteamUser`/`GetHSteamPipe`.
-* For `ISteamNetworkingMessages`, try `SteamClient()->GetISteamGenericInterface(user, pipe, "SteamNetworkingMessages002")`, since the client provides interfaces whatever the `steam_api.dll` version. **Not tested.** Fallback: `ISteamNetworking005`.
+* The exe imports `SteamMatchmaking` (IAT `0xCB142C`), `SteamClient`, `SteamFriends`, `SteamUser`, `SteamUserStats`, `SteamUtils`, `SteamApps`, `SteamRemoteStorage` and the callback functions. The DLL also exports `SteamNetworking` (`ISteamNetworking005`: P2P with relay fallback, deprecated but still served by the client), `SteamAPI_GetHSteamUser`/`GetHSteamPipe` and `SteamAPI_RegisterCallback`/`RegisterCallResult`.
+* **The Steam client serves the new networking interfaces through this old DLL** (open question 6, answered Dec 2026): `SteamClient()` (`ISteamClient014`) method 12 (vtable `+0x30`) `GetISteamGenericInterface(SteamAPI_GetHSteamUser(), SteamAPI_GetHSteamPipe(), name)` returns an interface for the names below. The interface lives in `steamclient.dll`, so the `steam_api.dll` version doesn't matter; only the vtable layout of the requested version does (Steamworks SDK / [GameNetworkingSockets](https://github.com/ValveSoftware/GameNetworkingSockets/tree/master/include/steam) headers).
+
+| Interface (version string) | `GetISteamGenericInterface` |
+|---|---|
+| `SteamNetworkingMessages002` | **interface** (the only Messages version the client knows) |
+| `SteamNetworkingMessages003` | null |
+| `SteamNetworkingSockets008`, `009`, `012`, `013` | interface |
+| `SteamNetworkingUtils003`, `004` | interface; `004` method 16 `SetConfigValue` returns true |
+| `SteamNetworking005`, `006` | interface (`005` is also the `SteamNetworking()` export) |
+| `SteamMatchMaking009`, `SteamUser017` | interface |
+
+How it was checked: `coop_steam_probe.exe` (source `src/loader/tools/coop_steam_probe.cpp`, built by `build.ps1`) run from a scratch folder holding a copy of the game's `steam_api.dll` and `steam_appid.txt` = `339340`, with the Steam client running. `SteamAPI_Init` succeeds, `SteamUser017::GetSteamID` returns a valid individual SteamID, and every lookup above opens **no socket** in the process (the probe lists its own UDP/TCP endpoints). `steamclient.dll` (Dec 2026) lists `SteamNetworkingMessages002`, `SteamNetworkingSockets002`-`013`, `SteamNetworkingUtils001`-`004` and `SteamClient006`-`023`. Note: `SteamUser017::BLoggedOn` returned false in that run.
+
+**Not tested yet:** actually sending. `coop_steam_probe.exe --send` sends a packet to our own SteamID over `ISteamNetworking005` and `ISteamNetworkingMessages002`, but sending starts Steam's relay/ICE code inside the process, which opens UDP sockets on all interfaces, and Windows Firewall may then ask about the probe (no firewall rule exists for it). It wasn't run while the game windows were under automated test. Run it with someone at the PC; a two-account test (two PCs, or a second Steam account) is the real check.
+
+The co-op Steam transport built on this: [[Co-op-Network#steam-transport]].
+
+### Lobby and invites (design, not implemented)
+
+Today the players exchange SteamID64s by hand (`peer_steamid`). A lobby would replace that:
+
+1. **Host** (on a key or a menu entry): `ISteamMatchmaking009::CreateLobby(k_ELobbyTypeFriendsOnly = 1, 2)`. The result is a `LobbyCreated_t` call result. Without registering a call result, poll it from the network thread with `ISteamUtils007::IsAPICallCompleted` / `GetAPICallResult`. Then `SetLobbyData("biorand_coop", "<protocol>/<mods hash>")` and `ISteamFriends014::ActivateGameOverlayInviteDialog(lobby)` to invite a friend. Optionally `SetRichPresence("connect", "+connect_lobby <id>")` so "Join game" works from the friends list.
+2. **Guest**: Steam starts the game with `+connect_lobby <lobby id64>` on the command line (the loader reads `GetCommandLineW`), or, if the game is already running, posts `GameLobbyJoinRequested_t` (callback 333; registered from the game thread like the session-request callbacks). `JoinLobby(id)`, check the `biorand_coop` data, and use `GetLobbyOwner(lobby)` as `peer_steamid`.
+3. The host polls `GetNumLobbyMembers` / `GetLobbyMemberByIndex` and accepts the member's session (the same poll as `peer_steamid`). Both `LeaveLobby` when the connection ends.
+
+Risks: the game's own MT Framework code already uses `ISteamMatchmaking` (`0x708D40`, `0x6826C0` above). Before creating a lobby, check statically that the game doesn't register `LobbyEnter_t` / `LobbyDataUpdate_t` / `GameLobbyJoinRequested_t` handlers that would react to ours. While testing, make lobbies private or friends-only and leave them at once.
 
 ## Network protocol
 
@@ -885,4 +910,4 @@ Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-j
 3. With the mode 7 and 8 calls skipped, does the inventory work, and what happens if the player is hit while it's open?
 4. Can a `cPlayerThink` be put on the partner with its input getter on a network-fed channel 1, and can it shoot?
 5. Does a snapshot captured with `0x6136D0` and loaded on another PC reproduce the state, including the partner in another room?
-6. Can `GetISteamGenericInterface` return `SteamNetworkingMessages002` with this `steam_api.dll`?
+6. Can `GetISteamGenericInterface` return `SteamNetworkingMessages002` with this `steam_api.dll`? **Yes** (probe, Dec 2026): see [Steam](#steam). Sending over it isn't tested yet.

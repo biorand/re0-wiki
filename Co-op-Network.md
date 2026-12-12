@@ -1,8 +1,8 @@
 # Co-op network protocol
 
-The network layer of online co-op ([Co-op](Co-op)): a UDP transport with a reliable ordered channel and an unreliable channel, and the handshake. Code: `src/loader/src/coop/` (`net_format.h` wire format, `reliable.h` channels, `transport.{h,cpp}` Winsock, `config.{h,cpp}` ini). Tests: `src/loader/test/coop_net_test.cpp` (portable, simulated lossy link) and `coop_transport_test.cpp` (Windows, host and guest on 127.0.0.1).
+The network layer of online co-op ([Co-op](Co-op)): a reliable ordered channel and an unreliable channel over a datagram link (UDP or Steam), and the handshake. Code: `src/loader/src/coop/` (`net_format.h` wire format, `reliable.h` channels, `link.h` the datagram-link interface, `endpoint.h` handshake and connection over any link, `transport.{h,cpp}` network thread and the UDP link, `steam_link.{h,cpp}` + `steam_abi.h` the Steam link, `config.{h,cpp}` ini). Tests: `src/loader/test/coop_net_test.cpp` (portable, simulated lossy link), `coop_link_test.cpp` (portable, host and guest endpoints over an in-memory lossy link) and `coop_transport_test.cpp` (Windows, host and guest on 127.0.0.1).
 
-Status: transport, handshake and the player state ([Player state](#player-state-game_formath)), checked in game with two instances on one PC. The shared state (flags, bags, rooms) is designed below but not wired in yet. The first transport is plain UDP to a direct IP:port. Steam comes later behind the same game-thread API.
+Status: transport, handshake and the player state ([Player state](#player-state-game_formath)), checked in game with two instances on one PC. The shared state (flags, bags, rooms) is designed below but not wired in yet. The default transport is plain UDP to a direct IP:port. `transport=steam` sends the same packets through the Steam client instead ([Steam transport](#steam-transport); built, not yet tested between two accounts).
 
 ## biorand-coop.ini
 
@@ -16,6 +16,11 @@ port=27350           ; host: port to listen on; guest: the host's port
 local_port=0         ; guest only: local port to bind (0 = any)
 bind=127.0.0.1       ; local address to bind (see below)
 name=Ted             ; player name shown to the other player
+; Steam instead of UDP (peer/port/local_port/bind are then unused):
+transport=udp        ; udp (default) | steam
+peer_steamid=7656119xxxxxxxxxx ; steam: the other player's SteamID64 (guest: required; host: optional)
+steam_api=auto       ; steam: auto | messages | p2p
+steam_channel=0      ; steam: channel number, the same on both PCs
 ```
 
 * **`bind` defaults to `127.0.0.1`** for now, so only games on the same PC can connect. A socket bound to every interface makes Windows Firewall show an "allow access" prompt, which takes the focus from the game windows during automated testing. For LAN or internet play, set `bind=0.0.0.0` (on both PCs) and allow the prompt.
@@ -151,6 +156,22 @@ uint32_t ConnectionCount();
 ```
 
 The `Transport` class behind these functions can be instantiated more than once (the test runs a host and a guest in one process). Log lines start with `coop: net:`.
+
+**Layers.** `Transport` (Windows: thread, locked queues) → `Endpoint` (`endpoint.h`, pure: handshake, timeouts, reconnects, one `Connection` of `reliable.h`) → `IDatagramLink` (`link.h`). A link sends and receives datagrams of up to 1200 bytes to and from a `LinkAddress` (`host` u64 + `port` u32): UDP uses IPv4 + port, Steam uses the SteamID64 with port 0. "Same host" (the rule that lets a restarted guest replace its silent connection) compares `host` only: the same IP, or the same Steam account. The wire format and the handshake are the same over every link.
+
+## Steam transport
+
+`transport=steam`: the packets above go through the Steam client, which relays them when there is no direct route (no port forwarding, no IP addresses). Code: `steam_link.cpp`.
+
+* **The loader never initialises Steam.** The game calls `SteamAPI_Init` itself. The network thread polls every 500 ms until `steam_api.dll` is loaded and `SteamAPI_GetHSteamUser()` is non-zero (log: `steam: waiting: ...`), then gets the interfaces and logs `steam: ready (<API>, channel <n>); our SteamID is <id64>`. That is the id the guest puts in `peer_steamid`. Until then the state is Listening (host) or Connecting (guest, nothing sent yet).
+* **API** (`steam_api=auto`): `ISteamNetworkingMessages002` from `SteamClient()->GetISteamGenericInterface(...)`, which the Steam client serves through the game's old `steam_api.dll` ([[Co-op#steam]]). Each datagram is `SendMessageToUser(peer, data, size, Unreliable | NoNagle | AutoRestartBrokenSession, steam_channel)`, read with `ReceiveMessagesOnChannel(steam_channel)`. `SteamNetworkingUtils004::CheckPingDataUpToDate(1e10)` (`InitRelayNetworkAccess`) starts the relay at once. If the client doesn't serve it (or `steam_api=p2p`), the old `ISteamNetworking005` (`SteamNetworking()` export) is used instead: `SendP2PPacket(peer, ..., k_EP2PSendUnreliable, steam_channel)`, `IsP2PPacketAvailable` / `ReadP2PPacket`, and `AllowP2PPacketRelay(true)`. `steam_api=messages` refuses the fallback.
+* **Sessions.** Steam holds a peer's packets until we accept a session with them (or send to them first). With `peer_steamid` set, the link calls `AcceptSessionWithUser` / `AcceptP2PSessionWithUser(peer)` every 250 ms. That needs no callbacks. The guest always has `peer_steamid` (the host). The host may leave it out. Then it learns who is calling from session-request callbacks, and accepts any caller (the handshake still allows only one guest): the SteamNetworkingMessages function-pointer callback (`SetConfigValue(204 Callback_MessagesSessionRequest, Global, Ptr)`, run by `ISteamNetworkingSockets012::RunCallbacks` on the network thread), and the `steam_api.dll` callbacks `P2PSessionRequest_t` (1202) and `SteamNetworkingMessagesSessionRequest_t` (1251). The old DLL keeps callbacks in an unlocked map that `SteamAPI_RunCallbacks` walks on the game thread, so those two are registered from the game thread (`net::SteamGameThreadTick()` in `coop::OnLateFrame`) once the link is ready. With `peer_steamid` set on the host, requests from other accounts are logged and ignored.
+* **Interfaces as raw vtables** (`steam_abi.h`): only the methods called, in SDK order. `ISteamClient014` #12 `GetISteamGenericInterface`; `ISteamUser017` #2 `GetSteamID` (returns `CSteamID` through a hidden pointer on MSVC x86); `ISteamNetworking005` #0-7; `ISteamNetworkingMessages002` #0-5; `ISteamNetworkingUtils004` #7 `CheckPingDataUpToDate`, #16 `SetConfigValue`; `ISteamNetworkingSockets012` #41 `RunCallbacks`; and `CCallbackBase` (MSVC order: call-result `Run`, `Run`, `GetCallbackSizeBytes`; then `u8 flags`, `int id`). `SteamNetworkingIdentity` is 136 bytes, pack 1 (type 16 = SteamID, size 8, id64 at `+8`). `SteamNetworkingMessage_t` is pack 8: `m_pData +0x00`, `m_cbSize +0x04`, `m_identityPeer +0x0C`, `m_pfnRelease +0xB4`, `m_nChannel +0xB8`.
+* **Windows Firewall:** once Steam starts its relay/ICE code inside `re0hd.exe`, it opens UDP sockets on all interfaces. So the first Steam session can show the firewall prompt for the game exe, just like `bind=0.0.0.0` (the default UDP setup binds `127.0.0.1` and never does).
+
+**Tested:** the interface lookups and the vtable layouts used for them ([[Co-op#steam]], `coop_steam_probe`), and everything above the link with an in-memory link (`coop_link_test`). **Not tested:** sending over Steam (the probe's `--send` loopback wasn't run, see [[Co-op#steam]]), a session between two Steam accounts, the session-request callbacks, and the game running with `transport=steam`.
+
+Lobby and invite support (instead of exchanging SteamIDs by hand) is designed in [[Co-op#lobby-and-invites-design-not-implemented]], not implemented.
 
 ## Player state (`game_format.h`)
 
