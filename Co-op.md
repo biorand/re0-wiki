@@ -131,7 +131,7 @@ How to make the partner character a network puppet and how to read the local cha
 
 ### Recommendation
 
-**Use a state puppet, not an input puppet.** Replace the remote unit's per-type update with a puppet update that writes position, rotation and motion, then runs only the motion and model steps. The game already has this code path: `uPlayerBase::update` (`0x513190`) begins with exactly this sequence when game-state flags bit 1 is set (motion advance, model updates, no think).
+**Use a state puppet, not an input puppet.** Replace the remote unit's per-type update with a puppet update that writes position, rotation and motion, then runs only the motion and model steps. The game already has this code path: `uPlayerBase::update` (`0x513190`) begins with exactly this sequence when game-state flags bit 1 is set (motion advance, model updates, no think). Bit 1 is the global "player pause" of the script opcodes `PlayerPause` `0x9E` / `PlayerContinue` `0x9F`, `PlayerPause2` `0x11D` / `PlayerContinue2` `0x11E`, `EventPhaseIn` `0xA5` / `EventPhaseOut` `0xA6`, `Demo_Start`, `PlayMovie`, `OmakeStart`/`OmakeEnd` and `UpCutEffectLoad`. It applies to both players, so it can't be used per unit, but it shows the path runs safely during events.
 
 | Step | Where |
 |------|-------|
@@ -143,7 +143,7 @@ How to make the partner character a network puppet and how to read the local cha
 Why not an input puppet *(inferred)*:
 * The game isn't deterministic (variable `mDeltaTime`, shared RNG, see [Determinism](#determinism)), so input replay drifts and needs state correction anyway.
 * In the default control type (Alternate) the move vector (input slot `+0x38`) is **camera-relative**: it is built from the local camera (`0x5FEAF0`, `0x5FD480`). The same stick input means a different world direction on the other PC.
-* A puppet needs to stay out of the partner AI. The input path needs a `cPlayerThink` on the remote unit. That's only possible with `swapPlayer`, and the partner slot's code calls `cPlayerSubThink`-only functions on the partner think without virtual dispatch: `0x4F52C0` in the damage handler (`0x512570`), `0x4F4540` in `0x512080`, `0x4F5460` in the team toggle (`0x4EBD50`). A different think type in the partner slot would run those on the wrong object. Keep the partner think a `cPlayerSubThink` and skip it.
+* A puppet needs to stay out of the partner AI. The input path needs a `cPlayerThink` on the remote unit. That's only possible with `swapPlayer`, and the partner slot's code calls `cPlayerSubThink`-only functions on the partner think without virtual dispatch: `0x4F52C0` in the damage handler (`0x512570`), `0x4F4540` in `0x512080`, `0x4F5460` in the team toggle (`0x4EBD50`). All three write `think+0xE0` (`aiFlags`), past the end of a `0xD0`-byte `cPlayerThink`, so a different think type in the partner slot would corrupt the heap. Keep the partner think a `cPlayerSubThink` and skip it.
 * What the state puppet doesn't give for free: the effects that the weapon think spawns itself (bullets and muzzle effects in `0x505900`, `0x5050C0`). The owning PC sends those as events.
 
 ### Player unit layout
@@ -393,7 +393,7 @@ For co-op *(inferred)*:
 2. Do enemies still target or collide with a puppet that has `scene == NULL`, and does anything dereference the NULL scene?
 3. Do `0x509730` and `0x521AC0` give the same packed motion on both PCs for the same character and costume?
 4. Which enemy calls set `grabPhase`, and in which order, during a zombie bite? (Set a breakpoint on `0x517340`.)
-5. Is game-state flags bit 1 (the vanilla early-out path in `0x513190`) set during event demos? If it is, that's a ready-made puppet mode.
+5. Does the early-out path of `0x513190` (game-state flags bit 1, set by `PlayerPause` and event opcodes) look right on the partner during an event? It is the model for `PuppetUpdate`.
 
 ## Snapshots (save record)
 
