@@ -29,7 +29,7 @@ allow_leave=0
 
 ### Typewriter
 
-The typewriter code (`0x57AD03` checks for an ink ribbon, item `0x37`) shows `commonmsg` message 12 with a ribbon and message 13 without one. Then, with a ribbon, a Yes answer asks `sRoomControl` for room phase 6 (save screen).
+The typewriter code (`0x57AD03` checks for an ink ribbon, item `0x37`) shows `commonmsg` message 12 with a ribbon and message 13 without one. Then, with a ribbon, a Yes answer asks `sRoomControl` for room phase 6 (save screen). Before any of this, `save_point` runs the typewriter's own checks (game state, controlled character, partner; see [[Item Box Model#before-the-prompt-the-typewriters-own-checks]]); when one fails, the typewriter shows message `0x1C` or `0x1D` and the box is not offered.
 
 | Site | Original | Patch |
 |------|----------|-------|

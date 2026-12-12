@@ -170,6 +170,18 @@ The Yes path from `0x57AE02` to the phase request at `0x57AE36` is straight-line
 
 Without the item box hooks, the boxes' scripts still run `save_point (id | 0x80)`, and the game would store `0x81`–`0x8D` as the save's location. That happens if re0box is loaded, if the game code differs, or if the install failed. In that case, in `Box` mode, the loader masks the flag where the Yes path reads the save point (`InstallBoxSavePointFallback`, only if `0x57AE02` still has its vanilla bytes `53 8A 5C 24 0F`). The trampoline is `push ebx; mov bl,[esp+0xF]; and bl,0x7F; jmp 0x57AE07`. It installs once; re0box doesn't patch that address. Masking at the prompt site (`0x57AC6E`) is not enough: `save_point` reads its operand into `[esp+0xB]` again every frame (`call 0x57CCC0` at `0x57A9E7`). On the later frames, `[edi+0x38]==1` jumps to `0x57AC75`, past the prompt site, and Yes then reads the unmasked byte. (Found by emulating the handler in the review of #143.) With the fallback, examining a box is the room's typewriter, with its own save point. The typewriter choice trampoline is built only in `Typewriter` mode.
 
+### Before the prompt: the typewriter's own checks
+
+`save_point` reaches the prompt site (`0x57AC6E`) only after the typewriter's own checks, so examining a box runs them too. The same holds in `Typewriter` mode. In order, from `0x57AAF3`:
+
+| Check | When it fails |
+|---|---|
+| bit 12 of the game-state flags, `*0xDCBE9C + 0x50` (`0xA885B0` returns the address) | set: yes/no prompt `0x5D4FE0(0x1D, 0x1E or 0x22, 0)` (`0x22` when `0x522AF0` gives 5 or 7), then room phase 2 |
+| `0x4ECAB0` on `sPlayer` (`*0xDCBF3C`), about the controlled unit (`+0x2C`) | false: stock message `0x5D5060(0x1C, 0)`, then a phase request |
+| `0x4ED8A0` on `sPlayer`, about the partner unit (`+0x3C`) | false: prompt `0x1D` |
+
+Only when all three pass does the prompt site run, and with it the loader's box hook. In those states, examining a box shows message `0x1C` or `0x1D` instead of opening it, as the room's typewriter would. BioRand doesn't change this.
+
 ## Lid animation
 
 RE0's animated props are obstacles too: subtype `0x20 + n` loads `nativePC\arc\game\ia\ia<n>\ia<n>.arc` with `model\ia\ia<n>\ia<n>` and the motion list `motion\ia\ia<n>\ia<n>` (`0x4E4C40`). The game ships `ia01`–`ia74`, with gaps. BioRand uses **`ia7f`** (subtype `0x9F`). Room scripts play an obstacle's motions by entity type and subtype. For example, `tr03` opens `ia02` with `anim_settype2 112, 34, 2, 0, 0, 0` (bytes `0045 70 22 0002 0000 00000000 00000000`) and waits with `anim_WaitType 112, 34` (`004B 00000070 22`).
