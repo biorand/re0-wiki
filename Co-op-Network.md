@@ -247,7 +247,7 @@ A player's room comes from `PlayerRoom` (`kNoRoom` `0xFFFF` while loading). Both
 
 ### Desync detection
 
-* Every **2 s** each PC sends `StateHashes`: FNV-1a 64 (seeded with the block kind) of the flag shadow, both bag shadows, both HPs, and every non-empty room neither player is in.
+* Every **2 s** each PC sends `StateHashes`: FNV-1a 64 (seeded with the block kind) of the flag shadow, both bag shadows, both HPs (the M2 glue sends 0: the puppet's HP lags), and every non-empty room neither player is in (node bytes `+0x4C..+0x57` left out).
 * **Quiescence:** each side counts the sync messages it sent and received (StateHashes excluded). The receiver compares only if `hashes.recvCount == my sentCount` (the peer had applied everything I sent). Because the channel is ordered, the hashes arrive after everything the peer sent before them. Flags and bags are hashed from the shadows, so game changes not yet diffed don't count.
 * **Hysteresis:** a block must differ in 2 comparisons in a row, and a block is resynced at most once per 3 s.
 * **Fix:** the block's authority sends a `ResyncBlock`, and the other side sends a `ResyncRequest` (which the authority ignores within the cooldown if it just sent that block). Authorities: flags and save → host, bag and HP *c* → the PC controlling *c*, room → its owner.
@@ -303,7 +303,7 @@ s.Rebase(frame);                      // after a load or hard resync: adopt with
 
 `NodeOp` kinds the glue implements: RemovePickup, WriteNode, FreeNode, AllocateForPeer (owner: allocate with `0x40FB10`, then `ConfirmPeerDrop`), MoveNode, UndoPickup. `FreeList` hooks (take/release a slot) are the glue's, because the free-list format at `+0x24FA4`/`+0x24FA8` isn't known yet.
 
-**Found in game (M2):** the free lists are singly linked through node `+0x00` (heads `+0x24FA4` below slot 1000, `+0x24FA8` from 1000, −1 = empty), and the first dynamic slot is `sArrange+0x24FAC` (the loctbl count), not 1000. A hand-off `RoomNodes` for a room the receiver has loaded only removes picked-up items (live units are stored when the room is left). Right after a join, the locfix nodes of ~37 rooms differ in record `+0x44..+0x4F` (a runtime matrix row the save record doesn't restore) and are resynced once; leaving those bytes out of `HashRoom` would avoid it.
+**Found in game (M2):** the free lists are singly linked through node `+0x00` (heads `+0x24FA4` below slot 1000, `+0x24FA8` from 1000, −1 = empty), and the first dynamic slot is `sArrange+0x24FAC` (the loctbl count), not 1000. A hand-off `RoomNodes` for a room the receiver has loaded only removes picked-up items (live units are stored when the room is left). Right after a join, the locfix nodes of ~37 rooms differed in record `+0x44..+0x4F` (a runtime matrix row the save record doesn't restore), so `HashRoom` leaves node `+0x4C..+0x57` out (`kNodeUnhashedBegin/End` in `state_hash.h`).
 
 **Glue order on join (M2):** the host sends `ResyncBlock(Save)` first, then the `FlagFull` and `BagState` of `Start`. The guest's session exists from the connection and takes messages up to the save record (so `sentCount`/`recvCount` stay equal); it calls `Start` (rebase + its bag) once the record is loaded. A guest's F5 resync sends `ResyncRequest{Save}` through `LocalEvent` (counted). Shared death uses `GameOver` `0x1D5` ([combat](#messages-1)) from the M2 glue: sent when the local room phase becomes 14; the receiver calls `startGameOver`.
 

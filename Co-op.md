@@ -1202,7 +1202,7 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 
 **Not done / known problems**
 
-* **Right after each join ~37 rooms differ once** and are resynced from the host: all of them locfix nodes (slots ≥ 1000) that differ at node `+0x52`, inside record `+0x44..+0x4F` (the unit matrix row), which the save record doesn't restore. Harmless (the host's bytes win), but it costs 37 `ResyncBlock`s. Next: leave record `+0x44..+0x4F` out of `HashRoom`.
+* **Fixed: right after each join ~37 rooms differed once** and were resynced from the host: all of them locfix nodes (slots ≥ 1000) differing at node `+0x52`, inside record `+0x44..+0x4F` (a unit matrix row), which the save record doesn't restore. `HashRoom` now leaves those 12 bytes out; the next join had 0 mismatches. (The `37 fixed` in the screenshots is from before.)
 * A hand-off `RoomNodes` usually arrives after the new owner has already built the room (ownership changes when it enters), so only pickups are applied then. Killed enemies were not tested (the bot can't shoot); they are nodes stored on teardown like the items, so they should travel the same way. Enemies still run on each PC (M5).
 * Picking up a *dropped* (dynamic-node) item wasn't triggered from the bot (the player didn't face it); the code path is the same `0x4DE730` hook.
 * The inventory couldn't be opened from the harness (Tab, I, pad Start/Back/Y), so drops went through the F5 test item and exchanges through the bot's `GiveItem` on the partner's bag; inventory *Give/Exchange* and real drops are untested.
