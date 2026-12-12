@@ -116,7 +116,7 @@ dotnet run --project tools/bot/Bot -c Release -- playthrough --spoiler out/biora
 
 * `route` prints the step list without the game (`--json` for JSON).
 * `playthrough` runs the steps in order and writes `playthrough.md` and `playthrough.json` to `--out`. It stops at the first step that does not pass and prints `resume: --from-step N`.
-* `--from-step N` starts at step N. The player must already stand in that step's room (checked against the snapshot), with the items the earlier steps took: the bot does not restore the bag. A key missing at step N says so ("--from-step N does not restore the bag: take the route's earlier pickups first").
+* `--from-step N` starts at step N. The player must already stand in that step's room (checked against the snapshot), with the items the earlier steps took: the bot does not restore the bag. A key missing at step N or any later step says so ("--from-step N does not restore the bag: take the route's earlier pickups first").
 
 ### Where the route comes from
 
@@ -136,7 +136,7 @@ The `PlaythroughChecker` (moved from the tests to `src/BioRand.RE0/Randomization
 | `NoReturn` | `NoReturn pl20/2 -> pl18:0` | landing; every room behind is left |
 
 * Rooms are entered in the checker's order, each through the door the checker used. Between them the bot walks the shortest way over doors already opened. A plain door, a door unlocked with a key (`unlock`) and a door opened from its own side (`unblock`) are open both ways once used; a `locked` or `blocked` door only the way it was used. Keys are taken as soon as the bot stands in their room. A door's first use with item requirements is a `UseKey`.
-* The planner keeps each character's bag. Before a `UseKey` whose keys only the partner carries it adds a `SwitchPartner`. A character-only door whose key is in the other character's bag, or keys split between the two bags, is unplannable ("the bot does not trade items"). At run time a key found only in the partner's bag stops the step with `Error`.
+* The planner keeps each character's bag. Before a `UseKey` whose keys only the partner carries it adds a `SwitchPartner`, and so does a door of one character (`door.character`). The switch is planned only once the partner's join room (`characters.<name>.join`) has been entered, the same rule as the `character` requirement; before that the step is unplannable ("billy has not joined yet"), since `SwitchCharacter` fails. A character-only door whose key is in the other character's bag, or keys split between the two bags, is unplannable ("the bot does not trade items"). At run time a key found only in the partner's bag stops the step with `Error`.
 * Fixed key locations (e.g. `ch0e/104`) are visited only for an item something on the route needs, and puzzles (`Puzzle`) only for a flag a door or key needs; a needed fixed key's own requirements count as needed too. Every needed flag gets a `Puzzle` step, with or without items (`floodgate`, `lab-power` and the ladders have none).
 * Map door ids are the `doorId`s of `data/rooms` (checked for every door randomizer room). A door listed only on the other side is found by its target.
 * Each step is checked against the room data: the door has a plan and a path from the entry the bot comes in by, and the item has a standing cell reachable from that entry. Otherwise the step carries `unplannable` and its reason. The bot stops there; do the step by hand and resume with `--from-step N+1`.
@@ -145,7 +145,7 @@ Seed 21249 (`doors/randomize`, `doors/rooms` 0.5) is 43 steps. Its rooms come in
 
 ### Pickups
 
-`PickupPlanner` takes the item's position from the snapshot's `pickups[]` (same item id, nearest the room data position, current room first), or from `data/rooms` `pickups[].pos`. Script pickups (`scriptPickups[]`, location 100 and up) use their trigger zone like a door. Goal cells are the walkable cells on the item's floor level within 45 units of the item, or within the nearest cell's distance plus 19 (items on tables are up to 99 units from the grid). The bot walks there, faces the item, presses F, presses F through the take prompt (default Yes), and checks that a bag holds one more of the item. It tries 3 times (straight, a step forward, a step back).
+`PickupPlanner` takes the item's position from the snapshot's `pickups[]` (same item id, nearest the room data position, current room first), or from `data/rooms` `pickups[].pos`. Script pickups (`scriptPickups[]`, location 100 and up) use their trigger zone like a door. Goal cells are the walkable cells on the item's floor level within 45 units of the item, or, when the nearest cell is farther than 45 (items on tables are up to 99 units from the grid), within 5 units of the nearest cell's distance (`PickupPlanner.FarBand`), so the first press comes from as close as the floor allows (sh1a/1 at 82.7, sh01/5 at 87). The bot walks there, faces the item, presses F, presses F through the take prompt (default Yes), and checks that a bag holds one more of the item. It tries 3 times (straight, a step forward, a step back).
 
 * A full bag (no empty slot in the controlled character's 6; keys do not stack) is `Error` "bag full", before walking.
 * An item missing from a non-empty `pickups[]` is `Unreachable` (`spawnFlag` in the detail when the room data has one: `pl17` items appear with flag 159).
@@ -157,7 +157,7 @@ Every step runs under a `StepWatchdog` that sees every snapshot:
 
 * frame budget 18000 frames (5 min, events included) and wall-clock budget 10 min;
 * no progress for 900 frames: progress is a state the step has not been in yet (room, entry, 25-unit cell, 30° heading bucket, bag contents, controlled character, message open). A message page accepted (`messagePhase` 2/4 to anything else) also resets the 900 frames. Frames with `eventActive`/`movieActive`, `doorActive` or `RoomLoading` do not count;
-* the same action (a door, an item) pressed more than 3 times without progress. Only a new state resets the press count, not an accepted page, so a prompt that reopens on every press ends the step after 4 presses ("door 1 pressed 4 times without progress");
+* the same action (a door, an item) pressed more than 3 times without progress. Only a new state resets the press count, not an accepted page and not a message opening (the fingerprint holds the menu, not the paused-message bit), so 3 presses are allowed and a prompt that reopens on every press ends the step on the 4th ("door 1 pressed 4 times without progress"). A multi-page message after one press stays at one press;
 * `deadActive` ends the step as `Error` "the character died";
 * a message that reopens is still caught by the door sweeper's cap of 24 presses.
 
@@ -182,7 +182,7 @@ Not run in the live game yet (as of [PR #145](https://github.com/biorand/re0/pul
 * walking back through a door the route unlocked (`unlock`) or opened from its own side (`unblock`);
 * `SwitchPartner` before a `UseKey` whose keys the partner carries;
 * walking through a diagonal link (sh1a's jog at z 570, sh1e's three links): the corner is as narrow as the player;
-* take-prompt reach: the bot's stand cells may be up to `110` units from the item (`PickupPlanner.MaxGap`), the room data snaps pickups within `100` (`RoomDataGenerator.StandCellReach`); sh01/5 is taken from `87` units and sh1a/1 from `82.7`. The distance at which the game still offers the take prompt is not measured.
+* take-prompt reach: the bot's stand cells may be up to `110` units from the item (`PickupPlanner.MaxGap`), the room data snaps pickups within `100` (`RoomDataGenerator.StandCellReach`); sh01/5 is taken from `87` units and sh1a/1 from `82.7` (plus up to 20 for the arrival tolerance and step correction). The distance at which the game still offers the take prompt is not measured.
 
 ## Planner coverage (Jan 28 2025 data)
 
