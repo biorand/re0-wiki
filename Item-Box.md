@@ -168,7 +168,7 @@ Jan 28 2025 build, gbe_fork, seed 129, room `tr04` (Cabin, typewriter zone `(259
 * The box shows in the partner panel. With 11 slots in the box, down scrolls row by row past slot 6 and stops after the last row; up scrolls back to the top and stops. Two-slot items (Hunting Gun, Shotgun) show over two slots.
 * Exchange: Handgun into the box; Hunting Gun out of the box (two slots in the bag); Hunting Gun onto the Green Herb in the box (room made, the herb comes out).
 * The Mixing Set's menu has no Exchange.
-* `allow_leave=0`: Leave does nothing (fail sound). `allow_leave=1`: "Leave the Handgun? Yes" drops it.
+* `allow_leave=0`: Leave does nothing (fail sound). `allow_leave=1`: "Leave the Handgun? Yes" drops it. Right after, the message bar shows "Invalid Message" and the emptied slot keeps its count until the cursor moves (the game's; cosmetic).
 * Saved slots 5 and 6 with different boxes; IBOX in `data0.bin` has both. After quitting and restarting, loading slot 5 shows slot 5's box. A `data0.bin` with an IBOX block written by a separate script from the layout above (re0box's format, with empty slots and a stray filler) loads, and slot 6 shows that box (Hookshot, Magnum, Magnum Ammo, Gold Ring, Jewelry Box).
 * `None` seed: the typewriter asks "Record data? Yes / No" as vanilla; saving writes the 172 bytes after the vanilla data back unchanged.
 * `scripts\re0box.asi` present (not loaded): logged, the box works.

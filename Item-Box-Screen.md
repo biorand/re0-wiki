@@ -156,3 +156,15 @@ The partner's bag's cursor handler tests the direction keys in `ebx` at `0x5E3BC
 The mouse: after the keys, the same handler calls `0x5EF9F0` at `0x5E3EE5` (`E8 06 BB 00 00`). It returns `[[0xE2E16C]+0x40] & 1`: that byte is a mask of the mouse buttons pressed this frame (other code tests it with `test byte [eax+0x40],3/2/4`; `0x807AB0` builds the same kind of field as `(prev^cur)&cur`), so bit 0 is a left click. On a click, the handler hit-tests the box window's slot objects (`menu+0x4F4`, `+0x500`). A click on another slot moves the cursor there; a click on the cursor's slot jumps to `0x5E3FC0`, the confirm key's target (take or exchange the item). Mouse moves alone do nothing here.
 
 While the list is up, the loader's call there returns 0, so clicks in the box window (under the list) do nothing; the keys still work. Checked in game with `mouse_event` left clicks while exchanging from the player's bag: without the list, a click on the box window's first slot exchanged that item at once; with the list, the same clicks left the cursor and the box as they were. The site is optional: if its bytes differ, the loader logs a note and installs the rest of the item box without it.
+
+## Verified in game
+
+Jan 28 2025 build, gbe_fork, a generated Typewriter seed with the list, room `tr04`, 9 items in the box:
+
+* **Counts:** 0, ∞, 34%, 50% and 1, in the bag's colours; nothing for herbs and keys (see Counts).
+* **Keys:** Down stops at the empty row; Left and Right turn a page.
+* **Highlight:** only while the cursor is in the box window. The page stays on the cursor's page when the focus moves to the player's bag or a command list.
+* **Swap of the same size:** exchanging the player's Handgun Ammo with the 9th item (page 2) shows Handgun Ammo 30 in that row at once, and the list stays on page 2.
+* **Leave with `allow_leave=1`:** dropping the player's Handgun Ammo leaves the box and the list as they were. Taking an item out afterwards follows the cursor as before. Right after the drop, the message bar shows "Invalid Message" and the empty slot keeps its count "30" until the cursor moves. The same happens without the list.
+* **Clicks:** do nothing under the list (see Keys and mouse).
+* **Languages:** Japanese and Simplified Chinese (see RE0).
