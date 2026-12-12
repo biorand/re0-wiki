@@ -4,6 +4,57 @@ Research into online co-op ([#139](https://github.com/biorand/re0/issues/139)): 
 
 **Status:** static analysis, plus the in-game checks in [In-game results](#in-game-results-jan-28-2025). Everything outside that section comes from the Jan 28 2025 `re0hd.exe` (unpacked with Steamless 3.1.0.5, Ghidra 10.3 headless, plus capstone scripts). Nothing has been checked in game yet. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
 
+## How to play co-op
+
+Co-op is a test build: branch `coop` ([#139](https://github.com/biorand/re0/issues/139)), Steam's Jan 28 2025 `re0hd.exe`. Player A is the **host** and plays Rebecca. Player B is the **guest** and plays Billy. Each player controls only their own character. Checked on one PC with two game windows, using the keyboard only, in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet).
+
+**Setup.** Build the loader (`./src/loader/build.ps1`), then let `tools/coop/setup-coop.ps1` make the game folders. Each folder gets copies of `re0hd.exe`, `steam_api.dll` and the loader `dinput8.dll`, plus `steam_appid.txt`. Its `nativePC` is a junction into the install, so the Steam install itself stays vanilla. Don't delete a `nativePC` junction with a recursive delete: that deletes the game's data in the install. The script writes `biorand-coop.ini` once and keeps an existing one.
+
+```powershell
+# Both players on one PC (A = host, B = guest; both bind to 127.0.0.1)
+./tools/coop/setup-coop.ps1 -GameDir 'C:\...\Resident Evil 0' -Root D:\re0-coop
+./tools/coop/setup-coop.ps1 -Root D:\re0-coop -Start      # starts A, then B 8 s later
+
+# Two PCs on a LAN: on the host PC
+./tools/coop/setup-coop.ps1 -GameDir '...' -Root D:\re0-coop -Instances A -Lan
+# ... and on the guest PC (the host's LAN address)
+./tools/coop/setup-coop.ps1 -GameDir '...' -Root D:\re0-coop -Instances B -Peer 192.168.1.20 -Lan
+```
+
+`-Lan` writes `bind=0.0.0.0`, and Windows Firewall then asks once to allow `re0hd.exe`. The default UDP port is 27350 (`port=`). The resulting files:
+
+```ini
+; A\biorand-coop.ini        ; B\biorand-coop.ini
+[coop]                      [coop]
+role=host                   role=guest
+bind=127.0.0.1              peer=127.0.0.1
+name=Rebecca                bind=127.0.0.1
+                            name=Billy
+```
+
+**Steam instead of UDP** (not tested yet): add `transport=steam` to both files. On the guest, also add `peer_steamid=<the host's SteamID64>`. The host's log shows its own id as `steam: ready (...); our SteamID is ...`. The host may leave `peer_steamid` out and then accepts the first caller. `steam_api=auto|messages|p2p` and `steam_channel=` are on [[Co-op Network#steam-transport]]. Steam relays the packets, so no port forwarding is needed. Lobbies and invites aren't implemented.
+
+**Playing.**
+
+1. Start the host (A), then the guest (B). On B, skip the intro (Esc) and leave it on the title screen.
+2. On A, start **New Game** through the menus (or load a save: B always takes the host's state).
+3. B joins by itself: it loads the host's state (it borrows save slot 20 **in memory** and puts it back, and nothing is written to disk), and **spectates** Rebecca until Billy joins the story (tr0f, after Marcus). Then each player plays their own character.
+4. **Cutscenes play on both PCs together.** Esc (or Start/Back on an XInput pad) is a **skip vote**. The skip happens when both players voted, or 5 s after the host voted alone. Outside a cutscene, Esc does nothing for a spectator.
+5. A game window keeps running in the background (`background=1`), so both can run on one PC.
+
+**Status line** (bottom left, 64 columns, so the end can be cut):
+
+| Seen | Meaning |
+|---|---|
+| `co-op guest \| 0ms \| spectating until Billy joins \| Rebecca tr07` | B before the join: round trip, story state, the other player's character and room |
+| `co-op host \| 0ms \| Billy tr07 (here) \| sync ok \| AI:me 3` | A: `(here)` = the other player is in this room. `sync ok` = flags, bags and rooms agree (`desync n` / `(n fixed)` = rooms resynced). `AI:me 3` = this PC runs the room's 3 live enemies (`AI:peer` on the other PC) |
+| `... \| holding for Demo 2`, `skip voted`, `Esc: skip too`, `the host chooses` | A cutscene waits for the other PC, a vote is in, or the host answers a choice |
+| `co-op guest \| connecting \| partner: AI` | Not connected: single-player, with the AI partner |
+
+**What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies; one game over for both was tested in M5, not since the story sync), the host deciding script choices, the story splits 1, 2, 3, 9 and 10.
+
+**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 4–8 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), the leech-form Marcus on the other PC (invisible or in T-pose there, see [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet)), lobbies and invites. The status line is cut at 64 columns.
+
 ## Summary
 
 | Question | Answer from the exe |
@@ -1334,8 +1385,8 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 * **tr00 T3: each PC shows its own "Who will stay behind?" choice.** Different answers set Flag 109 differently on the two PCs. **Fixed in M6c:** the host answers and the guest takes its answer.
 * tr00 T4 (type 11, while flag 121 is set and 113 clear) runs every second on the host and is replayed on the guest. It runs `PlayerEventStart 2` and `ChPosSet 0x30000` on the partner (puppet). **Fixed in M6c:** class PartnerOnly, runs on neither PC.
 * After the cable car, A's `SubDelete` clears Billy's partner node (sh00 node 46, type 5 → 0), but B keeps its parked Billy, so the sh00 room hash differs again every ~6 s (`46+0C:05>00`, healed each time). **Fixed in M6c:** B runs `SubDelete` on its own Billy too.
-* An enemy puppet showed in T-pose on the spectating B in ch03.
-* Esc on a spectating guest (outside events) left B's screen black (`SubMenuMode` 13, a message with a choice).
+* An enemy puppet showed in T-pose on the spectating B in ch03. **Cause found in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet)** (the leech-form Marcus's pieces and body are moved by its routines, which a puppet skips). Not fixed.
+* Esc on a spectating guest (outside events) left B's screen black (`SubMenuMode` 13, a message with a choice). **Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet):** a spectator's Esc is held back outside events.
 * The "replay ran the rest of an Action trigger" path (ch03 T2 on B) runs flag and camera ops on the non-owner too. Harmless here (same flags), but Action triggers are otherwise not replayed.
 
 ### M6c: split 10, choice authority, partner-only triggers
@@ -1380,8 +1431,8 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 * The choice is keyed by (room, trigger). If the host never reaches the choice (the host's player isn't in that room), the guest waits up to 120 s and then answers itself.
 * Only tr00 T4 is PartnerOnly. All triggers were surveyed statically in the [M6c trigger audit](#m6c-trigger-audit): it is the only one.
 * The sh1d split (5) can't be reached from the Hall save by flags alone. The Facility Key isn't placed.
-* An enemy puppet showed in T-pose on the spectating B in ch03 (M6b). Not looked at.
-* Esc on a spectating guest outside events (M6b, `SubMenuMode` 13). Not looked at.
+* An enemy puppet showed in T-pose on the spectating B in ch03 (M6b). Cause found in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet), not fixed.
+* Esc on a spectating guest outside events (M6b, `SubMenuMode` 13). Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet).
 
 ### M6c trigger audit
 
@@ -1436,6 +1487,37 @@ The rule finds the same single trigger as the hand-written M6c rule, now with a 
 * **`EventProc 19`** (`0x585640`, a float timer compare): the `T3` of every `sh`/`dm` room (`sh00 T3` …, type 11 on flag `0xC0`, 86 triggers with the `*b` scripts). It's their only effect op. Probably an ambient check. It wasn't decoded. `tr04 T4` (type 6) has only `EventProc 34`, also not decoded.
 * **`scene_disp_on` only** (type 41): `ch02 T3`, `ch0b T12`, `pl0c T10`, `pl0e T4`. Display of this PC's scene, probably presentation.
 * Op categories are from the opcode names and the subject operand, not from each handler. Only `PlayerEventStart` and `EventProc 37` were checked in the exe.
+
+### M6d: plain-user run, spectator Esc, leech puppet
+
+Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m6d-plain-user-run`, on `coop` `cf167b5`, then rebased on `ff04ccb`). The harness is `M:\re0-scratch\coop-m6d.ps1` (`Start-Plain`, `Route-Join`, `Route-Split9`).
+
+**Plain-user run.** The folders came from `tools/coop/setup-coop.ps1 -GameDir <install> -Root F:\re0-coop-test`. It kept the two existing `biorand-coop.ini` (A: `role=host`, `bind=127.0.0.1`, `name=Rebecca`; B: `role=guest`, `peer=127.0.0.1`, `bind=127.0.0.1`, `name=Billy`) and copied the new loader. There was no `biorand-debug.ini`, so no bot. `setup-coop.ps1 -Start` started A and then B. B was sent Esc until its title screen. A started New Game (Normal) with keys sent by `SendInput` (`tools/boot-new-game.ps1`, which uses no bot).
+
+| Step | A (host) status line | B (guest) status line |
+|---|---|---|
+| A in tr07, B joined | `co-op host \| 0ms \| Billy tr07 (here) \| sync ok \| AI:me 3` | `co-op guest \| 0ms \| spectating until Billy joins \| Rebecca tr07` |
+| After the join (tr21) | `co-op host \| 0ms \| Billy tr21 (here) \| sync ok (1 fixed) \| AI:me` | `co-op guest \| 0ms \| Rebecca tr21 (here) \| sync ok (1 fixed) \| AI` |
+
+The last two are cut at 64 columns (`AI:me 0` and `AI:peer 0`). B joined on its own (`story: on (guest, Billy)`, roles `Rebecca play, Billy spectate (split 1, ends at 2)`). A's Rebecca walked with W, and B followed her. ![](images/coop/m6d-plain-spectate.jpg)
+
+Reaching Billy's join by keys alone would mean playing the train to tr0f, so **A** got a `biorand-debug.ini` with `bot=1` for the M6 route (`SetFlag 2`, `Teleport`, the door's F). **B never had a bot.** Every skip vote was a real Esc keypress (`SendInput`), B first, then A: Demo 2, Movie 3, Movie 4 and Demo 26 were all skipped on both PCs. When each vote passed, B was the background window. It pressed Esc itself (`event 4 skipped by vote; pressing Esc here`, then `still playing here after the skip; pressing Esc again` once), through the `sGameKeyboard::move` focus hook. B's log shows that hook (`bot: hook sGameKeyboard::move: ok`) and the XInput hook installed without the bot. B: `Billy plays again: taking control of Billy`. The Player's Manual pages close with Esc. Then A's bot was disconnected and its ini renamed (`biorand-debug.ini.off`). Both players walked with keys, and the session kept running: `net connected rtt 0.0 ms lost 0`, 30 states/s each way, `remote tr21`, no assert. ![](images/coop/m6d-joined-nobot.jpg)
+
+Nothing else was found that works only with the bot. The focus hook (`InstallKeyboardFocusHook`, `room.cpp`) and the DirectInput/XInput filters are installed for every co-op session. `background=1` keeps the unfocused window running.
+
+**Esc on a spectator (fixed).** Outside an event, a spectator's Esc is now held back from the game like a skip vote, but it isn't a vote. Log: `story: Esc ignored: this player spectates`. The spectator has nothing to cancel. (`UpdateSkipVote` in `story_glue.cpp`: `s_escFilter` is also on while `LocalSpectating()` and no event plays here. The pad's Start/Back are held back the same way.) In this session, a split-1 spectator's Esc (before the fix) did nothing visible. The black screen of M6b was a mid-game spectator in ch03. With the fix, in ch03 after split 9, two Esc presses on B were ignored and B's picture stayed. `SubMenuMode` read 13 on B after the ignored Esc, with a normal picture, so 13 alone doesn't mean a stuck menu. ![](images/coop/m6d-ch03-esc.jpg)
+
+**The "T-pose" enemy in ch03 (cause found, not fixed).** The enemy is type `0x43`, Marcus's leech form (`Route-Split9`: after the cable car, in ch03). On the host it grabs Rebecca. On the spectating B it's not drawn at all in this run (the M6b run saw a T-pose). The puppet's root unit is there and is driven (roster `1 here … ok`, puppet frames counting), and so is its body child `0x44` (`+0x6B0C`, at the root's position). Its 18 leech pieces (`0x45`, `+0x728C` and `+0x729C + i*0x10`) are the visible shape. On A their heights spread over 83..213. On B all of them sit at the root, at height 0.
+
+* The pieces are placed every frame by **`0x4A8CC0`** (from `0x4AED90`, after the routine in the update `0x4B0C40`), so this runs on the puppet too. It works through a **per-piece state machine at `+0x6F90 + i*4`** (18 × u32), with flags at `+0x6AB8 + i*4` (bit 0 shown, `0x200`, `0x400`, `0x4000`, `0x10000`…) and matrices at `+0x6B10 + i*0x40` (`0x4AE760` copies them into the pieces' rotation and position). The piece states are set to 5, 6 and 7 in routine code (`0x4AA318`, `0x4AB820`, `0x4ABCD1`, `0x4ABD57`, and `0x4A3C94` clears them), and a puppet skips its routines. So on B every piece stays in state 0, at the root.
+* **The body child's motions come from the routines too.** For example, `0x4A0ABD` plays motion `0x24` on `+0x6B0C` through `0x4CC370`, and `0x4A0335`/`0x4A035A` play motion 0 through `0x4CC280` and clear layer 1. The update only advances the body (`+0x7C`/`+0x48`/`+0x64(2)`). **Changed:** for type `0x43` the owner now sends the body's layer-0 motion and frame in the state's `motion1`/`frame1` (the parent never uses layer 1: it clears it with `0x521B00(1, 0xFFFF)`), and the puppet plays them on the body (`PlayLayer0` in `enemy_glue.cpp`). It made no visible difference in this run, because the pieces are what's drawn.
+* **Next step:** send the 18 piece states (and maybe the flags) for a `0x43` puppet. That needs a longer `EnemyState` (80 bytes now) or a separate message. The positions may still differ, because `0x4A8CC0` also uses per-piece timers and targets.
+
+**Known bugs / open**
+
+* The leech-form Marcus is invisible or T-posed on the non-owner (above).
+* The status line is still cut at 64 columns (`AI:me 0` → `AI:me`, `sync ok (`).
+* LAN between two PCs and `transport=steam` weren't run (one PC, `127.0.0.1`).
 
 ## Open questions (need the game)
 

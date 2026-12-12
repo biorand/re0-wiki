@@ -560,6 +560,10 @@ Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-sta
 | `0x51FED0` | Live unit with an arrange slot, or 0 |
 | `0x5295C0` | `setArrangeSlot` (`+0xFF0`) |
 | `0x4A6E80`, `0x4A7110` | Marcus: create a `0x45` piece / a `0x41` leech |
+| `0x4B0C40` | Marcus (`0x43`, leech form) update: creates missing `0x45` pieces, routine, advances its own and the body child's (`+0x6B0C`, type `0x44`) motion, `0x4AED90`, `0x4AE760` ([[Co-op#m6d-plain-user-run-spectator-esc-leech-puppet]]) |
+| `0x4AED90` → `0x4A8CC0` | Marcus physics, then the leech pieces: one state machine per piece (`+0x6F90 + i*4`, 18 × u32), flags `+0x6AB8 + i*4`, matrices `+0x6B10 + i*0x40`. The states 5/6/7 are set by routine code (`0x4AA318`, `0x4AB820`, `0x4ABCD1`, `0x4ABD57`) |
+| `0x4AE760` | Marcus visibility: hide reason 1 from `attrA` `0x8`/`0x2000`/`0x1000`, the body child's mesh bits from `attrA`, and each shown piece's rotation and position from its matrix |
+| `0x4CC280` / `0x4CC370` | Enemy `setMotion(packed, flags, interp, start)` (motion speed 1 or 0, then `0x521AC0`); `0x4CC370` is a variant with the same arguments *(inferred)*. Marcus calls both on the body child `+0x6B0C` too |
 | `+0x6810` | Enemy velocity (vec4), used by the collision move |
 | `+0x1004` | Motion speed (`cMotionCtrl` at `+0xFF8`, `+0x0C`) |
 | `+0x110` | Model part visibility bits |
