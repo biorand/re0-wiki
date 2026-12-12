@@ -195,9 +195,9 @@ Cross-family swaps were tested in game in `biorand/re0#60`; see [Enemy Spawn For
 
 ### Enemy count
 
-`EnemyCountRandomizer` (`biorand/re0#102`) runs after the type randomizer, with its own RNG stage (`enemy-count`), and only when `enemies/count/enabled` is on, so default seeds are byte-identical to before. Rules and measurements are on [[Enemy Count]]; in short:
+`EnemyCountRandomizer` (`biorand/re0#102`) runs after the type randomizer, with its own RNG stage (`enemy-count`), and only when `enemies/count/enabled` is on, so default seeds have unchanged gameplay (`loctbl.arc`, spoilers). Rules and measurements are on [[Enemy Count]]; in short:
 
-* Each eligible room gets a target count in `enemies/count/min`..`max` (0–16). Rooms without vanilla enemies take part with probability `enemies/count/empty-rooms`.
+* Each eligible room gets a target count in `enemies/count/min`..`max` (0–16). Rooms without vanilla enemies take part with probability `enemies/count/empty-rooms-percent` / 100.
 * Not eligible: `save`, `safe` and `box` rooms, boss rooms, rooms with slot-based `EnemyDeath(slot)` (`tr02`, `tr07`, `tr0b`, `tr10`, `tr16`, `tr1b`, `tr1f`), and rooms not in the (door-randomized) map.
 * **Removal**: type `0` in place, only for records that are not fixed (`EnemyTypes.IsFixed`) and have enemy, act and display flag `0`. A removed record loses its type edit. Script-checked types are fixed, so combat rooms keep them.
 * **Addition**: appended records at `room record count + k`, with all flags `0`, the target's default `state`, and `param` from the room's zombies or `enemies/difficulty`. Never in rooms with any `.bes2` enemy-type script check. The room's single SE family is kept (rooms with mixed or non-placeable families get none); a room without enemies gets one family by `enemies/distribution/*` and at most 2 types. No Lurker; wide families only where `EnemyTypes.CanHost` allows and on points with `>= 50 cm` clearance.
@@ -210,7 +210,7 @@ Cross-family swaps were tested in game in `biorand/re0#60`; see [Enemy Spawn For
 | `enemies/count/enabled` | `false` |
 | `enemies/count/min` | `0` |
 | `enemies/count/max` | `6` |
-| `enemies/count/empty-rooms` | `0.25` |
+| `enemies/count/empty-rooms-percent` | `25` |
 
 ## Real map
 
