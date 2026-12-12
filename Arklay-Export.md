@@ -56,12 +56,13 @@ A port of BioRand classic's `rdt.json` (`BR/Map.cs`), the same lineage as this r
 
 * `map.xml`: `<begin-end start end>`, `<items>` (`id`, `name`, `kind`, `max`, `ammo`, `group`, `amount`,
   `discard`) and the `<enemies>` catalogue (groups, entries, poses).
-* `random.xml`: one or more logical rooms `<room key name tags>`, then the directory's enemy `<spot>`s.
-  * `<door id target kind lock key allowed-locks no-unlock randomize requires tags door-rando player>` with an
+* `random.xml`: one or more logical rooms `<room key name tags door-rando player>`, then the directory's enemy
+  `<spot>`s. A room with `player` is dropped for the other player, children included.
+  * `<door id name target kind lock key allowed-locks no-unlock randomize requires ignore-in-graph tags door-rando player>` with an
     `<entrance x y z d cut>` (arrival point; `d` is the RE 1 direction, 4096 per turn). `target` is
     `<room key>:<door id>`; a logical sub-room is `10C/BACK`.
-  * `<flag name requires>`, `<item id flag type amount group name requires document hidden optional lock player
-    door-rando>`, `<enemies id flag kind include exclude max-difficulty restricted player>`.
+  * `<flag name requires tags door-rando player>`, `<item id flag type amount group name requires document hidden
+    optional lock tags player door-rando>`, `<enemies id flag kind include exclude max-difficulty restricted player>`.
   * `requires` is a space-separated list of atoms. Only `item(n)` (`n` a byte), `flag(name)` and `room(key)`
     exist.
   * `player` is `chris` or `jill` only.
@@ -124,7 +125,8 @@ Each one is a maintainer call (this repo and Arklay).
 
 1. **Room id mapping and folder layout. Decided:** long ids, stage `tr`=`01` … `pl`=`06` and the scene's own
    room byte (`tr05` → `01-05`, `sh31` → `02-31`), under a separate pack root `games/re0/`, so no RE0 room is
-   mistaken for an RE 1 room.
+   mistaken for an RE 1 room. The Arklay maintainer has not yet agreed to this mapping and layout; that reply is
+   still pending.
 2. **Unit scale and axes.** Open. Wait for #94's live check, then fix one scale and sign convention for
    positions and one rule for headings.
 3. **Variants.** Open. Either one folder per RE0 scene (variants become separate rooms with `origin` set to the
@@ -169,17 +171,17 @@ out.
 | room key `tr05` | key `01-05` in `room/01-05/` | Hex digits upper case in keys and lower case in folder names, as Arklay's `10C` in `room/10c` |
 | logical room `tr0c-west` (`id: tr0c`) | part `01-0C/WEST` in `room/01-0c/` | The part is the key less `<id>-`, upper case. `cable-car-billy` (`id: ch03`) keeps its whole key: `04-03/CABLE-CAR-BILLY`. The base room comes first in its file |
 | `name`, `tags` | `<room name tags>` | Tags as is (`save`, `begin`, `end`, `door-start`) |
-| room `character` | `player` on each of the room's doors and items | `rebecca` → `jill`, `billy` → `chris` (49 elements) |
-| door `id`, `kind` | `<door id kind>` | Kinds as is (`locked`, `unlock`, `blocked`, `oneway`, `noreturn`) |
-| door `target` | `target="<key>:<far door id>"` | The far door is the target room's door that leads back here. Several doors between the same two rooms pair in order (`tr08` ↔ `tr09`: `1`↔`0`, `2`↔`2`). With no far door, or one without an `id`, the target is the bare key (a fixed exit). 236 doors name a far door and 33 do not |
+| room `character` | `player` on `<room>` | `rebecca` → `jill`, `billy` → `chris` (16 rooms). Arklay drops the whole room for the other player, so doors, flags and items carry no `player` of their own |
+| door `id`, `name`, `kind` | `<door id name kind>` | Kinds as is (`locked`, `unlock`, `blocked`, `oneway`, `noreturn`) |
+| door `target` | `target="<key>:<far door id>"` | The far door is the target room's door that leads back here. Several doors between the same two rooms pair in order (`tr08` ↔ `tr09`: `1`↔`0`, `2`↔`2`). With no far door, or one without an `id`, the target is the bare key (a fixed exit). A door that leads back into its own room pairs with a neighbouring door of that room (`i` ↔ `i xor 1`), never with itself; `ch06` door 5 has no partner and keeps the bare key. 235 doors name a far door and 34 do not |
 | door `randomize: false`, room `doorRandoDisabled` | `randomize="false"` | 130 doors: a room the door randomizer leaves out keeps all its doors vanilla |
 | `requires` `item(n)`, `flag(name)` | same atoms | Flag names as is (`tr0c-walls`) |
 | `requires` `room(key)` | `room(<Arklay key>)` | `room(pl02)` → `room(06-02)` |
 | `requires` `character(...)`, `together(...)` | not written | 54 atoms over doors, items and flags, all kept in the sidecar's `dropped` lists |
 | room `flags[]` | `<flag name requires>` | |
-| item location `id`, `item`, `count`, `group`, `name`, `optional` | `<item id type amount group name optional>` | `type` is the vanilla item and `name` falls back to its catalogue name. A `count` over 255 (`tr05` item 1 is `300`, item 2 is `65535`) leaves `amount` out and goes to the sidecar |
+| item location `id`, `item`, `count`, `group`, `name`, `optional` | `<item id type amount group name optional>` | `type` is the vanilla item. `name` is written only where `map.json` sets one (20 items); the others take the catalogue name through `type`. A `count` over 255 (`tr05` item 1 is `300`, item 2 is `65535`) leaves `amount` out and goes to the sidecar |
 | item `fixed`, `allowedKeys` | not written | Sidecar (58 fixed locations) |
-| catalogue `name`, `kind`, `max`, `ammo`, `group`, `amount` | `map.xml` `<item>` | `max` is always written. Kinds as is: RE0 spells `key/reusable`, where Arklay's RE 1 data keeps classic's `key/reusuable` |
+| catalogue `name`, `kind`, `max`, `ammo`, `group`, `amount` | `map.xml` `<item>` | `max` is always written; the export fails if `max` exceeds 16 bits (Arklay reads `u16`) or the catalogue `amount` exceeds a byte (`u8`). Kinds as is: RE0 spells `key/reusable`, where Arklay's RE 1 data keeps classic's `key/reusuable` |
 | rooms tagged `begin` and `end` | `<begin-end start end>` | `tr07` → `01-07`, `pl18` → `06-18` |
 | `characters`, `splits` | not written | Sidecar, with Arklay keys and players |
 
@@ -195,7 +197,7 @@ Logical rooms: `01-0C/WEST`, `01-11/PANTRY`, `02-09/1F`, `04-00/INNER`, `04-03/C
 | `splits[]` | `name`, `from`, `requires`, `sides[]` (`character`, `player`, `begin`, `end`) |
 | `scenes[]` | `scene`, `directory`, `variants[]` (`scene`, `longId`, `flag`) from `data/rooms/index.json` (109 scenes, 50 variants) |
 | `rooms[]` | Every logical room: `key`, `mapKey`, `scene`, `character`, `player`, `split`, `doorRandoDisabled`, and only the doors, items and flags that lost something |
-| `rooms[].doors[]` | `index` (position in the room), `id`, `name`, `randomize`, `reason`, `dropped` |
+| `rooms[].doors[]` | `index` (position in the room), `id`, `randomize`, `reason`, `dropped` (door names are in `random.xml`) |
 | `rooms[].items[]` | `id`, `amount` (over 255), `fixed`, `allowedKeys`, `dropped` |
 | `rooms[].flags[]` | `name`, `dropped` |
 
