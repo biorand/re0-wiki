@@ -81,7 +81,7 @@ Installing a seed (extract into the game folder, overwrite) replaces `mods\biora
 | `nativePC\<path>` | Replaces `<game>\nativePC\<path>` (whole files, e.g. `nativePC\arc\arrange\loctbl.arc`, `nativePC\arc\scene\tr02.arc`). |
 | `patches.dat` | [Memory patches](#memory-patches). |
 | `mod.ini` | [The mod's name, description and loader settings](#modini) ([#147](https://github.com/biorand/re0/issues/147)). |
-| `start.ini`, `seed.ini` | Seeds made before #147 only: the start room and the item box settings, now in `mod.ini`. Still read when no `mod.ini` sets those keys (so `verify-seed.ps1` can run an old beta seed with a new loader). |
+| `start.ini`, `seed.ini` | Seeds made before #147 only: the start room and the item box settings, now in `mod.ini`. Read only when no mod in `mods\` has a `mod.ini` (so `verify-seed.ps1` can run an old beta seed with a new loader, and an old seed left next to a new one changes nothing). |
 | anything else | Ignored by the loader. A seed has `config.json` (seed, profile, config, version; `biorand-re0.json` before #147) and `log.txt` (spoiler log, with a header: version, generation time, seed, changed options) here. |
 
 **Load order.** Mods load in name order: case-insensitive (ASCII), with names that differ only in case ordered ordinally, so the order never depends on the file system. A later mod wins on the same file, and every such conflict is logged: `mods: conflict: nativePC\arc\x.arc is in a.zip and b; using b`. This applies to `patches.dat` too: only the last mod's file is used. `mod.ini` files are merged instead, key by key (see [mod.ini](#modini)). A zip and a folder with the same base name are two mods (`biorand` sorts before `biorand.zip`).
@@ -220,7 +220,9 @@ allow_leave=0
 
 * Format: `key=value` lines. Blank lines, lines without `=` and lines starting with `#`, `;` or `[` are skipped; keys are case-insensitive; spaces around keys and values are trimmed; a UTF-8 BOM is skipped; a key given twice keeps its last value. `ParseIni` in `mod_format.h`, unit-tested in `mod_format_test.cpp`. At most 64 KiB is read.
 * `name`, `description`: describe that mod only and are logged at startup (`mods: biorand.zip: name "BioRand RE0 seed 5"`, then the description). A mod without `mod.ini`, or without `name`, still loads and is named after its file or folder (`biorand` for `biorand.zip`; logged with `(no mod.ini)`).
-* Every other key is a loader setting. Settings are merged over all mods in load order: each key comes from the last mod whose `mod.ini` has it (`ModSettings`, `FindModSetting` in `mods.cpp`). So a later mod can change one setting without repeating the others.
+* Every other key is a loader setting. Settings are merged over all mods in load order: each key comes from the last mod whose `mod.ini` has it (`ModSettings`, `FindModSetting` in `mods.cpp`).
+* Settings that only make sense together come from one mod: `start`, `partner` and `partner_join` all from the last mod that has `start`; `item_box` and `allow_leave` from the last mod that has `item_box` (`ModSettings::FindInGroup`, `FindModSettingInGroup`). So a Coop seed (only `start`) installed after a Solo seed starts as Coop, instead of picking up the Solo seed's `partner=0` and join room (review of #166).
+* A `mod.ini` over 64 KiB is read up to its last full line within 64 KiB, with a `warning:` log line. A `mod.ini` saved as UTF-16 (a BOM or NUL bytes) is ignored with a `warning: mod.ini is not UTF-8 or ASCII` log line; save it as UTF-8 or ASCII.
 
 | Key | Written by | Read by |
 |-----|------------|---------|
@@ -228,7 +230,7 @@ allow_leave=0
 | `partner=0\|1`, `partner_join=<room>:<entry>` | door randomizer, Solo ([#164](https://github.com/biorand/re0/issues/164)) | [Solo](#solo-partner0-partner_join) |
 | `item_box=none\|typewriter\|box`, `allow_leave=0\|1` | item box | [[Item Box]] § Settings |
 
-The generator always writes `name` and `description` (`Re0Randomizer.CreateModIni`), and the other keys only when the seed uses them. Before #147 the start keys were in `start.ini` and the item box keys in `seed.ini`; when no `mod.ini` sets any start key (or item box key) the loader still reads that old file, logged as `start: start.ini from <mod> (a seed made before mod.ini)`.
+The generator always writes `name` and `description` (`Re0Randomizer.CreateModIni`), and the other keys only when the seed uses them. Before #147 the start keys were in `start.ini` and the item box keys in `seed.ini`; when no mod has a `mod.ini` at all, the loader still reads those old files, logged as `start: start.ini from <mod> (a seed made before mod.ini)`.
 
 ## Seed start room
 

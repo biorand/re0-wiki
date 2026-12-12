@@ -9,7 +9,7 @@ Later work: a box placed in rooms ([#132](https://github.com/biorand/re0/issues/
 | Config key | Values | Default | What |
 |------------|--------|---------|------|
 | `itembox/mode` | `None`, `Typewriter`, `Box` | `None` | `None` is the vanilla game. `Typewriter`: every typewriter offers the box, with or without an ink ribbon. `Box`: an item box (RE1HD's model) stands in every typewriter room and opens when examined; typewriters only save, as in vanilla. See [[Item Box Model]] (#132). `ItemBoxMode` in `src/BioRand.RE0/Randomization/ItemBoxOptions.cs`. |
-| `itembox/list` | `true`, `false` | `true` | Whether the mod has RE1HD's box list ([[Item Box Screen]], #133). Off ([#161](https://github.com/biorand/re0/issues/161)): the mod leaves out `other_box.gui` and its two textures, the loader finds no `other_box.gui` and the box opens in the game's own partner bag window, six slots at a time (see [The box screen](#the-box-screen)). `seed.ini` is the same either way. |
+| `itembox/list` | `true`, `false` | `true` | Whether the mod has RE1HD's box list ([[Item Box Screen]], #133). Off ([#161](https://github.com/biorand/re0/issues/161)): the mod leaves out `other_box.gui` and its two textures, the loader finds no `other_box.gui` and the box opens in the game's own partner bag window, six slots at a time (see [The box screen](#the-box-screen)). The `item_box`/`allow_leave` lines of `mod.ini` are the same either way. |
 | `itembox/allow-leave` | `true`, `false` | `false` | Whether the inventory's Leave option still drops items on the floor while there is a box. Like re0box's `allowLeave`. |
 
 Shown on the General page, group "Item Box", in this order: Item box, RE1 list view, Allow leaving items. The group has no description (#161).
