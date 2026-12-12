@@ -8,7 +8,8 @@ Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `src/loader/sr
 * The list holds the box's items in slot order, a page at a time. The name under the box window's cursor is yellow. Items in the box window (the 6 slots the game shows) are white, the rest grey. With the cursor on an empty slot after the last item, a `- - -` row shows where a deposit goes.
 * In the box window, Up and Down move one item, and Left and Right turn a page (8 items).
 * Deposits, withdrawals and swaps stay the game's exchange. The list redraws after each one. Each frame, the list's unit also reads the box window's six slots. A change the game made there without an organize pass shows once it has held for two frames, because the main thread writes the window while the unit moves.
-* Known: the highlight follows the box window's cursor even while the player's cursor is in their own bag. The mouse can still pick the box window's slots under the panel.
+* The highlight shows only while the cursor is in the box window: the inventory menu's state (`+0x294`) is 7. While the list is up, the mouse doesn't move that cursor (see Keys and mouse).
+* Counts are shown as in the bag (see Counts). Down stops at the empty row after the last item. A hole left by `MakeRoomForTwoSlot` has no highlight.
 * The list needs RE1HD's files. With `RE1HD_GAME_DIR` set, `biorand-re0 generate` adds them to seeds with either item box. The beta agent never does (see `tools/README.md`). Without them, the game's own box window shows.
 
 ## GUI files
@@ -126,6 +127,28 @@ The sequences animate the panel's position, so the loader sets `PosX`/`PosY` aga
 * `itembox_list.h` (unit tested in `test/itembox_test.cpp`): `RowsOf` (the rows of the box's slots with the window laid over them), `RowOfSlot`, `TurnPage` (where a page turn puts the window's top and cursor).
 * `itemboxscreen.cpp`: the unit. `Available()` is true once the GUI is bound and nothing failed. Before that, the keys are the game's. A fault while drawing hides the list and turns it off for the session.
 
+## Counts
+
+The bag shows an item's count only when `0x4DC9C0` (`u32 __stdcall(item id)`, `ret 4`) gives it a count colour, `0xRRGGBBAA`:
+
+* IDs up to `0x29` go through a palette index table at `0xCC75C8` into the palette at `0xCC7670`, where entry 0 is 0 (no count).
+* `0x37` (ink ribbon) and `0x5A` give `0x89BEC5FF`; `0x5B` gives `0x87BC7AFF`.
+* Every other ID gives 0.
+
+The bag's draw (`0x5E6D80`) passes the count to `0x5DC090(numberObj, id, count)`, which draws it as follows:
+
+* `0xFFFF` draws the infinity sprite (rect `{94, 32, 126, 64}` at `0xDA3CF0`).
+* IDs 11, 12 and 40 (the sub-machinegun and its ammo) draw a percentage, then a `%` sprite (`0xDA3D00`). The percentage is `count × (float)(1/300)` (`0xCBFB30`) `× 100` (`0xCBA728`), in single precision, then rounded up by `0xC47CB0`, the CRT `ceil` with control word `0x1B3F`. For example, 100 rounds becomes 34%.
+* Everything else draws the number.
+
+The list writes the same as text (`∞` is in `font_eng`), in the count colour (message colours are `0xAABBGGRR`).
+
+## Menu state
+
+The inventory menu's state `+0x294` selects its update at `0x5E1E8E` (`jmp [eax*4 + 0x5E5794]`, states 0 to 11). State 7 (`0x5E3B74`) runs the partner's bag's cursor, which is the box window's while the box is open.
+
 ## Keys
 
-The partner's bag's cursor handler tests the direction keys in `ebx` at `0x5E3BC5` (`test ebx,0x10010`; edi = the inventory menu, the cursor is at menu `+0x2BC`). The bits are Up `0x10010`, Down `0x40040`, Left `0x80080` and Right `0x20020`. While the list is shown, the loader remaps them first. Up becomes Left and Down becomes Right, because the game's Left and Right go one slot, scrolling the box at its first and last slots. Left and Right turn a page: the loader moves the box window and cursor to the item 8 rows away, then redraws and plays the cursor sound.
+The partner's bag's cursor handler tests the direction keys in `ebx` at `0x5E3BC5` (`test ebx,0x10010`; edi = the inventory menu, the cursor is at menu `+0x2BC`). The bits are Up `0x10010`, Down `0x40040`, Left `0x80080` and Right `0x20020`. While the list is shown, the loader remaps them first (`RemapListKeys`). Up becomes Left and Down becomes Right, because the game's Left and Right go one slot, scrolling the box at its first and last slots. Left and Right turn a page: the loader moves the box window and cursor to the item 8 rows away, then redraws and plays the cursor sound.
+
+The mouse: after the keys, the same handler calls `0x5EF9F0`, which returns `[[0xE2E16C]+0x40] & 1` (the mouse moved), at `0x5E3EE5`. If the mouse moved, it hit-tests the box window's slot objects (`menu+0x4F4`, `+0x500`) and moves the cursor. While the list is up, the loader's call there returns 0. Synthetic mouse moves (`SetCursorPos`, `mouse_event`) don't set that flag, so this wasn't checked in game.
