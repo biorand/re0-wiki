@@ -53,7 +53,7 @@ name=Rebecca                bind=127.0.0.1
 
 **What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies; one game over for both was tested in M5, not since the story sync), the host deciding script choices, the story splits 1, 2, 3, 9 and 10.
 
-**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 4–8 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), the leech-form Marcus on the other PC (invisible or in T-pose there, see [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet)), lobbies and invites.
+**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 4–8 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), the leech-form Marcus on the other PC (invisible or in T-pose there: its body and pieces have no model there, see [M6e](#m6e-leech-form-marcus-pieces-not-visible-yet)), lobbies and invites.
 
 ## Summary
 
@@ -1517,6 +1517,30 @@ Nothing else was found that works only with the bot. The focus hook (`InstallKey
 
 * The leech-form Marcus is invisible or T-posed on the non-owner (above).
 * LAN between two PCs and `transport=steam` weren't run (one PC, `127.0.0.1`).
+
+### M6e: leech-form Marcus pieces (not visible yet)
+
+Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (`F:\re0-coop\A` host, `F:\re0-coop\B` guest, both `127.0.0.1`, bot on both). Branch `t3/coop-m6e-leech-marcus-sync` on `coop` `b365766`. The harness is `M:\re0-scratch\coop-m6e.ps1` (it dot-sources `coop-m6c.ps1`: `Route-Split9`, then `EscBoth` twice skips Movie 21; then Marcus's leech form grabs Rebecca in ch03). Memory dumps: `M:\re0-scratch\mem\marcus.ps1 A|B` (the `0x43` unit, its body, the 18 piece states, flags, matrices and piece units).
+
+**Added (off by default, `leech_sync=1` in `biorand-coop.ini`):**
+
+* **`LeechPieces` `0x1CC`** (unreliable, 8 + 56n bytes, see [Co-op-Network](Co-op-Network)). For each living `0x43` it owns, while the other player is in the same room, the owner sends it about 30 times a second. It carries the 18 piece states (`+0x6F90`), flags (`+0x6AB8`) and matrices (`+0x6B10`, rows 0..3, x y z). The puppet writes them into its unit in the routine hook, before its update, so `0x4A8CC0` goes on from the owner's states. **Protocol 3.** `Read` refuses a count of 0 or more than 18, a state above 31, a non-finite float, a bad room or slot, a short payload and trailing bytes. `coop_enemy_test` checks all of these, every truncation and 2000 random payloads.
+* **The body's motion banks.** On the owner the body child (`0x44`, `+0x6B0C`) has the parent's motion list in `+0xEF4[0]`. On the non-owner it's null, so every motion the puppet played on it (M6d's `motion1` path) was refused: `0x653560` (body vtable `+0x6C`) asks `0x73E650`, and that needs `+0xEF4[bank]`. The log showed `sent 0x0015 frame 22.0, body 0xFFFF -> 0xFFFF`. The puppet now gives the body each bank it lacks through the game's setter **`0x73EED0`** `__thiscall(unit, rMotionList*, bank)`, `ret 8` (it releases the old one, `0x71C1E0`, and takes a reference, `0x71BE40`). Log: `marcus slot 346: body gets the parent's motion bank 0`.
+
+**Result: still not drawn on the non-owner.** The messages flow (A `leech pieces sent 69`, B `received 69 applied 136` per 5 s), and B's bank is set, but B shows Rebecca being grabbed by nothing. ![](images/coop/m6e-leech-sync-on.jpg)
+
+**Cause (found, not fixed): the children have no model on the non-owner.** `+0xF0` (the unit's model) is null on B's body and on all 18 pieces. On A it's set (the body and the pieces each have their own model). The parent has its model on both PCs. `0x73EC00` (the motion setter behind `0x653560`) refuses a motion when `+0xF0` is null and resets `+0x4A4` to `0xFFFF`, so the body can't play a motion either. In piece state 0, `0x4A8CC0` places each piece on a body joint (on A, heights 82..145 while it grabs), so on B the matrices fall back to the root every frame, even with the owner's matrices written before the update. The parent's start `0x4B05B0` creates the body with `0x51FA20(0x44, ...)` and piece 0 with `0x51FA40(0x45, ...)`. Neither the start nor routine 0 (`0x4A85F0`) sets `+0xF0`, and the parent holds no pointer to the children's models. B's Marcus is spawned on B too (`spawn: rec ch03/0 ... type=0x43 ... unit=1`), so the children's models are probably loaded or bound elsewhere, and that doesn't happen on B *(not traced)*. A search for writes to `[reg+0xF0]` in `0x700000..0x780000` found several candidates (`0x70AE3D`, `0x71C4A7`, `0x724AF3`), none checked.
+
+**Next step:** find where a `0x44`/`0x45` unit gets its model (break on the write to `+0xF0` of a new `0x45` on the owner), and why it doesn't happen on the non-owner (a resource that only the owner's routine code requests, or one the room load on B skipped because flag 113 was set later). Then turn `leech_sync` on by default.
+
+**Default build (leech_sync off):** the same route ran with no leech traffic and no assert, `net connected ... lost 0`. That run ended up in ch14 after the skips.
+
+**Not done:** goal 2, whether a game over still ends the game for both players with story sync on (last checked in M5), wasn't run (no time left).
+
+**Known bugs / open**
+
+* The leech-form Marcus is still invisible on the non-owner: its children have no model there (above).
+* `0x1CC` is sent and applied only with `leech_sync=1`. Both players must use the same build (protocol 3).
 
 ## Open questions (need the game)
 

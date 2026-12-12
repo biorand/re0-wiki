@@ -46,7 +46,7 @@ All integers are little-endian. Structs are written field by field, so there is 
 
 ### Packet header (24 bytes)
 
-**Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
+**Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
 
 ```c
 struct PacketHeader {      // every datagram
@@ -348,7 +348,7 @@ s.Rebase(frame);                      // after a load or hard resync: adopt with
 
 Enemies and combat for [#139](https://github.com/biorand/re0/issues/139) M5 (Plan tasks 24–28). Code: `src/loader/src/coop/enemy_format.h` (enemy messages), `combat_format.h` (combat messages), `enemy_sync.h` (`EnemySync`, the hit routing table); test `coop_enemy_test`. Pure C++ like the state sync: the glue reads units into `EnemyState`, writes puppet targets back and calls the game's damage functions for the hits it returns. The game side is in [[Co-op#enemies-static]], [[Co-op#enemy-puppets-static]] and [[Co-op#puppet-weapons-static]]. **Wired into the game** by `enemy_glue.cpp` and checked in game: [[Co-op#m5-enemies]].
 
-Ids **`0x1C0`-`0x1FF`**: `0x1C0`-`0x1CB` enemies, `0x1D0`-`0x1D5` combat, the rest reserved. Only the batches are unreliable; everything else is reliable ordered.
+Ids **`0x1C0`-`0x1FF`**: `0x1C0`-`0x1CC` enemies, `0x1D0`-`0x1D5` combat, the rest reserved. Only the batches and `LeechPieces` are unreliable; everything else is reliable ordered.
 
 ### Rules
 
@@ -437,6 +437,8 @@ A state with a non-finite float, a slot ≥ `0x4E8` or a routine > 4 makes its m
 `EnemyDied` `0x1CA` (84): `0x00` u16 room, `0x02` u16, `0x04` `EnemyState` (the death sample).
 
 `EnemySpawnRequest` `0x1CB` (4): `0x00` u16 room, `0x02` u16.
+
+`LeechPieces` **`0x1CC`** (unreliable, 8 + 56n bytes, protocol 3, only with `leech_sync=1`), owner → non-owner, about 30 Hz for each living leech-form Marcus (`0x43`) while both players are in its room: `0x00` u16 room, `0x02` u16 slot (the Marcus's arrange slot), `0x04` u8 count n (1..18), `0x05` u8, `0x06` u16, `0x08` n × {u32 state `+0x6F90 + i*4` (≤ 31); u32 flags `+0x6AB8 + i*4`; f32[12] matrix `+0x6B10 + i*0x40`, rows 0..3, x y z}. Any other count, a larger state, a non-finite float, `room = 0xFFFF` or a slot ≥ `0x4E8` makes it invalid. See [Co-op M6e](Co-op#m6e-leech-form-marcus-pieces-not-visible-yet).
 
 `ShotFired` `0x1D0` (36): `0x00` u8 character, `0x01` u8 kind (1 fire = think (1, 5), 2 reload = (1, 6)), `0x02` u8 aimDir (`+0x6954`), `0x03` u8, `0x04` u16 counter, `0x06` u16 room, `0x08` u32 weapon (`+0x6950`), `0x0C` f32 aimAngle (`0x50F750`), `0x10` f32[3] pos, `0x1C` f32 yaw, `0x20` u32 timeMs. The receiver plays each one with `changeState 0x4FB2A0(think, 1, 5 | 6, 0)` on its puppet and drops the puppet's hits ([[Co-op#recommendation]] of Puppet weapons).
 
