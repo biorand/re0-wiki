@@ -364,3 +364,4 @@ Used by the co-op loader spike (`src/loader/src/coop/coop.cpp`). Results: [[Co-o
 | `0x6090D6`/`0x6090E5`, `0x609120`/`0x60912F`, `0x60924A`/`0x609259`, `0x6092D9`/`0x6092E8`, `0x6093E9`/`0x6093F8`, `0x609837`/`0x609846` | `cRoomPhaseMain::update` turns pause modes 7 and 8 on before requesting a phase; the phase's leave turns them off |
 | `0x60BF30` / `0x60BF3F` | `cRoomPhaseSubScreen` enter `setPauseMode(7\|8, 1)`; called with `on = 0` it gives a non-pausing inventory |
 | `*0xE2D82C + 0x20` | `sApp` run-in-background byte; setting it to 1 keeps an unfocused instance running |
+| `0xCCFD98`, `0xCCF988`, `0xCCF628`, `0xCCFAD8` | Vtable slot `+0x88` (`uPlayerBase::damage` `0x512570`, `ret 0x14`) of Rebecca main/demo and Billy main/demo; returning 0 there for the puppet drops zombie hits (attacker vtable `0xCC5508`, group 0, index 0) |
