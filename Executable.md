@@ -342,6 +342,46 @@ Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, ta
 | `0x4F82C7` / `0x4FD010` | `think->die()` thunk (damage subs 17..19) / instant kill (life 0, state 3 sub 4) |
 | `0x5ADCA0` | `startGameOver(uUnit*, reason)` `ret 8`, `this = *0xDCE11C` → phase `0xE` |
 
+### Co-op shared state, enemies and story (Jan 28 2025 static analysis)
+
+Static only (#139 M2, M5, M6). Details: [[Co-op#shared-state-static]], [[Co-op#enemies-static]], [[Co-op#story-hooks-static]].
+
+| Address / Offset | What |
+|---|---|
+| `0x59BD50` / `0x59BA50` / `0x59C050` / `0x59C730` / `0x59C980` / `0x59CD20` | `sFlag` writers: `setFlag(id, val)` `ret 8` (side effects for `0x312..0x411` enemy spawn/despawn, `0x412..0x611` effects, `0x712..0x811` display), effect variant, set-with-param, enemy-only, `setBits(id, count, bits)`, raw bit (no side effects) |
+| `0x59B980` / `0x59B920` / `0x59C320` | `sFlag` clear all / `getBits(id, count)` / `SetEnemyFlag` worker (loads arcs, then `0x59C730`) |
+| `0x2C8..0x2CE`, `0x2D2..0x2F0` | Flags for maps (`0x8F..0x95`) and files (`0x95..0xB3`) obtained; `0x5D7440`, `0x4DD7D0` set, `0x4DC490` clear |
+| `*0xDCBEBC + 0x58` / `+0x34` / `+0x5C` | Script manager: room local flags (u32) / `Param` slots (u16) / item id for item-use probes; threads at `+0x114` (8 × `0x88`) |
+| `0x4DC8B0` / `0x4DC8E0` / `0x4DCA00` | `sItem::getBag(charId)` (`+0x20` Rebecca, `+0x60` Billy) / controlled bag / partner bag |
+| `0x4DB910`, `0x4DAF30`, `0x4DB270`, `0x4DB8E0`, `0x4DB9C0`, `0x4DB6B0`, `0x4DBBE0` | `Bag` remove item, set slot, clear slot, set count, use ammo (weapon fire), reload, use recovery item |
+| `0x4DDDD0` / `0x4DDCE0` | `sItem` save / load (`0x7C` bytes: 2 × `0x3C` bag + `+0xA0/+0xA1`) |
+| `0x5E1D10` | Inventory exchange and drop (bag writes, `sItemPut::put`) |
+| `0x4DE730` | Pickup removes the floor item: `(this unused, uItem*)` `ret 4`; record `type = 0`, or frees the node of a dropped item |
+| `0x4DE500` | Drop: `sItemPut::put(Item*, float* pos, float*)`; new `uItem` + free `sArrange` node (`0x40FB10`), saved with `0x412C30` |
+| `0x5E66D0`, `0x5D8040`, `0x5D75D0` | Pickup flow (result, remove, `addItem`) |
+| `0x40FD70` / `0x40FE10` / `0x40FDD0` / `0x40FFC0` / `0x412060` / `0x4129A0` | `sArrange` record(slot) / first(room) / next(slot) / find(room, type, id) / free node / sort room list |
+| `0x412C30` | `sArrange::saveRoomOnExit(unit)` `ret 4`: unit → record (type, id, pos, rot, then vtable `+0x94`; 1 → `removed`, 2 → free node). Called per chara by `teardownScene` (`0x61D2C0` callback `0x61D510`) and by the capture |
+| record `+0x39` / `+0x3C` / `+0x40` / `+0x41` / `+0x50` | `sArrange` runtime fields: removed / enemy HP or item amount / HP valid (`0xFF`) / saved / enemy variant |
+| `0x613C90` / `0x405460` | `applySlot` (`0x6127D0(sSaveManager+0x24)`) / `aInGameStart` mode 1 (load) |
+| `0x5313B0` | `sWeapon::hit(target, attacker, hitPos*, float dist, weaponId, skip)` `ret 0x18`: builds `HitInfo` (`0x18`: level, weapon, extra1, extra2, attacker, skip) and calls `target->vtable[+0x8C]` |
+| `0x52F520`, `0x52FD10`, `0x530A50` | Player hit-scan shots → `0x5313B0` |
+| `0xD90B38` / `0x531750` | `WeaponDataTable` (`0x20` per weapon id `0..0x18`) / getter |
+| `0x4200C0` | `uEnemy10::damage` (vtable `+0x8C`) `(attacker, hitPos*, HitInfo*)` `ret 0xC` |
+| `0x528EF0` / `0x528F50` | `uCharaBase` `+0x8C` (→ `+0x88`) / `+0x88` (→ `+0x8C` with skip, so a no-op unless overridden) |
+| `0x4CBDB0` | Enemy vtable `+0x130`: record hit (attacker `+0x6860`, weapon `+0x6864`, crit roll, `+0x6A0C` bits) |
+| `0x4CA650` → `0x4CA6A0` | Enemy damage amount (weapon table × `0x416F30`) |
+| `0x4C81B0` / `0x417BF0` | Enemy death report (once, `+0x6A0C` `0x80000`) / kill stats |
+| `0x4CC670` | Enemy `setAction(routine, sub, step, arg)` (vtable `+0xFC`), `+0x67A4..+0x67B0`; routines = vtable `+0x104..+0x114` (thunks `0xD7AB60`) |
+| `0x4CC370` | Enemy play motion `(packed, flags, interp, start)` `ret 0x10` → `0x521AC0` |
+| `0x4CB930`, `0x4CB4D0`, `0x4CB940`, `0x4CB950` / `0x4CBD90`, `0x4CC3C0` | Enemy flag tests `+0x6840`, `+0x6848`, `+0x684C`, `+0x6A0C` / set, assign `+0x6A0C` |
+| `0x420F70`, `0x421B20` | Zombie update (vtable `+0xA4`) / target choice (nearer player in the room → `+0x6B80`) |
+| `0x41E260`, `0x41EA80`, `0x41DB20`, `0x41EB70`, `0x41DCA0` | Zombie routines 0..4 (init, AI, damage, special, death) |
+| `0x420CE0` / `0x420DB0` | Zombie vtable `+0x90` load from record / `+0x94` save to record |
+| `0x4B05B0`, `0x4A6E80`, `0x4A7110`, `0x488F50` | Child spawns: Marcus `0x43` → `0x44`/`0x45`/`0x41`; `0x3A` → `0x3B` (via `0x51FA40`/`0x51FA20`, no arrange slot) |
+| `0x57EA70` → `0x568270` | `evalRoomTriggers(current room)` from `cRoomPhaseMain` (`0x6097E7`); conditions `0xD97368` |
+| `0x57F800` / `0x57F6F0` | Trigger fired `(room, index, type)` / start script thread |
+| `0x567E90`, `0x568080` | Item-use trigger probes |
+
 ### Co-op, checked in game (Jan 28 2025)
 
 Used by the co-op loader spike (`src/loader/src/coop/coop.cpp`). Results: [[Co-op#in-game-results-jan-28-2025]].

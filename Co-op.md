@@ -16,6 +16,8 @@ Research into online co-op ([#139](https://github.com/biorand/re0/issues/139)): 
 | Can a save be taken and sent without the disk? | Yes. A save slot is filled by six per-system serialisers into a `0x1C850`-byte record in memory. [Snapshots](#snapshots-save-record) |
 | Is the game deterministic enough for lockstep? | No. Variable frame time, one global RNG shared by game and engine code. [Determinism](#determinism) |
 | How to puppet the partner? | Replace its per-type update (vtable `+0xA4`, `0xCCFDB4` / `0xCCF644`) with one that writes position, rotation and motion and runs only the motion and model steps. [Puppeting the player](#puppeting-the-player-static) |
+| How to sync flags, bags, floor items and room state? | Diff the flag bitset and both bags every frame; pickups and drops are `sArrange` node events; a room's state is its `sArrange` node list. [Shared state](#shared-state-static) |
+| How to puppet enemies and send hits? | Puppet through vtable `+0xA4`; player→enemy hits at enemy `+0x8C`, enemy→player at player `+0x88`. [Enemies (static)](#enemies-static) |
 | Steam networking | `steam_api.dll` is an old SDK (`SteamClient014`, `SteamNetworking005`, `SteamMatchMaking009`). The exe already uses `ISteamMatchmaking`. [Steam](#steam) |
 
 These findings support the design in #139: **host-authoritative state sync with one owner per room.** Each PC makes its own character the controlled one, and only the PC whose player is in a room runs that room's enemies.
@@ -447,6 +449,11 @@ The transport (UDP to a direct IP, a reliable ordered and an unreliable channel)
 | Flag writes | `sFlag::setFlag` `0x59BD50` |
 | Bag changes | `Bag_addItem` `0x4DB4C0`, `Bag_equipSlot` `0x4DB2F0`, `item_get` opcode `0x5792B0`, `item_sub` `0x579520` |
 | Floor items | `sItemPut::put` `0x4DE500`, `ItemPut` opcode `0x56F080` |
+| Pickup removed / dropped | `0x4DE730` (stack `uItem*`, `ret 4`) / `0x4DE500`; see [Floor items and pickups](#floor-items-and-pickups) |
+| Room state | `sArrange::saveRoomOnExit` `0x412C30`, room lists `*0xDCC010 + 0x24CE8`; see [Room state](#room-state-sarrange) |
+| Player hits enemy | enemy vtable `+0x8C` (zombie `0x4200C0`), `sWeapon::hit` `0x5313B0`; see [Player shot → enemy](#player-shot--enemy) |
+| Enemy hits player | player vtable `+0x88` `0x512570`, grab phase `0x517340` |
+| Trigger fired | `0x57F800(room, index, type)` |
 | HP | `uUnit::setLife` `0x529310`, `0x526880` |
 | Chara update / puppet | `+0xA4` dispatch at the end of `0x526B30` |
 | Room triggers | `evalRoomTriggers` `0x568270` |
@@ -458,6 +465,301 @@ The transport (UDP to a direct IP, a reliable ordered and an unreliable channel)
 | Swap | `sPlayer::swapPlayer` `0x4ECC30` |
 
 Script opcode table: `0xCD57D8`, 12-byte entries `{handler, argFormat*, name*}`.
+
+## Shared state (static)
+
+Static analysis of the Jan 28 2025 exe for [#139](https://github.com/biorand/re0/issues/139) milestone M2 (flags, bags, floor items, room state, snapshots). Nothing here has been run in game. *(inferred)* marks reasoning from the code. Calling conventions: `__thiscall` = `this` in `ecx`, callee pops (`ret N`); op handlers are `int __cdecl op(ScriptThread*)` and return 1 to run the next op at once, 0 to yield (the same op runs again next frame when the PC wasn't advanced).
+
+### Recommended design
+
+| State | Owner | Sync |
+|-------|-------|------|
+| `sFlag` bitset (`0x11C` bytes) | shared | **Diff every frame** against a shadow copy, send changed bits. Apply remote bits with `setFlag` `0x59BD50` (not a raw write) so the side effects run, except the enemy range (below). No single hook sees every writer. |
+| Bags (`sItem+0x20` Rebecca, `+0x60` Billy, `0x40` each) | the PC that controls that character | **Diff both bags every frame** (`0x80` bytes + `sItem+0xA0/+0xA1`). The owner sends its bag whole on change. A change the other PC makes to a bag it doesn't own (exchange) is sent as a proposal with the owner's last bag version; the owner applies it or rejects it and resends. |
+| Floor items, enemies, objects of a room (`sArrange` nodes) | the PC that owns the room | Events: pickup (`0x4DE730`), drop (`0x4DE500`), plus a room snapshot (the room's node list) when the other PC enters. |
+| Full state | host | `0x6136D0` capture → send → write into the guest's file mirror → load like the title screen ([Snapshot apply](#snapshot-apply-hard-resync)). |
+
+### Flags (`sFlag`)
+
+`sFlag` (`*0xDCC014`, vtable `0xCD9184`, ctor `0x59B6F0`): bitset `u32[0x47]` at `+0x20` (2272 bits, ids `0..0x8DF`), copied as is to the save record `+0x38` (`0x59BA30` save, `0x59B9A0` load). `+0x13C` state and `+0x140`/`+0x141` bytes belong to the multi-frame `SetEnemyFlag` op.
+
+Flag ranges (from the setters' side effects, the script ops and the item code):
+
+| Ids | Group | Side effect in the setter |
+|-----|-------|---------------------------|
+| `0x000..0x2C7` | Story (`FlagSet` `0x24`, `ResFlag` `0x14`) | none |
+| `0x2C8..0x2CE` | Map obtained (item `0x8F..0x95` → `0x2C8 + id - 0x8F`; `0x5D7440`, removed by `0x4DC490`) | none |
+| `0x2D2..0x2F0` | File obtained (item `0x95..0xB3` → `0x2D2 + id - 0x95`; `Bag_addItem` routes files here through `0x4DD7D0` instead of a bag slot) | none |
+| `0x312..0x411` | Enemy (`SetEnemyFlag` `0x27`, record `flagA`) | **set**: spawns every arrange record of the current room with that `flagA` (`0x4109F0` → `sArrange::spawnUnit` `0x410BB0`, then `addChara` `0x619E30`). **clear**: removes the matching units (`0x411EC0` → `0x411F80`: `0x61B100` + `0x51F460`) |
+| `0x412..0x611` | Effect (`SetEffectFlag` `0x2B`) | starts (`0x560720`, `0x560740`) or stops (`0x55D9E0`, `0x55DA00`) effect group 10 |
+| `0x612..0x711` | Act (`SetActFlag` `0x29`) | none |
+| `0x712..0x811` | Display (`SetDisplayFlag` `0xE1`, record `flagB`) | shows or hides the matching units (`0x59B6A0` with `0x59B850`: hide reason 1, `0x6534F0`) |
+| `0x812..0x8DF` | BGM (`SetBGMFlag` `0x2D`) | none in the setter; the op then calls `0x643490` (BGM refresh) |
+
+Not in `sFlag`: the per-room **local flags** (`SetLocalFlag` `0x2F`, `u32` at `*0xDCBEBC + 0x58`, cleared on room unload) and the script `Param` slots (`*0xDCBEBC + 0x34`, u16 each). They are room-script state of one PC.
+
+Everything is global: there are no per-character flag sets *(inferred: no writer indexes by character)*. A few flags are character-specific by meaning only (for example `0x3B2..0x3B4` set from game options at `0x59D2A0`).
+
+**Writers** (all `__thiscall(sFlag*)`):
+
+| Address | What | Callers |
+|---------|------|---------|
+| `0x59BD50` | `setFlag(u16 id, u32 val)` `ret 8`, with the side effects above | 83 (script ops, items, room init `0x60EC90`/`0x60F8F0`, new game `0x59CF60`, door/area `0x61EF00` (28 calls), sub-menus) |
+| `0x59BA50` | same with `0x55D9C0` instead of `0x55D9E0` for effects | `SetEffectFlag` path `0x577D77` |
+| `0x59C050` | `setFlagParam(id, u32* param)`: set to 1, effect started with a parameter (`0x5600C0`) | `0x572279` |
+| `0x59C730` | set + enemy spawn/despawn, no effect/display branch | `0x59C320` (`SetEnemyFlag`, after its resource load) |
+| `0x59C320` | `SetEnemyFlag` worker: multi-frame; loads the enemy's arcs first (`0x520240`, `0x5200E0`, `0x5203D0`), then `0x59C730` | op `0x577970` |
+| `0x59C980` | `setBits(id, u8 count, u32 bits)`: `count` consecutive flags, each with the side effects | `FlagSetMB` `0x577830`, `ParamFlagMB` `0x577220`, `0x59C960` (32 bits) |
+| `0x59CD20` | `setRaw(id, val)`: bit only, **no side effects** | door load `0x552BE0` (`0x313`/`0x314` by charm count), game options `0x59D2A0` |
+| `0x59B980` | clear all (`memset 0x11C`) | `0x4051F8` (new game), `0x60F974` (room init) |
+| `0x59B9A0` | load from a save record | `0x6127D0` |
+
+Readers: `getFlag(id)` `0x59B8D0`, `getBits(id, count)` `0x59B920`.
+
+**Hook or diff?** One hook isn't enough: there are seven writer functions, one of them (`0x59CD20`) is a raw write, and loads replace the whole bitset. A **per-frame diff of the `0x11C` bytes is sufficient for state** and cheap. What it misses:
+1. Changes made and undone within one frame (scripts set and clear across frames, so rare *(inferred)*).
+2. Who made the change, so there's no conflict handling. Both PCs running the same room script set the same bits, which is harmless.
+3. The side effects on the receiver. A raw write of an enemy bit spawns nothing, a display bit shows nothing, and a BGM bit doesn't change the music. So the receiver applies each changed bit with `setFlag` `0x59BD50`, and calls `0x643490` after a BGM bit.
+4. **Enemy bits need care.** `setFlag` spawns the records with that `flagA` in the receiver's current room. Those are enemies of a room that, under the room-owner rule, either the receiver owns (then it should spawn them) or doesn't show. The vanilla op loads the enemy's arcs first (`0x59C320`), `setFlag` doesn't. *(inferred)* Apply enemy bits raw (`0x59CD20`) when the receiver isn't in that room. When it is in that room, let the owner's enemy units arrive as puppets instead of spawning them through the flag.
+
+### Bags (`sItem`)
+
+`sItem` (`*0xDCBF44`, vtable `0xCC6D78`, ctor `0x4DC600`): `Bag[2]` at `+0x20` (Rebecca) and `+0x60` (Billy), `u8` at `+0xA0`/`+0xA1` (per-character toggle *(meaning unknown)*, `0x4DDE60`/`0x4DDF10`), `+0x78` flags. Save block (`0x4DDDD0`/`0x4DDCE0`, record `+0x1C78C`): both bags without their first word (`0x3C` bytes each), then the two bytes packed in a word: `0x7C` bytes in all.
+
+```c
+struct Bag {             // 0x40, __thiscall methods below take Bag*
+    i32  charId;         // +0x00  1 Rebecca, 5 Billy (set by the ctor)
+    struct { i32 id, count; } slot[6]; // +0x04  id 0 empty, 180 = second half of a two-slot item
+    i32  personalId;     // +0x34  slot index 6; addItem puts ids 0x69, 0x6A (Lighter), 0x7B (Mixing Set), 0x86..0x8C (chemicals) here
+    i32  personalCount;  // +0x38
+    i32  equipped;       // +0x3C  slot 0..5 or -1
+};
+```
+
+| Address | Function (`__thiscall(Bag*)` unless noted) |
+|---------|-------------------------------------------|
+| `0x4DC8B0` | `sItem::getBag(charId)`: 1..3 → `+0x20`, 5/7 → `+0x60`; `0x4DC8E0` controlled character's bag, `0x4DCA00` partner's bag |
+| `0x4DB4C0` | `addItem(id, count)` `ret 8` → slot, `7` (file/map: flag only), `-1` full. Stacks ammo (`0x4DC070`), places two-slot items (`0x4DC240` + filler), calls `0x403BA0(id)` (records the item in `*0xDCBF38`, the "unknown" save system *(inferred: item history for results)*) |
+| `0x4DB910` | `removeItem(id, count)` → slot or `-1`; files/maps clear their flag (`0x4DC490`) |
+| `0x4DAF30` / `0x4DB270` | `setSlot(slot, id, count)` / `clearSlot(slot)` (slot 6 = personal) |
+| `0x4DB2F0` | `equipSlot(slot)` `ret 4` (`-1` unequips); `0x4DB430` re-equip current |
+| `0x4DB9C0` | `useAmmo(?, n)`: subtracts from the equipped weapon, clears it at 0 (`0x517750(0)`). Callers: weapon think `0x504320`, `0x504770`, `0x5050C0` (firing) |
+| `0x4DB6B0` | `reload()`: moves ammo from matching slots into the equipped weapon. Caller: weapon think `0x505900` |
+| `0x4DBBE0` | `useRecovery(unit, id)`: heals (`setLife`), cures poison (`0x517560`) |
+| `0x4DB8E0` | `setCount(slot, n)` |
+| `0x4DC300` / `0x4DC370` | load / save a bag from/to `0x3C` bytes |
+| `0x4DDA30` | new-game bags (Rebecca handgun `4`+15, ammo, Mixing Set; Billy `3`+15, knife, ammo, Lighter) |
+| `0x4DC7A0` | combine recipe lookup (`0xCC7688`, `0xCC76E8`, `0xCC7758`); no write |
+
+Bag writers outside `sItem` (each `ret`-style hook would be a lot of sites, so diff instead): script ops `item_get` `0x5792B0`, `item_sub` `0x579520`, `0x582CA0`, `0x56C3D0` (equip), `0x57F5A0`; room phases `0x60BA30`, `0x60EC90`, `0x60F8F0`; pickup `0x5D75D0` (`addItem` on the controlled bag); inventory UI `0x5D7720`, `0x5D7FA0`, `0x5D9AE0`, `0x5D9E30`, `0x5DA350`, `0x5DA660`, `0x5DA7F0` (combine, use, reload, equip), `0x5DD910`, `0x5E1020`, **`0x5E1D10`** (exchange with the partner, and drop through `sItemPut::put`); weapon think (above); `0x5BBB40`.
+
+### Floor items and pickups
+
+There is no separate floor-item list. **Every pickup is an `sArrange` node** (type `0x71`, or `0x78` for script items). `sItemPut` (`*0xDCE0A8`, 28 slots of `0x24` at `+0x20`) is only the per-unit data of the live `uItem` units: `uItem+0x67A0` points 4 bytes into a slot `{+0x00 u32 flags (bit 0 from record b3); +0x04 i32 id; +0x08 i32 amount (record +0x3C, -1 → 0xFFFF); +0x10 record +0x50 / scene +0x0C; +0x14 record b5 / scene +0x10, 0xFF = not set}` *(the last two: inferred to be where the item lies)*. It's filled from the record by `0x4E0180` (`uItem` vtable `+0x90`) and written back by `0x4E01E0` (`+0x94`).
+
+| Address | What |
+|---------|------|
+| `0x4DE730` | **Pickup removes the item**: stack arg `uItem*` (`ecx` unused). Removes it from the scene (`0x61B100`). If its slot is a `loctbl` slot (`slot < 0x410130()`), sets record `type = 0`; otherwise (a dropped item) frees the node (`0x412060`). Then `arrangeSlot = -1` and deletes the unit (`0x51F460`). Callers: pickup flow `0x5D8040` (`0x5D85C6`, `0x5D8CB0`), `0x5E66D0` (`0x5E67A0`, `0x5E69B8`) |
+| `0x4DE500` | **Drop** (`sItemPut::put(Item* {id, count}, float* pos, float* ...)`): creates a `uItem` (`0x51FA20(0x71, id, scene)`), takes a free node (`0x40FB10(room)`, free lists `+0x24FA4` below 1000 and `+0x24FA8` from 1000), sets `arrangeSlot`, `addChara`, sorts the room list (`0x4129A0`), and saves the unit into its node (`0x412C30`). Callers: `0x5E1D10` (inventory drop), `0x581870` (script) |
+| `0x5E66D0` | Pickup result: full pickup → `0x4DE730`; partial → amount written back and `0x412C30`; script items (`0x78`) → record `+0x39 = 1` (and flags `0x422` for id `0x68`, `0x461` for `0x59`) |
+| `0x40FFC0` | `sArrange::find(room, type, id)` → slot or `-1`. Trigger condition 17 (`0x565300`) is "no `0x71` record with this id in the room", i.e. picked up |
+
+So a pickup on PC A is fully described by `(room, slot)`. On PC B: if a unit with `arrangeSlot == slot` is loaded, call `0x4DE730(unit)` (same record edit); otherwise set the record's `type` to 0 (or free the node for a dropped item). A drop is `(room, slot, record)`. Dynamic slots come from a free list, so the two PCs can pick different slots for the same drop. *(inferred)* Let only the room owner allocate dynamic nodes and send the slot, and on the other PC take that exact slot off the free list.
+
+### Room state (`sArrange`)
+
+`sArrange` (`*0xDCC010`): node `i` at `+0x28 + i*0x5C` (`0x4E8` nodes: `loctbl` below 1000, `locfix` from 1000), room lists `roomHeads[175]` at `+0x24CE8` (sorted by slot, `0x4129A0`), last rooms of the two players `+0x24FB0..+0x24FBC` (`0x4124A0`). `0x40FD70(slot)` returns the record (node `+0x08`), `0x40FE10(room)` the first slot, `0x40FDD0(slot)` the next.
+
+```c
+struct ArrangeNode {     // 0x5C
+    i32 next;            // +0x00  next slot in the room list, -1 end
+    i32 room;            // +0x04  room index, -1 = free node
+    struct Record {      // +0x08, from .loc2 (see Executable#placement-data)
+        i32 room, type, id, flagA, b3, flagB, amount, b5;   // +0x00..+0x1C. type 0 = removed pickup
+        float pos[3];    // +0x20  scene-relative (saveRoomOnExit subtracts scene +0x20)
+        float rot[3];    // +0x2C  euler
+        u8  scale;       // +0x38  100 = 1.0
+        u8  removed;     // +0x39  1 = don't spawn again (dead enemy, taken script item); checked by spawnUnit
+        i32 hp;          // +0x3C  enemy: life saved by its vtable +0x94; item: amount left (0x4E0180)
+        u8  hpValid;     // +0x40  0xFF = +0x3C is valid (else HP from calcEnemyHP)
+        u8  saved;       // +0x41  1 after the first save
+        float v44[3];    // +0x44  unit +0xC0..+0xC8 (inferred: a world-matrix row)
+        u32 variant;     // +0x50  enemy byte +0x6AB0 (zombie: random 0..2 on first spawn)
+    } rec;
+};
+```
+
+**Saved when a room is left**: `teardownScene` `0x61DDE0` → `0x61D2C0(scene)` → for every non-player chara `sArrange::saveRoomOnExit(unit)` **`0x412C30`** (`__thiscall(sArrange*, unit)`, `ret 4`; reached through the callback at `0x61D510`). It writes type, id, pos, rot, `+0x44`, `saved = 1`, then calls the unit's vtable **`+0x94`(record)** (zombie `0x420DB0`: HP, state `+0x67C8`, variant). Return 1 → `removed = 1`; 2 → frees the node and sets `arrangeSlot = -1`. The capture `0x6136D0` does the same for every loaded scene first (`0x61D460(1)`).
+
+Room-local state lives in three places:
+
+| State | Where |
+|-------|-------|
+| Enemies alive/dead, HP, position, pose | `sArrange` nodes of the room (updated only on leave) |
+| Picked/dropped items, moved objects (type `0x70` fixed objects from `locfix`, pushed blocks *(inferred)*) | `sArrange` nodes |
+| Doors unlocked, puzzles solved, cutscenes seen | `sFlag` story/act bits (door scripts test flags; there's no door table *(inferred: the door ops only read flags)*) |
+| Room script locals | local flags `*0xDCBEBC + 0x58` (lost on unload) |
+
+To transfer one room: walk `roomHeads[room]` and send each `(slot, Record)` (`0x54` bytes). The receiver overwrites the same slots, relinks the list (same slots, so the same order), and the room is built from them on entry (`0x4109D0` → `0x410BB0`). While the owner is still in that room its live units are newer than the nodes. *(inferred)* Call `0x412C30` for each of its enemies first (the room-leave path), but only on units whose `+0x94` returns 0/1, because 2 detaches the unit. Or send the enemies as puppet state instead.
+
+### Snapshot apply (hard resync)
+
+* `0x6136D0(slot)` (`__thiscall(cSaveManager*, slot)`): stores the loaded rooms into `sArrange`, runs the six serialisers into slot record `+0xC8 + slot*0x1C850`, and copies it to the file mirror `+0x23A7C8 + slot*0x1C850`.
+* `0x6127D0(slot)`: copies the mirror record back over the slot record, then loads `sGameState` (`0x59D400`), `sFlag` (`0x59B9A0`), `sArrange` (`0x4103E0`), `sItem` (`0x4DDCE0`), `sPlayer` (`0x4ECA20`: team mode, then `+0x128`/`+0x130` on the Rebecca unit) and `*0xDCBF38` (`0x403430`). It doesn't rebuild the room.
+* `requestLoad` `0x613C40` (op 5, handler `0x612E30`) reads the save file first (states 1..2), then calls `0x6127D0`. For a network record the disk read is in the way.
+* `aInGameStart` mode 1 (`0x405460`) rebuilds everything: `0x4101F0`, **`applySlot` `0x613C90`** (= `0x6127D0(sSaveManager+0x24)`), `initArrangeRegistry` `0x4107B0`, resource requests, then the room phase.
+
+Hard resync on the guest *(inferred, the same route as the bot's `LoadSlot`, #127)*: copy the received `0x1C850` bytes into the file mirror of a spare slot, set `sSaveManager+0x24` to that slot, `sGameState::setMode(1)` (`0xA891F0`), then `sArea::changeArea(aInGameStart DTI 0xDCBFE4)`. It works from the title screen or in game. **The mirror is what the next save writes to disk**, so put the slot's old bytes back right after the load. The guest's own character is then whatever the record's room init chooses (`0x60F115` `swapPlayer(1|2)`); the co-op loader already rewrites that.
+
+## Enemies (static)
+
+Static analysis for M5. Nothing run in game. Main example: the zombie `uEnemy10` (vtable `0xCBDCD8`, shared by `uEnemy11..1a` and `50..6b`). Per-class vtables: [[Enemy IDs#uenemy-vtable-table-rdata-jan-28-2025]]. *(inferred)* marks reasoning from the code.
+
+### Recommended design
+
+* **One owner per enemy**: the PC that owns the room runs the AI. The other PC shows **puppets**: replace vtable `+0xA4` (per-type update) with a puppet update, the way the player puppet works.
+* **Player hits enemy**: on the non-owner, catch the hit at the enemy's vtable `+0x8C` (or one level up at `sWeapon::hit` `0x5313B0`), drop it locally, and send `(enemy net id, attacker character, HitInfo, hitPos)`. The owner calls `enemy->vtable[+0x8C](attackerUnit, &hitPos, &hitInfo)` with its puppet of the shooter as attacker. Damage, crits (RNG), reactions and death all run on the owner.
+* **Enemy hits player**: on the owner, catch the hit at the *puppet's* vtable `+0x88` (`uPlayerBase::damage` `0x512570`; the loader's `puppet_damage=0` hook already sits there) and forward `(enemy net id, hitPos, group, index)` to the player's PC, which calls `+0x88` on its own unit with its puppet of that enemy as attacker.
+* **Net ids**: `arrangeSlot` (`unit+0xFF0`) for everything spawned from the registry; `(parent net id, child kind)` for units an enemy creates itself (those have `arrangeSlot -1`).
+
+### Enemy unit layout
+
+`uEnemyBase` (DTI `0xDCE4A0`, vtable `0xCC3A60`, size `0x6A10`). The `uCharaBase` part is the same as for players (see [Player unit layout](#player-unit-layout)): `+0x40` pos, `+0x50` quat, `+0x4A0 + n*0x140` motion layers (layer 0 packed motion `+0x4A4`, frame `+0x4EC`), `+0xED0` root delta, `+0xFF0` arrange slot, `+0xFF4` scene, `+0x1030` life (`0x522DF0` get, `0x529310` set).
+
+```c
+struct uEnemyBase : uCharaBase {   // offsets from the unit
+    /*+0x67A4*/ u32   routine;     // 0..4: AI routine, run as vtable[+0x104 + routine*4] (thunks at 0xD7AB60)
+    /*+0x67A8*/ u32   sub;         // sub state inside the routine (zombie: 23 subs in routine 1, 16 in routine 3)
+    /*+0x67AC*/ u32   step;
+    /*+0x67B0*/ u32   arg;         // all four set by setAction vtable +0xFC = 0x4CC670 (routine, sub, step, arg), ret 0x10
+    /*+0x67C4*/ u32   recB3;       // record b3 at spawn
+    /*+0x67C8*/ u32   pose;        // spawn pose/state = record b5 (0x4CC1E0); saved back by +0x94
+    /*+0x67CC*/ float distControlled; // zombie: distance to the controlled player (FLT_MAX if other room)
+    /*+0x67D0*/ float distPartner;
+    /*+0x67F0*/ float homePos[4];  // pos at spawn (0x420CE0)
+    /*+0x6800*/ float homeRot[4];
+    /*+0x6840*/ u32   attrA;       // tested by 0x4CB930 (0x8000 hit-height check, 0x100, 0x1000, ...)
+    /*+0x6844*/ u32   attrB;       // |= 0x4CBDA0
+    /*+0x6848*/ u32   attrC;       // 0x4CB4D0 (bit 2: forced target is Rebecca)
+    /*+0x684C*/ u32   attrD;       // 0x4CB940
+    /*+0x6860*/ uUnit* lastAttacker; // written by vtable +0x130 (0x4CBDB0) on every hit
+    /*+0x6864*/ u32   lastWeapon;  // weapon id of the hit
+    /*+0x6868*/ u32   lastHit2, lastHit3; // HitInfo +0x08, +0x0C
+    /*+0x6A0C*/ u32   state;       // |= 0x4CBD90, test 0x4CB950: 0x8 dead/finished, 0x20, 0x40000 reposition,
+                                   // 0x80000 death reported, 0x400000, 0x800000 last hit by the controlled player,
+                                   // 0x1000000 critical hit (RNG), 0x2000000 hit this frame
+    /*+0x6A88*/ u32   lastLevel;   // zombie: HitInfo level of the last hit
+    /*+0x6A8C*/ u16   hitPart;     // zombie
+    /*+0x6A90*/ u32   lastKind;
+    /*+0x6AA0*/ float hitPos[4];   // zombie: last hit position
+    /*+0x6AB0*/ u8    variant;     // zombie: random 0..2 at first spawn, saved in the record
+    /*+0x6B80*/ uUnit* target;     // zombie (class-specific): the player it chases, chosen every frame by 0x421B20
+    /*+0x6B84*/ float targetDy;
+    /*+0x6B88*/ float targetDist;
+};
+```
+
+Alive/dead: `life <= 0` or `state & 8`. The zombie's `+0x94` (`0x420DB0`) returns "remove" in exactly that case, so the record gets `removed = 1` when the room is left.
+
+### AI routines and update
+
+Vtable slots (zombie / base): `+0x8C` damage, `+0x90` load from record (`0x420CE0`), `+0x94` save to record (`0x420DB0`), `+0xA4` update (`0x420F70` / `0x4CBFD0`), `+0xFC` setAction (`0x4CC670`), `+0x104..+0x114` routines 0..4, `+0x130` record hit (`0x4CBDB0`).
+
+| Routine | Zombie | What *(inferred from the bodies)* |
+|---------|--------|----------------------------------|
+| 0 | `0x41E260` | Init: picks the first action from the spawn pose (`0x4CA530() & 0x1F`), randomises timers (`MtRandom` `0x684D90`), then `setAction(3, …)` |
+| 1 | `0x41EA80` | Normal AI: sub tables `0xD7AB78` / `0xD7ABD8` (23 subs). Damage reactions use (1, 5), (1, 0x14), (1, 0x15) |
+| 2 | `0x41DB20` | Damage: alive and dead branches, sub = damage kind |
+| 3 | `0x41EB70` | Special/pose actions, sub table `0xD7AD18` (16 subs) |
+| 4 | `0x41DCA0` | Death: life `-1`, blood effect, `state |= 8` |
+
+Zombie update `0x420F70` (vtable `+0xA4`): base `0x4CBFD0` (room light), reposition request (`0x40000`), **target choice `0x421B20`**, `0x418710`, `0x421590`, `0x41F110`, **routine** (`[0xD7AB60 + routine*4]`), **`+0x7C` motion advance**, `0x41F590`, `0x418A10`, `pos -= rootDelta`, `+0x48`, `+0x4C`, `+0x118(1)`, then `0x41F240`, `0x4212A0`, `0x41CC70`, `0x41CB10`, `0x419E90`, `0x561240`, floor clamp.
+
+**Puppet enemy** *(inferred)*: replace `+0xA4` in the class vtables (37 classes) with `if (isPuppet(unit)) PuppetEnemyUpdate(unit); else original(unit);`. `PuppetEnemyUpdate` writes `pos`, `quat` (or `setYaw` `0x71AC90`), plays the owner's packed motion when it changes (`0x521AC0(unit, packed, 0, interp, frame)`, the call `0x4CC370` makes), runs `+0x7C`, writes `pos` again, then `+0x48`, `+0x4C`, `0x71ACE0`. It also writes `life` and `state`. Skipping the routine also skips every attack: enemy attacks are calls from routine code to the target's `+0x88`. Per frame from the owner: `pos`, yaw, packed motion `+0x4A4` and frame `+0x4EC` (plus layer 1 for enemies that use it), `life`, `routine/sub`, `state & 8`, target character. Not checked: which of the per-class helpers after the routine (`0x41F590` …) only draw and which act.
+
+### Player shot → enemy
+
+```
+cPlayerThink weapon steps (vtable +0x64..+0x6C: 0x5028B0, 0x505900 fire/reload, 0x5050C0)
+  → hit-scan 0x52F520 (handgun-type), 0x52FD10 (from 0x504B27), 0x530A50 (from 0x505524)
+      ray per target (0x5301A0), weapon id = getWeapon 0x50F740
+  → sWeapon::hit 0x5313B0
+  → target->vtable[+0x8C](attacker, hitPos*, HitInfo*)      // enemy damage entry
+      zombie 0x4200C0 (ret 0xC):
+        vtable[+0x130] 0x4CBDB0: lastAttacker/lastWeapon, crit roll (0x417270 vs MtRandom), state bits
+        hit part from hitPos.y against the hit shape (0x522E10(0))
+        dmg = 0x4CA650 → 0x4CA6A0: WeaponDataTable[weapon].power[level] × 0x416F30 (enemy/difficulty factor)
+        setLife(life - dmg) 0x529310
+        setAction(2, kind, part) / (1, 5|0x14|0x15) reactions
+        life <= 0 → 0x4C81B0 death report → 0x417BF0 (kill stats; sGameState +0x12 kill count
+                    only when the attacker is the controlled player)
+```
+
+| Address | Signature | What |
+|---------|-----------|------|
+| `0x5313B0` | `void __thiscall(sWeapon*, uUnit* target, uUnit* attacker, vec4* hitPos, float dist, u32 weaponId, u32 skip)`, `ret 0x18` | Builds the `HitInfo` and calls `target->vtable[+0x8C]`. `skip != 0` does nothing. Level = 0..3 from the distance thresholds of `WeaponDataTable` (`0x531750`: `0xD90B38 + id*0x20`, ids `0..0x18`, `0x1B` special). Callers: `0x52F90E`, `0x530026`, `0x530E8B` |
+| enemy `+0x8C` | `u32 __thiscall(enemy, uUnit* attacker, vec4* hitPos, HitInfo*)`, `ret 0xC` | Per class (zombie `0x4200C0`; [[Enemy IDs]] "damage (slot 35)") |
+| `0x528EF0` | `uCharaBase` `+0x8C` | `if (info->skip) return 0; return this->vtable[+0x88](attacker, hitPos, info->level, info->weapon, info->attacker)`. Players override `+0x88` (`0x512570`), so this is how a shot reaches a player |
+| `0x528F50` | `uCharaBase` `+0x88` | Builds a `HitInfo` with `skip = 1` and calls `+0x8C`. So a class that overrides neither (base, `0x44`, `0x45`) ignores hits |
+
+```c
+struct HitInfo {          // 0x18, built by 0x5313B0
+    i32    level;         // +0x00  0..3 (distance band); zombies use it as the damage-table column
+    u32    weapon;        // +0x04  weapon / item id
+    u32    extra1, extra2;// +0x08  only for weapon 0x1B (from sPlayer and the think)
+    uUnit* attacker;      // +0x10
+    u8     skip;          // +0x14
+};
+```
+
+**Best hook**: enemy vtable `+0x8C`. It sees every source (all weapons, partner AI, explosions that end up there *(inferred)*), and has the attacker, weapon and hit position. `0x5313B0` is a narrower alternative for gun hits only. The network event: `{enemyId, attackerChar, level, weapon, extra1, extra2, hitPos (enemy-relative)}`. The owner rebuilds `HitInfo` with `attacker = its puppet of the shooter` and calls `+0x8C`. Crit rolls and RNG then happen only on the owner, and the result comes back through the enemy's puppet state. The kill counter (`0x417BF0`) counts only kills by the controlled player, so the shooter's PC should count its own kills from the owner's death event.
+
+### Enemy → player
+
+* **Target**: zombie `0x421B20` (every frame): distance to the controlled player and to the partner when they're in the enemy's room (`scene+8` compared), **the nearer one** wins. When a forced-target flag is set, `attrC & 2` picks Rebecca, otherwise Billy. Writes `+0x6B80`. So enemies already chase the puppet ([In-game results](#enemies-and-the-puppet)). Other classes have their own copies of this (`0x4EC780`/`0x96CD30` callers listed per class, for example `0x41B6D0`).
+* **Attack**: the routine code calls `target->vtable[+0x88](self, hitPos, group, index, self)`, for example the zombie grab `0x419950` (`0x419BBC`). That's `uPlayerBase::damage` `0x512570` ([Damage, grabs and death](#damage-grabs-and-death)). Over 40 such call sites in enemy code (`FF 9x 88 00 00 00`), so hook the callee, not the callers.
+* **Grabs**: the enemy keeps writing `grabPhase` (`0x517340`, `__thiscall(player, u32)`, `ret 4`; the zombie damage handler calls it with 3) and removes HP itself (`setLife` on the player).
+* **Intercept**: player vtable `+0x88` (`0xCCFD98`, `0xCCF988`, `0xCCF628`, `0xCCFAD8`) when `this` is the puppet → forward `{enemyId, hitPos, group, index}` to the puppet's owner and return 0. For grabs *(inferred, two options)*: (a) forward `0x517340` calls and `setLife` writes made on the puppet as well, so the owner's unit follows the enemy's grab; or (b) on a grab row, the owner takes over that enemy for the grab's duration. (a) keeps one owner per enemy.
+
+### Spawning children
+
+Children are created with `sGameChara::create` (`0x51FA40(type, id, flags = *0xDCF2E4, scene)` or `0x51FA20(type, id, scene)`) **without an arrange slot** (`arrangeSlot -1`). The parent keeps the pointers.
+
+| Parent | Children | Where |
+|--------|----------|-------|
+| `0x43` (Marcus) | `0x44` at `+0x6B0C`, `0x45` at `+0x728C` (life `-1`), `0x41` at `+0x73AC` | start `0x4B05B0` |
+| `0x43` | more `0x45` | `0x4A6E80` from the update `0x4B0E3E` |
+| `0x43` | more `0x41` | `0x4A7110` from `0x4ADC42`, `0x4AE293` |
+| `0x3A` | `0x3B` (`uEnemy3bRebecca`) at `+0x6C98` | `0x488F50` |
+| any | via flags | Enemy flags `0x312+n` spawn every record with `flagA == n` (registered, slots) |
+
+Net ids *(inferred)*: give children `(parentId, kind, n-th creation)`. Hooking `0x51FA40`/`0x51FA20` with the return address tells which parent code made the unit. Under the room-owner rule only the owner runs those creates; the other PC creates puppets of the same types when told.
+
+## Story hooks (static)
+
+Static analysis for M6, brief. Nothing run in game.
+
+### Trigger scanner
+
+`cRoomPhaseMain::update` calls `0x57EA70` → **`evalRoomTriggers(room)` `0x568270`** once per frame (`0x6097E7`) with **the current scene's room** (`getCurrentScene()+8`). So only the room of the controlled character is scanned. Per frame it first updates both players' zone containment (vtable `+0xBC` → `unit+0x16E0/+0x16E4`). Then, for each trigger of the room (`0x57FDE0` count, `0x57FD70(room, i)`), it calls the condition `0xD97368[type](room, trigger*)` and on true **`0x57F800(room, i, type)`**: if trigger `i` isn't running already (`0x57F840`), `0x57F6F0` starts its script on one of 8 threads (`*0xDCBEBC + 0x114`, `0x88` each). Door triggers (type `0x1F`) on kind 2 go through `0x581770` first. `0x567E90`/`0x568080` are the same loop for item use (`SubItemJp`), with the item id in `*0xDCBEBC + 0x5C`, and they run the script at once.
+
+Which player a condition looks at: the trigger's `+0x0C` field. `0x20000` is the controlled character (`0x4EC780`), `0x30000` the partner (`0x96CD30`), `0x10000` any chara of the scene, anything else an arrange record. Types 14/15 test both. The action types (1, 2, 8, 31) test the controlled character and the action button of channel 0 (`0x563F40`: input `+0x48`).
+
+In co-op each PC scans its own player's room, with its own character as "controlled", so:
+* Action triggers (types 1, 2, 8, 30, 31) belong to the PC whose player pressed the button. Keep them local and broadcast the start.
+* Automatic triggers (4, 5, 6, 11, 12, 14, 15, 18, 25, 26, 27, 35, 36, 37, 40) can fire on both PCs when both players are in the room (one for "controlled", one for "partner").
+
+**Cleanest restriction** *(inferred)*: hook `0x57F800`. On the room's owner: run it, and send `(room, index, type)` when the type is automatic. On the other PC: return 0 for automatic types, and call `0x57F800(room, index, type)` when the owner's message arrives. Action types run where they fire and are broadcast the same way.
+
+### Events and movies
+
+| Op | Handler | What the first call does |
+|----|---------|--------------------------|
+| `Demo_Start` | `0x571890` | Sets game-state flag bits `0x2` (player pause), `0x800`, `0x8`, fades, then `0x549720(demo)`, `0x587260`, `requestPhase(10)` (`cRoomPhaseEventDemo`) and waits; at the end clears the bits it set |
+| `PlayMovie` | `0x56E180` | Flag bits `0x2`, `0x8` (and `0x800`), BGM fade, then the movie phase |
+| `EventExec` | `0x5714C0` | Forks a script thread (no wait) |
+
+Script op handlers return 0 to yield: the same op runs again the next frame. So **a hold is a hook at the handler entry**: until the other PC reports ready, return 0 without calling the original. *(inferred)* That's safe at the first call of `Demo_Start`/`PlayMovie`: their state is in the thread (`+0x38` step), which stays 0. Broadcast `(room, demo id)` from the same hook when the original first runs. The other PC then holds its own player (game-state bit 1 is the global player pause that the ops set) and doesn't run the demo's game-state changes twice. Which PC plays the demo, or both, is a design choice for M6.
 
 ## In-game results (Jan 28 2025)
 
