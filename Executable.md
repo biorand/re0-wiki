@@ -420,4 +420,4 @@ Used by the networked puppet (`src/loader/src/coop/coop.cpp`, `partner=network`)
 | `0x61E2C0` | Transition: all doors and warps around the Hall had flags `0x20001` |
 | `0x521B00` | Play a packed motion on any layer `__thiscall(unit, layer, packed, flags, float interp, float start)` `ret 0x14`: layer 1 of the puppet |
 | unit `+0x5E4` / `+0x62C` / `+0x4F4` / `+0x4FC` | Layer 1 packed motion / layer 1 frame / layer 0 last frame / layer 0 speed (sent in `PlayerState`) |
-| `0x50D870` | `setWeapon(item)` `ret 4`: called on the puppet when the remote weapon changes (not triggered in the tests: the unit's weapon only changes through the inventory or the room-change `setWeapon` at `0x61E70E`) |
+| `0x50D870` | `setWeapon(item)` `ret 4`: called on the puppet when the remote weapon changes (not triggered in the tests). Unit `+0x6950` read 3 (`we03`, Billy's handgun) for B's Billy and its puppet on A. Changing the bag's equipped slot (`0x4DB2F0`) and going through a door did not change `+0x6950`: the room-change `setWeapon` at `0x61E70E` re-applies the unit's own weapon (`0x50F740`), so a weapon change needs the inventory's Equip |

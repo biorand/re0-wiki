@@ -392,7 +392,7 @@ For co-op *(inferred)*:
 ### Open questions for the puppet (need the game)
 
 1. Does the `+0xA4` puppet update keep the partner drawn and animated correctly (weapon model, shadow, lights) while its think never runs?
-2. Do enemies still target or collide with a puppet that has `scene == NULL`, and does anything dereference the NULL scene?
+2. Do enemies still target or collide with a puppet that has `scene == NULL`, and does anything dereference the NULL scene? **Answered in game ([M1](#m1-networked-puppets)): yes, the zombie update dereferences it (`0x421C06`) and the game crashes; the puppet is hidden instead.**
 3. Do `0x509730` and `0x521AC0` give the same packed motion on both PCs for the same character and costume?
 4. Which enemy calls set `grabPhase`, and in which order, during a zombie bite? (Set a breakpoint on `0x517340`.)
 5. Does the early-out path of `0x513190` (game-state flags bit 1, set by `PlayerPause` and event opcodes) look right on the partner during an event? It is the model for `PuppetUpdate`.
