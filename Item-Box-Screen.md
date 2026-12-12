@@ -8,7 +8,7 @@ Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `src/loader/sr
 * The list holds the box's items in slot order, a page at a time. The name under the box window's cursor is yellow. Items in the box window (the 6 slots the game shows) are white, the rest grey. With the cursor on an empty slot after the last item, a `- - -` row shows where a deposit goes.
 * In the box window, Up and Down move one item, and Left and Right turn a page (8 items).
 * Deposits, withdrawals and swaps stay the game's exchange. The list redraws after each one. Each frame, the list's unit also reads the box window's six slots. A change the game made there without an organize pass shows once it has held for two frames, because the main thread writes the window while the unit moves.
-* The highlight shows only while the cursor is in the box window: the inventory menu's state (`+0x294`) is 7. The page follows the box window's cursor in every state, so it stays put while the player's bag or a command list has the focus (only state 7 moves that cursor). While the list is up, clicks in the box window do nothing (see Keys and mouse).
+* The highlight shows only while the cursor is in the box window: the inventory menu's state (`+0x294`) is 7. The page follows the box window's cursor in every state, so it stays put while the player's bag or a command list has the focus (the game moves that cursor in state 7 only; the loader also does, in a two-slot exchange). While the list is up, clicks in the box window do nothing (see Keys and mouse).
 * Counts are shown as in the bag (see Counts). Down stops at the empty row after the last item. A hole left by `MakeRoomForTwoSlot` has no highlight.
 * The list needs RE1HD's files. With `RE1HD_GAME_DIR` set, `biorand-re0 generate` adds them to seeds with either item box. The beta agent never does (see `tools/README.md`). Without them, the game's own box window shows.
 
@@ -126,7 +126,7 @@ The sequences animate the panel's position, so the loader sets `PosX`/`PosY` aga
 
 ## Code layout
 
-* `itembox_list.h` (unit tested in `test/itembox_test.cpp`): `RowsOf` (the rows of the box's slots with the window laid over them), `RowOfSlot`, `TurnPage` (where a page turn puts the window's top and cursor).
+* `itembox_list.h` (unit tested in `test/itembox_test.cpp`): `RowsOf` (the rows of the box's slots with the window laid over them), `RowOfSlot`, `HighlightRow`, `PageOf` (the page and highlight for the cursor and focus), `TurnPage` (where a page turn puts the window's top and cursor), `RemapListKeys`, `CountText`.
 * `itemboxscreen.cpp`: the unit. `Available()` is true once the GUI is bound and nothing failed. Before that, the keys are the game's. A fault while drawing hides the list and turns it off for the session.
 
 ## Counts
@@ -155,7 +155,7 @@ The partner's bag's cursor handler tests the direction keys in `ebx` at `0x5E3BC
 
 The mouse: after the keys, the same handler calls `0x5EF9F0` at `0x5E3EE5` (`E8 06 BB 00 00`). It returns `[[0xE2E16C]+0x40] & 1`: that byte is a mask of the mouse buttons pressed this frame (other code tests it with `test byte [eax+0x40],3/2/4`; `0x807AB0` builds the same kind of field as `(prev^cur)&cur`), so bit 0 is a left click. On a click, the handler hit-tests the box window's slot objects (`menu+0x4F4`, `+0x500`). A click on another slot moves the cursor there; a click on the cursor's slot jumps to `0x5E3FC0`, the confirm key's target (take or exchange the item). Mouse moves alone do nothing here.
 
-While the list is up, the loader's call there returns 0, so clicks in the box window (under the list) do nothing; the keys still work. Checked in game with `mouse_event` left clicks while exchanging from the player's bag: without the list, a click on the box window's first slot exchanged that item at once; with the list, the same clicks left the cursor and the box as they were. The site is optional: if its bytes differ, the loader logs a note and installs the rest of the item box without it.
+While the list is up, the loader's call there returns 0, so clicks in the box window (under the list) do nothing; the keys still work. Checked in game with `mouse_event` left clicks while exchanging from the player's bag: without the list, a click on the box window's first slot exchanged that item at once; with the list, the same clicks left the cursor and the box as they were. The site is optional: if its bytes differ, the loader logs `itembox: note: unexpected code at 0x005E3EE5 (partner bag: mouse clicked): …` and installs the rest of the item box without it.
 
 ## Verified in game
 
