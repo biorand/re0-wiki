@@ -435,7 +435,7 @@ Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-sta
 | `0x509B30` | Unit vtable `+0xC4` `playAttachedMotion(slot, index, flags, float interp, float start)` `ret 0x14`; slot 3 = the weapon model (`+0x67D8 + slot*0x20`): the gun's own animation |
 | `0x532BB0` | `sWeapon` SE `__thiscall(sWeapon* = *0xDCE0A4, unit, fxId 0x1E00..0x290C, float vol)` `ret 0xC`; flagged SEs set the scene noise bit `+0xB480 \|= 4` |
 | `0x50CB40` | Muzzle flash `__thiscall(unit, u32 kind, float)` `ret 8`, only in the controlled player's scene |
-| `0x530EC0` | `sWeapon` spawn `__thiscall(sWeapon*, unit, mtx*, mode)` `ret 0xC`: mode 0 projectile (chara `0x72`, kind `0x532A70(id, 0)`, shooter at `+0x67B4`), 1/2 casing / magazine (cosmetic, current scene only) |
+| `0x530EC0` | `sWeapon` spawn `__thiscall(sWeapon*, unit, mtx*, mode)` `ret 0xC`: mode 0 projectile (chara `0x72`, kind `0x532A70(id, 0)`, shooter at `+0x67B4`, `getShooter` `0x533900`; the projectile is the hit's attacker), 1/2 casing / magazine (cosmetic, current scene only) |
 | `0x50E490` | `__thiscall(unit, out, which)` `ret 8`: weapon matrix (0 muzzle, 1 ejection port) |
 | `0x52F520` / `0x52FD10` | Gun hit-scan `__thiscall(sWeapon*, unit, skip)` `ret 8` / spread `(sWeapon*, unit, id, skip)` `ret 0xC`; `skip` goes to `0x5313B0` (no hit when set); no unit hit → wall impact effect, decal `0x55DE00`, ricochet `0x532880` |
 | `0x52EF90` | Knife hit test `__thiscall(sWeapon*, unit, int)` `ret 8`: calls the target's `+0x88` directly |
