@@ -36,7 +36,7 @@ Every datagram is at most **1200 bytes** (below the IPv6 minimum MTU, and Steam'
 | Channel | Use | Delivery |
 |---|---|---|
 | Reliable ordered | events, requests, snapshots | Exactly once, in order. Messages up to **512 KiB**, split into 1024-byte fragments. A save snapshot (`0x1C850` bytes) is 115 fragments. |
-| Unreliable sequenced | per-frame state (~30 Hz) | At most once, never resent. Per message type, a message older than the newest one received is dropped. At most 1172 bytes. |
+| Unreliable sequenced | per-frame state (~30 Hz) | At most once, never resent. Per message type, a message older than the newest one received is dropped. At most 1168 bytes. |
 
 Message type ids are shared by both channels. **`0x00`-`0xFF` belong to the network layer; the game side defines its ids from `0x100` up** (`kFirstGameMessage`). The game-thread API refuses ids below `0x100`.
 
@@ -44,22 +44,25 @@ Message type ids are shared by both channels. **`0x00`-`0xFF` belong to the netw
 
 All integers are little-endian. Structs are written field by field, so there is no padding beyond what is listed. Strings are fixed-size, zero-padded and always NUL-terminated. The first 8 bytes of the header never change between protocol versions, so a peer with another version can still be told why it is refused.
 
-### Packet header (20 bytes)
+### Packet header (24 bytes)
+
+**Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
 
 ```c
 struct PacketHeader {      // every datagram
     u32 magic;             // 0x00  0x4F435242, "BRCO" in wire order
-    u16 protocol;          // 0x04  1
+    u16 protocol;          // 0x04  2
     u8  kind;              // 0x06  1 Hello, 2 HelloReply, 3 Data, 4 Disconnect
     u8  flags;             // 0x07  Data: bit 0 HasAck (ack/ackBits valid), bit 1 AckOnly (don't ack this one)
     u32 session;           // 0x08  chosen by the guest for each connection attempt, never 0
     u16 sequence;          // 0x0C  Data: this packet's number (+1 per packet, wraps)
     u16 ack;               // 0x0E  Data: newest packet number received from the peer
     u32 ackBits;           // 0x10  Data: bit i set = packet (ack - 1 - i) was received too
+    u32 epoch;             // 0x14  chosen by the host for each connection it accepts, never 0 (see below)
 };
 ```
 
-* **Hello** and **HelloReply**: the header is followed by the Hello or HelloReply body. `sequence`, `ack` and `ackBits` are 0.
+* **Hello** and **HelloReply**: the header is followed by the Hello or HelloReply body. `sequence`, `ack` and `ackBits` are 0. `epoch` is 0 in a Hello and in a refusal; an accepting HelloReply carries the connection's epoch (a guest ignores an accepting reply with epoch 0).
 * **Data**: the header is followed by zero or more chunks, up to the end of the datagram. A Data packet with no chunks is a keepalive (or, with AckOnly, only carries acks).
 * **Disconnect**: no body. The sender is leaving; it is sent 3 times.
 
@@ -81,7 +84,7 @@ struct UnreliableMessage { // 8 bytes, then `length` bytes of data
     u8  reserved;          // 0x01  0
     u16 type;              // 0x02  message type
     u16 sequence;          // 0x04  per message type, +1 per message, wraps
-    u16 length;            // 0x06  at most 1172
+    u16 length;            // 0x06  at most 1168
 };
 ```
 
@@ -91,7 +94,7 @@ A malformed chunk (bad kind, truncated, inconsistent fragment fields, a message 
 
 ```c
 struct Hello {             // 124 bytes; guest -> host
-    u16  protocolVersion;  // 0x00  1
+    u16  protocolVersion;  // 0x00  2
     u8   role;             // 0x02  1 guest (0 host)
     u8   reserved;         // 0x03
     char exeBuild[64];     // 0x04  build string found in re0hd.exe, "MasterRelease Jan 28 2025 ..."
@@ -112,7 +115,7 @@ struct HelloReply {        // 136 bytes; host -> guest
 };
 ```
 
-Reject reasons: 1 protocol version, 2 exe build, 3 loader version, 4 mods, 5 host full (it already has a guest), 6 role conflict (both set to host, or both to guest), 7 malformed.
+Reject reasons: 1 protocol version, 2 exe build, 3 loader version, 4 mods, 5 host full (it already has a guest), 6 role conflict (both set to host, or both to guest), 7 malformed, 8 stale session (the Hello's session was accepted before; the guest doesn't stop, it retries with a new session).
 
 * **Loader version**: `dll-` + 8 hex digits of an FNV-1a hash of the `dinput8.dll` file. The git sha is known only to the generator (the Docker build of the DLL has no `.git`), and the hash is exact: two copies of the same DLL always match, and any other build doesn't.
 * **Mods hash**: FNV-1a 64 over the loaded mods in load order: each mod's lowercased name; for a zip, its size and the CRC of its central directory (which holds every file's CRC, so another seed in the same `biorand.zip` name differs); for a folder, each file's lowercased path and size.
@@ -122,9 +125,11 @@ Reject reasons: 1 protocol version, 2 exe build, 3 loader version, 4 mods, 5 hos
 1. The host binds `bind:port` and is **listening**.
 2. The guest picks a random session id and sends Hello every 250 ms (logging "still waiting" every 5 s) until the host answers. It can start before the host.
 3. The host checks, in order: protocol version, role, exe build, loader version, mods hash, and whether it already has a guest. It answers HelloReply. A repeated Hello of the current session (the reply was lost) gets the same answer again.
-4. Accepted: both sides are **connected** with that session id, and Data packets flow. Refused: the guest goes to **rejected** and stops; both logs say why, e.g. `coop: net: the host refused us: different game exe: host has MasterRelease Jan 28 2025, guest has ... (exe build)`.
+4. Accepted: the host picks the connection's **epoch** (random, never 0, never the previous one) and sends it in the HelloReply header. Both sides are **connected** with that session id and epoch, and Data packets flow. Refused: the guest goes to **rejected** and stops; both logs say why, e.g. `coop: net: the host refused us: different game exe: host has MasterRelease Jan 28 2025, guest has ... (exe build)`.
 
 One guest only. A Hello from a new session is refused as "host full" while the current guest is active. If it comes from the current guest's IP and the current connection has been silent for 1.5 s, it is the same player whose game restarted, and it replaces the old connection.
+
+**Stale packets across a reconnect.** A connection is (session, epoch). Every Data and Disconnect carries both, and one that doesn't match the current connection (or comes from another address) is dropped before the reliable or unreliable channel sees it, so a packet still in flight from connection N can't be delivered on N+1: not its reliable fragments (the new connection's message numbers start at 0 again) and not its unreliable messages (the per-type sequence restarts too). The host's epoch covers a guest that picks the same session id again. The host also remembers the last 16 sessions it accepted: a Hello of one of them (a late copy of the guest's previous attempt) can't start or replace a connection; it gets reject reason 8, which a guest still on that session (it never got the accepting reply, and the host's connection timed out) answers by retrying with a new session. A guest never reuses the previous attempt's session. Tests: `coop_net_test` (two connections with the same session and different epochs over 20% loss, the old one's in-flight packets fed to the new one), `coop_link_test` (a reconnect with the first connection's packets still in flight, some delayed past the reconnect, and its messages never taken, over 20% loss; a late Hello; the stale-session retry), `coop_transport_test` (`gameFrames` across a reset).
 
 **Dropping**: nothing received for 10 s is a timeout; a Disconnect packet or a protocol error is a disconnect. The state shows **timed out** or **disconnected** for 2 s. Then the host listens again and the guest starts connecting again with a new session. Every connection increments `ConnectionCount()`, so the game side knows to resync after a reconnect.
 
@@ -136,6 +141,7 @@ One guest only. A Hello from a new session is refused as "host full" while the c
 * **RTT**: sampled when the newest ack in a packet acks a pending, non-AckOnly packet.
 * **Order**: the receiver buffers out-of-order fragments and delivers whole messages in order. A fragment of a message already delivered or already held is a duplicate and is dropped.
 * **Flow control**: at most 32 KiB of fragment data sent and not acked; at most 256 messages and 1 MiB from the oldest unacked message on (which bounds the receiver's buffer); at most 32 packets per update, since one ack covers 33.
+* **Send queue**: at most 8 MiB and **16384 messages** queued (`QueueReliable` fails past either). The message limit matters for empty or tiny messages: past 32768 queued messages the 16-bit message numbers would alias, and a late ack of a finished message could ack a queued one that was never sent.
 * **Keepalive**: a packet at least every 100 ms.
 
 ## Game-thread API
@@ -156,6 +162,24 @@ uint32_t ConnectionCount();
 ```
 
 The `Transport` class behind these functions can be instantiated more than once (the test runs a host and a guest in one process). Log lines start with `coop: net:`.
+
+```cpp
+void EndFrame();                       // end of the game's late frame (coop::OnLateFrame)
+void ResetConnection(const char* why); // drop the connection; both sides reconnect (= resync)
+```
+
+**Receive queues (inboxes).** Every queue of received messages is bounded (`net::Inbox`, `inbox.h`, pure; test `coop_net_test`), and each message is tagged with the connection (`ConnectionCount()`) it arrived on:
+
+| Queue | Limit | Holds |
+|---|---|---|
+| `Endpoint` (network thread) | 16384 messages, 16 MiB | messages of the connection until the transport takes them (every 5 ms) |
+| `Transport` (network → game thread) | 16384 messages, 16 MiB | messages until `Receive` |
+| `sync_glue` | 16384 messages, 16 MiB | sync messages (all reliable) until the session takes them |
+| `enemy_glue` | 4096 messages, 4 MiB | enemy messages until a playable frame (batches `0x1C0`-`0x1C7` are unreliable) |
+
+On overflow an inbox drops, in order: messages of an earlier connection, the oldest unreliable messages, the new message if it is unreliable. A reliable message that still doesn't fit can't be dropped (the ordered stream would have a hole), so that connection's queued messages are dropped, nothing more of it is queued, the overflow is logged once (`game inbox full (...): dropping connection #N to resync`, `receive queue full`, `resetting the connection: the sync inbox is full`), and the connection is reset. The reconnect resyncs the game (join snapshot). `story_glue`'s inbox is not bounded yet.
+
+**Connection changes and the game's frames** (`Config::gameFrames`, set by the loader). The glue modules notice a new connection once per frame, after the frame's messages were taken, and reset (clear their inbox) then. So without care the first messages of a new connection, taken in the frame that saw it, were cleared as left over, and messages of the old connection still queued were taken as the new one's. With `gameFrames`, `GetState()`, `ConnectionCount()` and the sends use the state adopted at the last `EndFrame()`; `Receive()` returns only messages of that connection (older ones are dropped, newer ones wait) and only from the second frame that sees the connection, after every glue module has reset for it. A message the game sent while its frame still worked on an earlier connection is not sent on a later one.
 
 **Layers.** `Transport` (Windows: thread, locked queues) → `Endpoint` (`endpoint.h`, pure: handshake, timeouts, reconnects, one `Connection` of `reliable.h`) → `IDatagramLink` (`link.h`). A link sends and receives datagrams of up to 1200 bytes to and from a `LinkAddress` (`host` u64 + `port` u32): UDP uses IPv4 + port, Steam uses the SteamID64 with port 0. "Same host" (the rule that lets a restarted guest replace its silent connection) compares `host` only: the same IP, or the same Steam account. The wire format and the handshake are the same over every link.
 
@@ -404,7 +428,7 @@ When a room changes owner while the old owner is still in it, or leaves the room
 
 A state with a non-finite float, a slot ≥ `0x4E8` or a routine > 4 makes its message invalid.
 
-`EnemyRoomBatch` **`0x1C0 + part`** (unreliable, 20 + 80n bytes): `0x00` u8 version (1), `0x01` u8 part, `0x02` u8 partCount (1..8), `0x03` u8 count (≤ 14), `0x04` u16 room, `0x06` u16 rosterVersion, `0x08` u32 seq (owner's sample number, the same in every part), `0x0C` u32 timeMs (owner's clock), `0x10` u32 hitAck, `0x14` n × `EnemyState`. **Splitting:** the largest unreliable message is 1172 bytes (1200 − packet header 20 − chunk header 8), so a part holds `(1172 − 20) / 80` = **14** states. At most 8 parts (112 enemies). Enemies past that are left out and counted. **Each part has its own message id** because the unreliable channel drops a message older than the newest one *of the same type*: with one id, a reordered part 0 would be dropped as older than part 1 of the same sample.
+`EnemyRoomBatch` **`0x1C0 + part`** (unreliable, 20 + 80n bytes): `0x00` u8 version (1), `0x01` u8 part, `0x02` u8 partCount (1..8), `0x03` u8 count (≤ 14), `0x04` u16 room, `0x06` u16 rosterVersion, `0x08` u32 seq (owner's sample number, the same in every part), `0x0C` u32 timeMs (owner's clock), `0x10` u32 hitAck, `0x14` n × `EnemyState`. **Splitting:** the largest unreliable message is 1168 bytes (1200 − packet header 24 − chunk header 8; 1172 before protocol 2), so a part holds `(1168 − 20) / 80` = **14** states. At most 8 parts (112 enemies). Enemies past that are left out and counted. **Each part has its own message id** because the unreliable channel drops a message older than the newest one *of the same type*: with one id, a reordered part 0 would be dropped as older than part 1 of the same sample.
 
 `EnemySpawnInfo` `0x1C8` (8 + 12n): `0x00` u16 room, `0x02` u16 version, `0x04` u16 count, `0x06` u16, then n × {u16 slot; u8 childType; u8 childIndex; u8 type; u8 variant; u8 pose; u8 flags (bit 0 dead); i16 hp; u16}.
 
@@ -449,7 +473,7 @@ switch (es.RoutePlayerHit(id, target))   { SendToTarget: es.SendPlayerHit(hit, o
 es.SendShot(shot, out);
 ```
 
-**Tests** (`coop_enemy_test`): every message round-trips, refuses truncated and padded payloads, NaN, bad slots and routines; batch splitting for 0..130 enemies (each part ≤ 1172 bytes and accepted by `Connection::QueueUnreliable`); the routing table; interpolation (lerp, yaw across ±π, frame only within one motion, hold, stale samples, offset creep); two peers over `net::Connection` with 0% and 20% loss + 30 ms jitter: 30 enemies (3 parts) followed within 116–128 ms, HP/variant from the owner, roster compare, guest hits applied once and acked, PlayerHit/Grab once, 5 shots replayed, a kill reported once; a spawn mismatch (missing, extra, other type) and a child created later; the host leaving mid-fight with a hit in flight (applied once, the guest takes over from the hand-off); the host walking into the guest's room (waits, takes over, the guest's rolls win, the guest's units become puppets); the hand-off timeout, a hand-off received early, and a disconnect.
+**Tests** (`coop_enemy_test`): every message round-trips, refuses truncated and padded payloads, NaN, bad slots and routines; batch splitting for 0..130 enemies (each part ≤ 1168 bytes and accepted by `Connection::QueueUnreliable`); the routing table; interpolation (lerp, yaw across ±π, frame only within one motion, hold, stale samples, offset creep); two peers over `net::Connection` with 0% and 20% loss + 30 ms jitter: 30 enemies (3 parts) followed within 116–128 ms, HP/variant from the owner, roster compare, guest hits applied once and acked, PlayerHit/Grab once, 5 shots replayed, a kill reported once; a spawn mismatch (missing, extra, other type) and a child created later; the host leaving mid-fight with a hit in flight (applied once, the guest takes over from the hand-off); the host walking into the guest's room (waits, takes over, the guest's rolls win, the guest's units become puppets); the hand-off timeout, a hand-off received early, and a disconnect.
 
 **In the game** (`enemy_glue.cpp`, [[Co-op#m5-enemies]]): the glue calls `SetRoom(self, kNoRoom)` when a door or warp *starts*, so the old owner's `EnemyHandoff` carries the units as they were and arrives before the new owner's 1 s wait ends. On the owner, a `PlayerHit` on the puppet is also applied to the puppet itself (HP and think state put back at once), because an enemy's grab only proceeds when `+0x88` accepts it; the grab's phases and the life it takes are read from the puppet each frame (`+0x69CC`, HP) and sent as `GrabEvent`. `ShotFired` is sent when the local think enters `(1, 5)`/`(1, 6)` or its step goes back to 0 there.
 
