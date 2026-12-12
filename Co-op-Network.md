@@ -213,7 +213,7 @@ A message that is short, has another version or a non-finite float is dropped (`
 
 ## State sync (design)
 
-Shared world state for [#139](https://github.com/biorand/re0/issues/139) M2: flags, bags, room node lists, desync detection. Code: `src/loader/src/coop/sync_format.h` (wire), `flag_sync.h`, `bag_sync.h`, `room_sync.h`, `state_hash.h`, `sync_session.h` (one object for the game glue); test `coop_sync_test`. All of it is pure C++: it works on byte buffers the glue copies out of the game, and it returns what the glue must write back. It doesn't touch game memory, so the tests run anywhere. The game addresses are in [[Co-op#shared-state-static]]. **Not wired into the game yet.**
+Shared world state for [#139](https://github.com/biorand/re0/issues/139) M2: flags, bags, room node lists, desync detection. Code: `src/loader/src/coop/sync_format.h` (wire), `flag_sync.h`, `bag_sync.h`, `room_sync.h`, `state_hash.h`, `sync_session.h` (one object for the game glue); test `coop_sync_test`. All of it is pure C++: it works on byte buffers the glue copies out of the game, and it returns what the glue must write back. It doesn't touch game memory, so the tests run anywhere. The game addresses are in [[Co-op#shared-state-static]]. **Wired into the game** by `sync_glue.cpp` in M2; results and the glue's details: [[Co-op#m2-shared-state]].
 
 All sync messages go on the **reliable ordered** channel, ids **`0x180`-`0x1BF`** (`0x100`-`0x17F` are `game_format.h`'s). Integers are little-endian.
 
@@ -303,7 +303,9 @@ s.Rebase(frame);                      // after a load or hard resync: adopt with
 
 `NodeOp` kinds the glue implements: RemovePickup, WriteNode, FreeNode, AllocateForPeer (owner: allocate with `0x40FB10`, then `ConfirmPeerDrop`), MoveNode, UndoPickup. `FreeList` hooks (take/release a slot) are the glue's, because the free-list format at `+0x24FA4`/`+0x24FA8` isn't known yet.
 
-**Open (need the game):** the free-list format; whether `spawnUnit` writes nodes on room entry (that would make the room hashes of occupied rooms differ, which is why they aren't compared); when exactly the glue may apply a hand-off `RoomNodes` for the room it stands in.
+**Found in game (M2):** the free lists are singly linked through node `+0x00` (heads `+0x24FA4` below slot 1000, `+0x24FA8` from 1000, −1 = empty), and the first dynamic slot is `sArrange+0x24FAC` (the loctbl count), not 1000. A hand-off `RoomNodes` for a room the receiver has loaded only removes picked-up items (live units are stored when the room is left). Right after a join, the locfix nodes of ~37 rooms differ in record `+0x44..+0x4F` (a runtime matrix row the save record doesn't restore) and are resynced once; leaving those bytes out of `HashRoom` would avoid it.
+
+**Glue order on join (M2):** the host sends `ResyncBlock(Save)` first, then the `FlagFull` and `BagState` of `Start`. The guest's session exists from the connection and takes messages up to the save record (so `sentCount`/`recvCount` stay equal); it calls `Start` (rebase + its bag) once the record is loaded. A guest's F5 resync sends `ResyncRequest{Save}` through `LocalEvent` (counted). Shared death uses `GameOver` `0x1D5` ([combat](#messages-1)) from the M2 glue: sent when the local room phase becomes 14; the receiver calls `startGameOver`.
 
 ## Enemy and combat sync (design)
 

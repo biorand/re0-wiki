@@ -1121,6 +1121,10 @@ role=host                   role=guest
 | `overlay=0` | `1` | No co-op status line |
 | `net_log=0` | `1` | No `coop: net ...` line every 5 s |
 | `state_log=<n>`, `flag_watch=1` | off | The state log and the game-state flag watcher |
+| `sync=0` | `1` | No shared world state (flags, bags, rooms, join, resync) ([M2](#m2-shared-state)) |
+| `join=0` | `1` | The guest keeps its own game on connect (no save record from the host) |
+| `resync_slot=<1..20>` | `20` | The save slot borrowed **in memory** for the capture and the load (restored right after; nothing is written to disk) |
+| `shared_death=0` | `1` | One player's death doesn't end the other's game |
 
 Source: `src/loader/src/coop/config.h` (keys), `coop.cpp` (game side).
 
@@ -1155,6 +1159,57 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 * While the remote player is in a room this PC doesn't show, the puppet stays in the room where it was hidden; that room's enemies keep running and may walk to it (it is far below the floor, and hits on it are dropped).
 * The puppet keeps its collision: standing still on the other player's path blocks them (as in the spike).
 
+### M2: shared state
+
+Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m2-shared-world-state`): A = host playing Rebecca, loaded from slot 5 (*Rebecca/09/Hall*, `sh00`), B = guest playing Billy, either fresh on the title screen or in its own game from slot 4 (*Billy/08/Hall*). Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`), `transport` UDP. Driven with the bot channel and the F5 menu. The game side is `src/loader/src/coop/sync_glue.cpp`, which drives `SyncSession` ([[Co-op Network#state-sync-design]]).
+
+**What works**
+
+| | Result | Evidence |
+|---|---|---|
+| Join from the title screen (M3 task 18, minimal) | B sits on the title screen, connected. When A's game is playable, A sends its save record (116 816 bytes); B starts the game from it without picking a slot and comes out as Billy in A's room. Flag hash on both: `927C2D7E466A0C83`. | ![](images/coop/m2-join-from-title.jpg) |
+| Join from the guest's own game | B played slot 4 (Billy HP 75, bags Rebecca `7x6 180 4x10 32x6 48`, Billy `6x7 180 3x7 53`) when A loaded slot 5. B went to the title screen by itself, loaded A's record and came out with A's bags (Rebecca `3x8 48 108`, Billy `7 180 6 180 4x14`) and A's flags. | ![](images/coop/m2-join-b-own-save.jpg) B before; ![](images/coop/m2-join-from-other-slot.jpg) after |
+| Hard resync (F5 → *Co-op: resync from the host*) | B asks, A captures and sends, B goes to the title and loads it (~10 s), then `Rebase`s. | `coop: sync: asked the host for a hard resync` … `session started` |
+| Flags | Both ways: A set `0x2C9=0`, `0x2CB=1` (bot `SetFlag`, i.e. `setFlag`), B applied them; B set `0x2CA=1`, A applied it. Flag hashes equal afterwards. | `coop: sync: applied 1 remote flag(s): 0x2CB=1` |
+| Bags | Owner changes: B gave Billy an item, A's mirror of Billy's bag followed. Non-owner change: B gave **Rebecca** an item (bot `GiveItem`), the proposal reached A, A applied it to its own bag and answered; both bags equal (bot snapshots of both PCs). | `coop: sync: wrote Rebecca's bag: ... 4:30x1` on A |
+| Pickups | A picked up the Knife in `sh00` (slot 594): B took it off its floor at once (`0x4DE730` on its unit), the bot saw 2 → 1 floor items on B, and B's mirror of Rebecca's bag got the Knife. B picked up item 38 ×3 in `sh02` while A was in `sh00`: A updated its node (room not loaded) and Billy's bag. | ![](images/coop/m2-pickup-knife.jpg) |
+| Drops | Through F5 *Co-op: drop test item here* (calls the hooked `sItemPut::put`, like the inventory's drop). Owner drop (A in its room): B wrote the node and spawned the item in its loaded room. Non-owner drop (B in A's room): `DropRequest` → A allocated slot 589 (`0x40FB10`), spawned it, answered `Drop`. Both items at the same positions on both PCs (bot: `38x1@2991,300,3698` and `38x1@3022,300,3805`). | ![](images/coop/m2-drop-both.jpg) |
+| Room hand-off | B in `sh02` (guest owns it), picked up item 38, left; B sent `RoomNodes(sh02)`, A applied it; A then entered `sh02`: only item 63 left (bot snapshot on A). | ![](images/coop/m2-handoff-sh02.jpg) |
+| Desync detection | F5 *Co-op: desync test* on B flips flag `0x2D0` with a raw write and rebases the shadow (nobody is told). Two hash rounds later A (the flag authority) sent its flags block; B applied `0x2D0=0` **2.3 s** after the flip; hashes equal again. Status line: `desync N` while the blocks differ, then `sync ok (N fixed)`. | ![](images/coop/m2-desync-injected.jpg) ![](images/coop/m2-desync-healed.jpg) |
+| Shared death (M6 task 36 groundwork) | A with 1 HP warped into `sh14`; a zombie killed Rebecca; A sent `GameOver` (`0x1D5`); B (in `sh00`) showed *You Are Dead* too. | ![](images/coop/m2-gameover.jpg) |
+| Status line | `co-op guest \| 0ms \| Rebecca sh00 (here) \| sync ok (37 fixed)`; while joining `waiting for host game` / `loading host game`. | every screenshot |
+
+**How it works** (`sync_glue.cpp`)
+
+* **When**: `OnLateFrame` (every frame) queues sync messages and handles the connection, the title-screen load and the death check; everything that reads or writes shared state runs on **playable frames** (`cRoomPhaseMain::update`): `OnLocalFrame` (diff), then the queued messages through `OnMessage`, then everything they return is applied, then `Send`. So remote changes are always in the game before the next diff (no echo), and nothing is applied during a load, a cutscene or the inventory.
+* **Flags**: the frame passes `*0xDCC014 + 0x20` directly. Ops: `setFlag` `0x59BD50` / `setRaw` `0x59CD20` (`__thiscall(sFlag*, id, val)` `ret 8`) and, after a BGM flag, `0x643490` with `ecx = *0xDD20A0` (what op `SetBGMFlag` does at `0x577E5C`). The enemy-flag callback answers "a node of my current room has record `flagA` (`+0x0C`) = `id - 0x312`", the test `0x4109F0` uses.
+* **Bags**: `sItem+0x20+c*0x40` (0x40 bytes) and the byte `sItem+0xA0+c`, written whole.
+* **HP** isn't compared (`GameFrame.hp` = 0): the puppet's HP is the remote HP 100 ms late, so it would always differ. `PlayerState` carries HP.
+* **Pickups**: the 4 call sites of `0x4DE730` (`0x5D85C6`, `0x5D8CB0`, `0x5E67A0`, `0x5E69B8`) go through a hook that reads the slot (`uItem+0xFF0`, `0x526510`), the room (scene `+0x0C`), and the item from the `sItemPut` slot at `uItem+0x67A0` (`+4` id, `+8` amount) before the call. Remote pickup: a loaded `uItem` (vtable `0xCC7CE0`) with that slot in the room's scene (searched in `sGameChara`, `*0xDCC0D0 + 0x2C`, stride 0x10, 90 entries) is taken with `0x4DE730`; otherwise only the node changes.
+* **Drops**: the 2 call sites of `sItemPut::put` `0x4DE500` (`0x5E4B84` inventory, `0x581B53` script) go through a hook; `put` returns the new `uItem`, whose node it has already saved. A node written from the peer in a **loaded** room gets its unit at once with `sArrange::spawnUnit` `0x410BB0` (`__thiscall(sArrange*, cScene*, slot, *0xDCF2E4)` `ret 0xC`, as `0x4109F0` calls it), and the unit is moved by scene `+0x20`: records are scene-relative (the first try put the item at `(1140, 798)` instead of `(2990, 3698)`).
+* **Free lists** (the format `room_sync.h` left to the glue): singly linked through node `+0x00`, heads `sArrange+0x24FA4` (slots < 1000, the one `0x40FB10` allocates from) and `+0x24FA8` (≥ 1000); a free node has room −1 (`0x412060` frees). `sArrange+0x24FAC` (`0x410130`) = number of loctbl slots = the first dynamic slot (`ArrangeView`'s threshold).
+* **Rooms**: `OnLocalRoom` when the controlled unit's room changes (first playable frame after a door). A hand-off snapshot of a room that is still loaded here stores its live units first with `0x61D460(sSceneInfo, 1)` (what the capture does). A `RoomNodes` for a room loaded here only takes picked-up items off the floor (live units are newer than nodes; they are stored on leave). **Door change in `coop.cpp`**: after a local door, a hidden puppet that stayed in the old room is moved into the new scene (`addChara`, hidden, below the floor), so the old room is torn down and stored like any other: a room the other player owns must not stay loaded here, or its units would never be stored and its hand-off couldn't be applied.
+* **Join**: the host, at its first playable frame with a connection: `StartSession` (`Start` = `FlagFull` + `BagState`), capture, then the outbox is reordered so the `ResyncBlock(Save)` goes first. **Capture**: slot index 19 (slot 20) record (`cSaveManager+0xC8`) and file mirror (`+0x23A7C8`) are saved, `0x6136D0(cSaveManager, 19)`, the mirror record is copied out, both are put back at once. Before it, the puppet partner gets its bag's weapon (see below). **Guest**: the session exists from the connection; the inbox is fed to it until the save record arrives (so the message counters stay equal), the rest waits. In game it first goes to the title screen (`sArea::changeArea(aTitle 0xDCC140)`). On the title: mirror of slot 19 ← record, `sSaveManager+0x24 = 19`, `0x6127D0(cSaveManager, 19)` (the Load Game op applies the slot after its disk read), `0x59D530(sGameState, record[8] != 0)`, `setMode(1)` `0xA891F0`, `changeArea(aInGameStart)`. Loaded = the first playable frame after a non-game area; then slot 19 and `sSaveManager+0x24` are restored and `Start` rebases and sends the own bag. The load-time `swapPlayer(1) → (2)` rewrite (`0x60F115`) makes it Billy.
+* **Hard resync**: F5 sets a flag; the next playable frame sends `ResyncRequest{Save}` through `LocalEvent` (so it is counted); the host's `saveRequested` → capture → `SendSave`.
+* **Shared death**: `sRoomControl` (`*0xDCBEB4`) `+0xCC` (room phase) becomes 14 (`cRoomPhaseDead`) while not started by the peer → `GameOver` `0x1D5` (`combat_format.h`, reason PlayerDied). The receiver calls `startGameOver` `0x5ADCA0` (`__thiscall(*0xDCE11C, uPlayer*, cause 0)` `ret 8`, as the player think at `0x5037F1`) with its controlled unit on the next playable frame.
+* **Diagnostics**: `fatalAssert` (`0x401F50`) is replaced by a logger (`coop: GAME ASSERT file:line: message (from 0x...)`, then the same crash), and a first-chance handler logs access violations in game code with the return addresses on the stack (`coop: CRASH ...`). Both only with `role=`.
+
+**Problems found on the way**
+
+* **Loading a record from inside the game** (`aInGameStart` mode 1 straight from `aGame`): `fatalAssert tsl/array.h:50` from `0x618C94`, i.e. `0x618C10` (camera setup) got a camera cut ≥ 20, in the room init right after the load-time `swapPlayer`. Also without the swap rewrite. Mode 2 is *New Game from a clear save*: it played the intro text. → the guest goes to the title screen first; from there the same load works.
+* **A record captured while the puppet partner wore the remote player's weapon** (M1 copies it with `setWeapon` `0x50D870`, and before the join it comes from the guest's own save) crashed the guest's load: access violation at `0x5120B2`, stack room init `0x60EDE3` → `0x4109E3` → `addChara` → `spawnUnit` → chara create `0x51FCDA` → `0x512C7C` → re-equip `0x4DB430` → `setWeapon` → `0x512080` (vtable `+0x98`, the room-enter reset) with `getScene(unit) == NULL`. → before the capture the host sets the partner's weapon to its bag's (`0x4DD580(sItem, charId, item)` → weapon id, `+0x6950`), and the puppet takes the remote one again on the next frame. Joins from the guest's own game work since.
+* Slot 3 (*Rebecca/07/Hall*, Billy saved in `sh0e`) with `character=billy` hit a `fatalAssert` during the menu load (fault `0x401F78`), before the logger existed; *(inferred)* the load-time swap makes Billy controlled in Rebecca's room. M1 issue, not M2.
+
+**Not done / known problems**
+
+* **Right after each join ~37 rooms differ once** and are resynced from the host: all of them locfix nodes (slots ≥ 1000) that differ at node `+0x52`, inside record `+0x44..+0x4F` (the unit matrix row), which the save record doesn't restore. Harmless (the host's bytes win), but it costs 37 `ResyncBlock`s. Next: leave record `+0x44..+0x4F` out of `HashRoom`.
+* A hand-off `RoomNodes` usually arrives after the new owner has already built the room (ownership changes when it enters), so only pickups are applied then. Killed enemies were not tested (the bot can't shoot); they are nodes stored on teardown like the items, so they should travel the same way. Enemies still run on each PC (M5).
+* Picking up a *dropped* (dynamic-node) item wasn't triggered from the bot (the player didn't face it); the code path is the same `0x4DE730` hook.
+* The inventory couldn't be opened from the harness (Tab, I, pad Start/Back/Y), so drops went through the F5 test item and exchanges through the bot's `GiveItem` on the partner's bag; inventory *Give/Exchange* and real drops are untested.
+* After a join the guest's character has the HP of its own save (the host's puppet carried it into the record). Its bag is the host's.
+
+**Debug menu (F5, only with `role=`)**: *Co-op: resync from the host* (guest), *Co-op: desync test (flag 0x2D0 here only)*, *Co-op: drop test item here*.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -1164,5 +1219,5 @@ Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-j
 2. After `swapPlayer(2)` at game start, do the camera, HUD and sub-screen follow Billy correctly?
 3. With the mode 7 and 8 calls skipped, does the inventory work, and what happens if the player is hit while it's open?
 4. Can a `cPlayerThink` be put on the partner with its input getter on a network-fed channel 1, and can it shoot?
-5. Does a snapshot captured with `0x6136D0` and loaded on another PC reproduce the state, including the partner in another room?
+5. Does a snapshot captured with `0x6136D0` and loaded on another PC reproduce the state, including the partner in another room? **Yes for flags and bags, partner in the same room** ([M2](#m2-shared-state)): loaded from the title screen, and from the guest's own game via the title screen; not from inside the game (assert at `0x618C94`). The partner in another room wasn't tried.
 6. Can `GetISteamGenericInterface` return `SteamNetworkingMessages002` with this `steam_api.dll`? **Yes** (probe, Dec 2026): see [Steam](#steam). Sending over it isn't tested yet.

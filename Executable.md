@@ -422,6 +422,33 @@ Used by the networked puppet (`src/loader/src/coop/coop.cpp`, `partner=network`)
 | unit `+0x5E4` / `+0x62C` / `+0x4F4` / `+0x4FC` | Layer 1 packed motion / layer 1 frame / layer 0 last frame / layer 0 speed (sent in `PlayerState`) |
 | `0x50D870` | `setWeapon(item)` `ret 4`: called on the puppet when the remote weapon changes (not triggered in the tests). Unit `+0x6950` read 3 (`we03`, Billy's handgun) for B's Billy and its puppet on A. Changing the bag's equipped slot (`0x4DB2F0`) and going through a door did not change `+0x6950`: the room-change `setWeapon` at `0x61E70E` re-applies the unit's own weapon (`0x50F740`), so a weapon change needs the inventory's Equip |
 
+### Co-op M2, checked in game (Jan 28 2025)
+
+Used by the shared-state glue (`src/loader/src/coop/sync_glue.cpp`). Results: [[Co-op#m2-shared-state]].
+
+| Address / Offset | What |
+|---|---|
+| `0x401F50` | `fatalAssert(file, line, fmt, ...)` `__cdecl`: formats into a stack buffer, then writes `0x4D2` to address 0 (crash at `0x401F78`; nothing is logged). Starts `81 EC 80 03 00 00` |
+| `0x618C10` / `0x618C94` | Camera setup `__thiscall(sSceneInfo*, u32 cut, bool)`: asserts `cut < 20` (`tsl/array.h:50`) at `0x618C94`. Hit when a save record is loaded with `aInGameStart` mode 1 straight from `aGame` |
+| `0x5120B2` | In `0x512080` (player vtable `+0x98`, room-enter reset): `getScene(unit)+8` without a NULL check. Crashed a guest load whose record had the partner wearing a weapon its bag doesn't map to (re-equip `0x4DB430` → `setWeapon` `0x50D870` during `spawnUnit`) |
+| `0x4DB430` / `0x4DB2F0` | `Bag::reequip()` = `Bag::equipSlot(bag+0x3C)`; `equipSlot` maps the item with `0x4DD580` and sets `+0x3C` |
+| `0x4DD580` | `__thiscall(sItem*, i32 charId, i32 item)` → weapon id (the value at unit `+0x6950`, e.g. item 3 → 2, item 6 → 5) or −1 |
+| `0x4ECBB0` / `0x4ECA20` | `sPlayer` save / load block: team mode `+0x40`, `+0x44`, `+0x48`, the Rebecca unit's vtable `+0x12C`/`+0x134` values, `+0x4C`, `+0x50`. No weapon, position or HP |
+| `0x6127D0` | `cSaveManager::applySlot(slot)` `__thiscall` `ret 4`: mirror → slot record, then the six loaders. The title's Load Game op runs it after the disk read, and `aInGameStart` mode 1 (`0x405460`, through `0x613C90`) runs it again |
+| `0x59D530` | `__thiscall(sGameState*, bool)` `ret 4`: the title's Load Game calls it with `record[+0x08] != 0` before `setMode(1)` |
+| `0xA891F0` (`sGameState+0x74`) | Start mode, checked: 1 = load the slot `sSaveManager+0x24` (works from the title), 2 = New Game from a clear save (plays the intro text) |
+| `0xDCC140` | `aTitle` DTI: `sArea::changeArea(0xDCC140)` from `aGame` goes to the title screen; a record load from there works |
+| `0x61D460` | `sSceneInfo::storeScenes(1)` `__thiscall` `ret 4`: every in-use scene's units → `sArrange` (`0x61D2C0`), as a save does; used before a hand-off snapshot of a room still loaded |
+| `0x40FB10` / `0x412060` | `sArrange::alloc(room)` (takes the head of `+0x24FA4`, links it into the room, record scale 100) / `free(slot)` (unlinks `0x412D90`, pushes the slot on `+0x24FA4` if < 1000, else `+0x24FA8`) |
+| `sArrange+0x24FA4` / `+0x24FA8` / `+0x24FAC` | Free-list heads (i32 slot, −1 empty, linked through node `+0x00`) / number of `loctbl` slots = first dynamic slot (`0x410130`) |
+| `0x410BB0` | `sArrange::spawnUnit(cScene*, slot, *0xDCF2E4)` `__thiscall` `ret 0xC`: returns the existing unit of that slot (`0x51FED0`) or creates it; skips type 0, `removed`, type `0x78`, and records whose enemy flag is clear. The unit's position is the record's (scene-relative): add scene `+0x20` |
+| `0x4DE730` | Pickup `__thiscall(?, uItem*)` `ret 4` (callee pops; `ecx` unused). Call sites `0x5D85C6`, `0x5D8CB0`, `0x5E67A0`, `0x5E69B8` |
+| `0x4DE500` | `sItemPut::put(Item*, float* pos, float* rot)` `ret 0xC`, returns the new `uItem*` (node already saved). Call sites `0x5E4B84` (inventory), `0x581B53` (script) |
+| `uItem+0x67A0` / `+0xFF0` | Pointer to its `sItemPut` slot (`+4` item id, `+8` amount) / arrange slot (`0x526510` returns it) |
+| `0x643490` | BGM refresh `__thiscall` with `ecx = *0xDD20A0` (`SetBGMFlag` op at `0x577E5C`) |
+| `0x5ADCA0` | `startGameOver(uPlayer*, cause)` `__thiscall` `ret 8`, `ecx = *0xDCE11C`; returns at once if the room phase is already 14. Called by the player think (`0x5037F1`, `0x4FED6D`) |
+| `*0xDCBEB4 + 0xCC` | `sRoomControl` current room phase (14 = `cRoomPhaseDead`) |
+
 ### Puppet weapons, collision and enemy puppets (static)
 
 Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-static]].
