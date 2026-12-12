@@ -16,6 +16,20 @@ Since [#115](https://github.com/biorand/re0/pull/115) ([#99](https://github.com/
 
 **Dockerfile stages.** `loader` (Debian trixie) runs the four format tests natively, then builds the DLL with MinGW. `loader-test` adds `wine32:i386` and runs every loader test under Wine, `guard_test` included. `loader-dll` exports only the DLL. `test` embeds the DLL, depends on `loader-test`, and runs `dotnet test`. The default target, the deployed image, does not depend on `loader-test`, so it has no Wine. `docker build --target test .` reproduces CI's `Build and test` job. CI's `Loader (MSVC)` job builds `src/loader` with MSVC on `windows-latest` and runs its tests, so the `_MSC_VER` branches keep compiling. The shipped DLL is the MinGW one.
 
+**File metadata and version** ([#148](https://github.com/biorand/re0/issues/148)). `src/version.rc` gives the DLL a `VERSIONINFO` resource, shown in Explorer's Properties > Details. Because the DLL stands in for the system `dinput8.dll`, it says plainly that it is the BioRand loader:
+
+| Field | Value |
+|---|---|
+| FileDescription | `BioRand Resident Evil 0 loader` |
+| ProductName | `BioRand` |
+| CompanyName | `BioRand Team` |
+| LegalCopyright | `(C) BioRand Team 2026` |
+| OriginalFilename / InternalName | `dinput8.dll` / `biorand-re0-loader` |
+| FileVersion, ProductVersion (strings) | the short git commit, e.g. `8cb741a` (the same 7 characters as the `Version:` line of the spoiler log header, #147) |
+| Comments | that it is not Microsoft DirectInput and forwards `DirectInput8Create` to the system DLL |
+
+The numeric file and product versions are `1.0.0.0`: Explorer's "File version" shows those numbers, and "Product version" shows the commit. The commit comes from `version.h`, which `cmake/version.cmake` writes at build time (the `loader_version` target, so a new commit needs no reconfigure, and the file is only rewritten when it changes): the `BIORAND_VERSION` cache variable if set, otherwise `git rev-parse HEAD`, otherwise `unknown`. The Dockerfile's `loader` stage has no `.git`, so it takes `ARG BIORAND_VERSION`. CI passes `${{ github.sha }}` (the commit the .NET side reads from `.git`, so both versions match), and `tools/build-loader.sh` passes `git rev-parse HEAD`. MinGW uses `i686-w64-mingw32-windres` (set in `cmake/mingw-i686.cmake`). The first log line names the version too: `BioRand loader 8cb741a (commit <full sha>, built <date> <time>)`.
+
 **Imports.** The MinGW DLL imports only `KERNEL32`, `USER32`, `GDI32`, `ADVAPI32` and `msvcrt.dll`. libstdc++, libgcc and winpthread are linked in statically (`-static -s`). `--enable-stdcall-fixup` keeps `dinput8.def`'s undecorated export names.
 
 **GCC code generation** (`mingw_codegen` in `CMakeLists.txt`, applied to the DLL and to the tests):
