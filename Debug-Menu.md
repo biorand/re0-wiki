@@ -13,10 +13,14 @@ The menu is always installed: F5 works in every seed, with or without `<game>\bi
 
 | Page | Rows |
 |------|------|
-| Main | room and name, player HP and position; Room jump..., Save game, Invincible ON/OFF, Inventory..., Close |
+| Main | room and name, player HP and position; Room jump..., Save game, Invincible ON/OFF, Inventory..., Open item box, Close |
 | Room jump | Stage (the game's stage codes), Room (code and [[Room IDs]] name, plus `-> <variant>` when a `bgchange.bct2` variant is active, or `(base <room> -> <variant>)` for a variant id, which a jump replaces with its base room; only rooms with `id < 175` and `arc\scene\<code>.arc`; the stage row skips the cutscene stages `dt` to `dp`), Entry 0–15 with the active variant/room's entry count (or `UNAVAILABLE` if the active variant has no scene archive), Jump |
 | Inventory | Character (Rebecca, Billy), slots 1–6 (name, amount, id), Add item... |
 | Item | Item id and name ([[Item IDs]], 2–179), Amount 0–999, Apply or Add, Remove |
+
+**Open item box** opens the item box screen ([[Item Box Screen]]) where the player stands, as a typewriter does ([#160](https://github.com/biorand/re0/issues/160)). It needs a seed with an item box and a playable room; otherwise the status line says why not (`Item box not opened: ...`). The bot's debug action 16 does the same.
+
+![](images/item-box-screen/debug-menu.jpg)
 
 ## Verified in game
 

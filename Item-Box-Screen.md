@@ -1,16 +1,22 @@
-RE1HD's item box list in RE0 ([#133](https://github.com/biorand/re0/issues/133)). RE0 loads and draws RE1HD's own list GUI, `other_box`, after two changes to the file. The loader shows it with a GUI unit of its own, over the inventory's box window while the item box is open ([[Item Box]]). Addresses are for the Jan 28 2025 build.
+RE1HD's item box screen in RE0 ([#133](https://github.com/biorand/re0/issues/133), laid out as RE1HD's in [#160](https://github.com/biorand/re0/issues/160)). RE0 loads RE1HD's own list GUI, `other_box`, after two changes to the file. The loader shows it with a GUI unit of its own and lays its objects out as RE1HD's item box screen, with a sheet texture the generator builds from RE1HD's art. It covers the inventory's left side while the item box is open ([[Item Box]]). Addresses are for the Jan 28 2025 build.
 
-Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `src/loader/src/itemboxscreen.cpp` (the unit), `src/loader/src/itembox.cpp` (rows, keys).
+Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `ItemBoxSheet.cs` and `Dxt5.cs` (the sheet texture), `src/loader/src/itemboxscreen.cpp` (the unit and its layout), `src/loader/src/itembox.cpp` (rows, keys), `src/loader/src/itembox_list.h` (what each line shows).
+
+![RE0 (left) and RE1HD (right)](images/item-box-screen/compare.jpg)
 
 ## What the player sees
 
-* An RE1HD paper panel with 8 rows of icon, name and count covers the box window (the left window), with a `PAGE n / m` label and page arrows. The player's bag, the item commands and the message bar stay in view.
-* The list holds the box's items in slot order, a page at a time. The name under the box window's cursor is yellow. Items in the box window (the 6 slots the game shows) are white, the rest grey. With the cursor on an empty slot after the last item, a `- - -` row shows where a deposit goes.
-* In the box window, Up and Down move one item, and Left and Right turn a page (8 items).
+* RE1HD's item box screen over the inventory's left side (the status window, the box window, the partner's panel and the command list), below the tabs and above the message bar: the "Item box" title, RE1HD's lined sheet on a black backdrop, and five lines of icon, count and name. The player's bag and the message bar stay in view.
+* As in RE1HD, the cursor is a band of two red rules fixed on the middle line, and the list scrolls under it. The lines show the items around the box window's cursor in slot order. At either end of the list the lines past it are blank, and the empty slot after the last item is a blank line in the band (a deposit goes there). Arrows at the sheet's right show that there are more items above or below.
+* In the box window, Up and Down move one item, and Left and Right jump 8 items.
 * Deposits, withdrawals and swaps stay the game's exchange. The list redraws after each one. Each frame, the list's unit also reads the box window's six slots. A change the game made there without an organize pass shows once it has held for two frames, because the main thread writes the window while the unit moves.
-* The highlight shows only while the cursor is in the box window: the inventory menu's state (`+0x294`) is 7. The page follows the box window's cursor in every state, so it stays put while the player's bag or a command list has the focus (the game moves that cursor in state 7 only; the loader also does, in a two-slot exchange). While the list is up, clicks in the box window do nothing (see Keys and mouse).
-* Counts are shown as in the bag (see Counts). Down stops at the empty row after the last item. A hole left by `MakeRoomForTwoSlot` has no highlight.
-* The list's files, built from RE1HD's `map.arc`, are committed and embedded in the randomizer (`src/BioRand.RE0/data/itembox/`, biorand/re0#158). Every seed with either item box gets them unless `itembox/list` is off ([#161](https://github.com/biorand/re0/issues/161)), the cloud agent's too; RE1HD isn't needed to make a seed. `tools/itembox-data/build.cs` rebuilds them (see `tools/README.md`).
+* The band shows only while the cursor is in the box window: the inventory menu's state (`+0x294`) is 7. The list follows the box window's cursor in every state, so it stays put while the player's bag or a command list has the focus (the game moves that cursor in state 7 only; the loader also does, in a two-slot exchange). After an exchange the game gives the focus back to the bag: the band goes and the list stays centred on the exchanged item. While the list is up, clicks in the box window do nothing (see Keys and mouse).
+* Counts are shown as in the bag (see Counts), at the icon's bottom left. Down stops at the empty line after the last item. A hole left by `MakeRoomForTwoSlot` is a blank line in the band.
+
+| In the box window | Scrolled | The end of the list |
+|---|---|---|
+| ![](images/item-box-screen/re0-window.jpg) | ![](images/item-box-screen/re0-scrolled.jpg) | ![](images/item-box-screen/re0-end.jpg) |
+* The list's files, built from RE1HD's `map.arc`, `subscr_eng.arc` and `subscr.arc`, are committed and embedded in the randomizer (`src/BioRand.RE0/data/itembox/`, biorand/re0#158). Every seed with either item box gets them unless `itembox/list` is off ([#161](https://github.com/biorand/re0/issues/161)), the cloud agent's too; RE1HD isn't needed to make a seed. `tools/itembox-data/build.cs` rebuilds them (see `tools/README.md`).
 
 ## GUI files
 
@@ -62,20 +68,37 @@ A message object's `+0xFC` is a font **id**, not a pointer. At draw time `0x8925
 
 ### RE1HD's files
 
-The list is in `nativePC\arc\id\e_rom\subscr\map.arc`:
+The list is in `nativePC\arc\id\e_rom\subscr\map.arc`, the sheet's art in two other archives of the same folder:
 
-| Resource | Type | Size |
-|---|---|---|
-| `id\e_rom\common\gui\sub\other_box` | `22948394` | 27248 |
-| `id\e_rom\common\tex\jpn\sub\map\map_00_ID_HQ` | `241F5DEB` | 2097172 (the panel) |
-| `id\e_rom\common\tex\common\dummy\dummy_00_ID` | `241F5DEB` | 532 (placeholder for icons) |
+| Archive | Resource | Type | Size |
+|---|---|---|---|
+| `map.arc` | `id\e_rom\common\gui\sub\other_box` | `22948394` | 27248 |
+| `map.arc` | `id\e_rom\common\tex\jpn\sub\map\map_00_ID_HQ` | `241F5DEB` | 2097172 (its header is kept; the sheet replaces it) |
+| `map.arc` | `id\e_rom\common\tex\common\dummy\dummy_00_ID` | `241F5DEB` | 532 (placeholder for icons) |
+| `subscr_eng.arc` | `id\e_rom\common\tex\eng\sub\sub_status_00_ID_HQ` | `241F5DEB` | 4194324 (2048×2048: the sheet and the title) |
+| `subscr.arc` | `id\e_rom\common\tex\common\sub\sub_item_00_ID_HQ` | `241F5DEB` | 16404 (128×128: rules and arrows) |
 
-`.tex` version `0x9D` is the same in both games. The mod ships the three as loose files under `nativePC\` (the loader's mod overlay serves them), and the loader turns the list on when the mod has `nativePC\id\e_rom\common\gui\sub\other_box.gui`.
+`.tex` version `0x9D` is the same in both games. The mod ships the GUI file, the sheet (at the map texture's path) and the placeholder as loose files under `nativePC\` (the loader's mod overlay serves them), and the loader turns the list on when the mod has `nativePC\id\e_rom\common\gui\sub\other_box.gui`.
+
+### The sheet texture (ItemBoxSheet)
+
+`.tex` header: `+0x00` `TEX\0`, `+0x04` version, `+0x08` mip count (bits 0–5), width (bits 6–18), height (bits 19–31), `+0x0C` byte 1 the format, `+0x10` the offset of the top image (`0x14`).
+
+RE1HD's sub screen art is format `0x2B`, YCoCg in DXT5: luminance in alpha, Co in green, Cg in red, and a scale in blue (`scale = blue·255/8 + 1`; `R = Y + Co − Cg`, `G = Y + Cg`, `B = Y − Co − Cg`, with Co and Cg `(x − 0.5)/scale`). RE0's GUI shader draws `0x2B` textures with their luminance as alpha, so RE1HD's dark sheet came out nearly transparent. The generator decodes the art and encodes one 1024×512 texture in plain DXT5, format `0x18` (as RE0's item icons):
+
+| Where (left, top, right, bottom) | What | From | Alpha |
+|---|---|---|---|
+| (0, 0, 718, 509) | the item box sheet: ruled lines at y 46, 130, …, 466 (84 apart), the icon column's line at x 142 | `sub_status` (144, 1344) | opaque |
+| (768, 0, 896, 128) | `sub_item`: a white patch at (772, 4), the rule at (768, 101), the arrows at (864, 4) and (864, 34) | `sub_item` | brightness |
+| (769, 131, 921, 154) | the "Item box" title | `sub_status` (1636, 1296) | brightness |
+
+Black texels draw transparent, so the backdrop is the white patch tinted black. The GUI file's texture table (section 17, entries of `0x40`: id, …, `+0x0C` `(height << 16) | width`, `+0x20`/`+0x24` 1/width, 1/height) gives texture 1, the map texture, the new size: `mTextureRect` is in pixels and mapped with those reciprocals. The encoder takes each block's bounding box corners along the direction its colours run.
 
 ### other_box
 
-* Instances, in table order (the index `GetInstance` takes): 0 `i_black`, 1 `i_panel01`, 2 `i_cursor_l`, 3 `i_panel02`, 4 `i_panel03`, 5 `i_cursor_r`, 6 `i_panel04`, 7 `Null`. `i_panel01` is the panel at (640, 360) on the 1280×720 screen. `i_panel02`–`04` are the panels the page-turn sequences slide in. `i_cursor_l` (235, 310) and `i_cursor_r` (900, 310) are the page arrows.
-* Objects of the `a_panel` animation (the index `GetChild` takes): 0 `a_panel`, 1 `bg`, 2 `txt_page`, 3–10 `txt_item_name01`–`08` (cGUIObjMessage), then `icon_itemNN` (cGUIObjTexture) and `txt_item_numNN` (cGUIObjMessage) in turn, 11–26.
+* Instances, in table order (the index `GetInstance` takes): 0 `i_black`, 1 `i_panel01`, 2 `i_cursor_l`, 3 `i_panel02`, 4 `i_panel03`, 5 `i_cursor_r`, 6 `i_panel04`, 7 `Null`. `i_panel01` is the panel at (640, 360) on the 1280×720 screen. `i_panel02`–`04` are the panels the page-turn sequences slide in, dimmed (their `ColorScale` is below 1). `i_cursor_l` (235, 310) and `i_cursor_r` (900, 310) are the page arrows. `i_black` holds the pillarbox polygons (208×720 at x 0 and 1072).
+* An instance draws over the ones after it in the table (`i_panel01` over `i_panel02`); `Priority` orders the objects within one instance.
+* Objects of the `a_panel` animation (the index `GetChild` takes): 0 `a_panel`, 1 `bg`, 2 `txt_page`, 3–10 `txt_item_name01`–`08` (cGUIObjMessage), then `icon_itemNN` (cGUIObjTexture) and `txt_item_numNN` (cGUIObjMessage) in turn, 11–26, then 27 `bg_shadow`. `bg` is the parent of the names and icons, and each count is the child of its icon: a child's position is from its parent's. Hiding `bg` hides them all.
 * Sequences: 1 `Start`, 2 `End`, 3 `START`, 4 `LOOP`, 5 `Switch0`, 6 `LEFT_ROLL`, 7 `RIGHT_ROLL`, 8 `END`.
 * The icons draw texture ids 7, 6, 5, 4, 3, 12, 11, 10 (`icon01`–`08`), with `mTextureRect` (0, 0, 128, 104) of RE1HD's 128×128 icons.
 
@@ -122,11 +145,35 @@ The unit is created where the inventory manager (`[0xDCEBD0]`, setup `0x5D7C60`)
 | an item's icon texture: `0x5D79B0(inventory manager, item id)`; AddRef / Release | `0x71BE40` / `0x71C1E0` |
 | class vtables: cGUIObjMessage `0xD26218` (size `0x160`), cGUIObjTexture newInstance `0x893210` (size `0x110`) | |
 
-The sequences animate the panel's position, so the loader sets `PosX`/`PosY` again every frame: 182 left and 16 up from the file's positions. A zero `mTextureRect` draws nothing, which is how an empty row hides its icon.
+Object properties, found through each class's property registrar (cGUIObj `0x88FFC0`, 2D `0x88DB30`, polygon `0x88EBC0`, texture `0x88FDC0`, message `0x88E280`; the instance's next to its setters):
+
+| Property | Where | Setter |
+|---|---|---|
+| `Visible` | `+0x54` bit 0 | `0x895190(obj, bool)` |
+| `Priority` | u16 `+0x60` | `0x894370(obj, int)` |
+| `PosX` / `PosY` | `+0x80` / `+0x84` | `0x8942E0` / `0x894310` `(obj, float)` |
+| `VertexColor` LT, RT, LB, RB (0xAABBGGRR) | `+0xB0`…`+0xBC` | vtable slot 22 `(obj, const u32*)`; `0x894A10` writes `+0xB8`/`+0xBC` only |
+| polygon `Size` | `+0xC0`/`+0xC4` | vtable slot 25 `(obj, const float[2])` |
+| `BlendState` | `+0xD8` bits 4–11 | `0x893670(obj, int)` |
+| message `Size` (the text box) | `+0xD0`/`+0xD4` | `0x8949B0(obj, const float[2])` |
+| message `FontSize` | `+0xC8`/`+0xCC` | `0x893C10(obj, const float[2])`: **setting it breaks the GUI's drawing** (the screen went black or teal, every name vanished); scale the instance instead |
+| instance `ColorScale` | float4 `+0x90` | `0x880240(inst, const float[4])` |
+| instance `SclX` / `SclY` | | `0x880A20` / `0x880A50` `(inst, float)`: scales the instance's objects, their places and their text |
+
+A count's text is centred in its `Size`. A zero `mTextureRect` draws nothing, which is how an empty line hides its icon. Units are the GUI's 1280×720, origin top left: 1.25 pixels a unit in a 1600×900 window.
+
+### Layout
+
+The sequences animate the objects, so the loader sets the layout again every frame (`Layout`). Instances 2, 4, 5 and 6 are hidden; 1 and 3 are at (0, 0) with `ColorScale` 1; `bg` stays, transparent (`VertexColor` 0), and `bg_shadow` and `txt_page` are hidden.
+
+* **`i_panel02` (3), the frame**, under the list: icon 0 the backdrop (250, 92, 514×524) and icon 5 a strip beside the sheet (760, 192, 55×424), black; icon 1 the sheet (256, 136, 500×441), tinted (0.95, 0.81, 0.78) as RE1HD draws it; icon 2 the title; icons 3 and 4 the arrows, shown when there is more above or below.
+* **`i_panel01` (1), the list**, scaled 1.45 (`SclX`/`SclY`), with every place and size divided by it: names 1–5 and icons 1–5 on the five lines (73 units apart, from the sheet's first rule); icons 6 and 7 the band's rules, in RE1HD's red (176, 99, 77); the rest hidden. The scale draws the names as high as RE1HD's (about 40 pixels).
+
+RE1HD draws its sheet 535×397 (rows 66 units); here it is 500×441 (rows 73), to fit between the tabs and the message bar and end clear of the bag.
 
 ## Code layout
 
-* `itembox_list.h` (unit tested in `test/itembox_test.cpp`): `RowsOf` (the rows of the box's slots with the window laid over them), `RowOfSlot`, `HighlightRow`, `PageOf` (the page and highlight for the cursor and focus), `TurnPage` (where a page turn puts the window's top and cursor), `RemapListKeys`, `CountText`.
+* `itembox_list.h` (unit tested in `test/itembox_test.cpp`): `RowsOf` (the rows of the box's slots with the window laid over them), `RowOfSlot`, `HighlightRow`, `ListOf` (the row on each of the five lines, the cursor's on the middle one, and whether the band shows), `TurnPage` (where Left and Right put the window's top and cursor), `RemapListKeys`, `CountText`.
 * `itemboxscreen.cpp`: the unit. `Available()` is true once the GUI is bound and nothing failed. Before that, the keys are the game's. A fault while drawing hides the list and turns it off for the session.
 
 ## Counts
@@ -157,6 +204,19 @@ The mouse: after the keys, the same handler calls `0x5EF9F0` at `0x5E3EE5` (`E8 
 
 While the list is up, the loader's call there returns 0, so clicks in the box window (under the list) do nothing; the keys still work. Checked in game with `mouse_event` left clicks while exchanging from the player's bag: without the list, a click on the box window's first slot exchanged that item at once; with the list, the same clicks left the cursor and the box as they were. The site is optional: if its bytes differ, the loader logs `itembox: note: unexpected code at 0x005E3EE5 (partner bag: mouse clicked): …` and installs the rest of the item box without it.
 
+## RE1HD's item box screen
+
+RE1HD's sub screen is a `uBhdPrimUI_SubScr` (bhd.exe, Steam; size `0x6930`, DTI `0xCF4664`, vtable `0xC3C9C4`). Its move (slot 8, `0x54AF00`) calls the update `0x548DF0`, which switches on `+0x60A4`, the phase. `+0x60A0` is what the screen opens as: 1 the inventory, **5 the item box**. `+0x60A8` is the page and `+0x60AC` the sub-mode; the item box's handler is `0x553390`. The screen is code, not a GUI file: `bhd.exe` draws it with `uBhdPrimUI_SubScr`'s primitives from the `subscr` atlases.
+
+Its mouse areas (`mouse\subscr`, XFS, int32 rects on the 1280×720 screen) give the layout: `ITEMBOX_TOP` (186, 64)–(721, 228), `ITEMBOX_CENTER` (186, 229)–(721, 295), the cursor band, and `ITEMBOX_BOTTOM` (186, 296)–(721, 460). The band stays on the middle line and the list scrolls under it; the empty slot after the last item is a blank line; the message bar says "Switch items."; the inventory key is N.
+
+![RE1HD's item box screen](images/item-box-screen/re1hd.jpg)
+
+## Testing
+
+* **RE0:** the debug menu's **Open item box** ([[Debug Menu]]) and the bot's debug action 16 `OpenItemBox` ([[Bot Channel]]) open the item box screen anywhere, as a typewriter does, in a seed with an item box. With the harness: `Set-Re0Debug -Bot -BoxItems '3:15','40:150',…` fills the box, then `Send-Re0DebugAction OpenItemBox`.
+* **RE1HD:** `tools/re1hd-helper` is a DLL that gbe_fork injects (its `DllsToInjectFolder`), so the game folder is not changed. With `type=5` in `re1hd-helper.ini` next to it, a sub screen that opens (`+0x60A4` 0) gets `+0x60A0` = 5: start a new game and press N to see RE1HD's item box screen in the first room. It logs the sub screen's fields to `%TEMP%\re1hd-helper.log`, and F5–F9 write fields listed in the ini.
+
 ## Verified in game
 
 Jan 28 2025 build, gbe_fork, a generated Typewriter seed with the list, room `tr04`, 9 items in the box:
@@ -168,3 +228,4 @@ Jan 28 2025 build, gbe_fork, a generated Typewriter seed with the list, room `tr
 * **Leave with `allow_leave=1`:** dropping the player's Handgun Ammo leaves the box and the list as they were. Taking an item out afterwards follows the cursor as before. Right after the drop, the message bar shows "Invalid Message" and the empty slot keeps its count "30" until the cursor moves. The same happens without the list.
 * **Clicks:** do nothing under the list (see Keys and mouse).
 * **Languages:** Japanese and Simplified Chinese (see RE0).
+* **RE1HD's layout ([#160](https://github.com/biorand/re0/issues/160)),** with a seed generated from the branch (no other files): the screen as in the pictures above. Scrolling with Down keeps the band on the middle line, the arrows show and hide at the ends, and the end of the list is a blank line in the band. Exchanging the bag's Handgun Ammo for the box's Ink Ribbon put Handgun Ammo 30 in that line (`[… 32:30 …]` in the log), and it was there after closing and opening the box again. The debug menu's Open item box and debug action 16 open it in `tr04`.
