@@ -1330,13 +1330,58 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 
 **Known bugs / open**
 
-* **Split 10 SpectateEnd asserts on the Billy PC** (above). The split 9 → 10 spectate needs a different swap back, or no swap at all for a mid-game spectate.
-* **tr00 T3: each PC shows its own "Who will stay behind?" choice.** Different answers set Flag 109 differently on the two PCs. Nothing arbitrates yet (the host's answer should win).
-* tr00 T4 (type 11, while flag 121 is set and 113 clear) runs every second on the host and is replayed on the guest. It runs `PlayerEventStart 2` and `ChPosSet 0x30000` on the partner (puppet).
-* After the cable car, A's `SubDelete` clears Billy's partner node (sh00 node 46, type 5 → 0), but B keeps its parked Billy, so the sh00 room hash differs again every ~6 s (`46+0C:05>00`, healed each time).
+* **Split 10 SpectateEnd asserts on the Billy PC** (above). **Fixed in [M6c](#m6c-split-10-choice-authority-partner-only-triggers):** it was a second Billy respawned by pl0f T4. The swap wasn't the cause.
+* **tr00 T3: each PC shows its own "Who will stay behind?" choice.** Different answers set Flag 109 differently on the two PCs. **Fixed in M6c:** the host answers and the guest takes its answer.
+* tr00 T4 (type 11, while flag 121 is set and 113 clear) runs every second on the host and is replayed on the guest. It runs `PlayerEventStart 2` and `ChPosSet 0x30000` on the partner (puppet). **Fixed in M6c:** class PartnerOnly, runs on neither PC.
+* After the cable car, A's `SubDelete` clears Billy's partner node (sh00 node 46, type 5 → 0), but B keeps its parked Billy, so the sh00 room hash differs again every ~6 s (`46+0C:05>00`, healed each time). **Fixed in M6c:** B runs `SubDelete` on its own Billy too.
 * An enemy puppet showed in T-pose on the spectating B in ch03.
 * Esc on a spectating guest (outside events) left B's screen black (`SubMenuMode` 13, a message with a choice).
 * The "replay ran the rest of an Action trigger" path (ch03 T2 on B) runs flag and camera ops on the non-owner too. Harmless here (same flags), but Action triggers are otherwise not replayed.
+
+### M6c: split 10, choice authority, partner-only triggers
+
+Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m6c-split10-crash`, rebased on `coop` `44ba8bf`). The setup is the same as in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip): A (host, Rebecca) loads slot 5 through the title-screen menus and B (guest, Billy) joins from the title screen, or A starts a new game. The harness is `M:\re0-scratch\coop-m6c.ps1` (`Route-Split9`, `Route-Split10`, `Route-Brake`, `Route-M6`).
+
+**Split 9 → 10 (`Route-Split10`)**: on A, flags 234 = 0, 216 = 1, 217 = 0 and 258 = 0. Both PCs `WarpRoom` to ch03 (102) entry 1. A is teleported to the door at world `(405, 0, 555)` and presses F, which starts T2 (Demo 90, Movie 21, both skipped by vote). B spectates. Then A `WarpRoom`s to pl0f (156) entry 0, and B follows. pl0f T4 plays Movie 31 and then `TraceOn` → SpectateEnd.
+
+**Results**
+
+| | Result | Evidence |
+|---|---|---|
+| Split 10 assert (`cPlayerThink.cpp:1022`) | **Cause:** a **second Billy**. In single-player, ch03 T2's `SubDelete` deletes Billy. pl0f T4's `SetEnemyFlag 95, 1` (flag `0x312 + 95`) **respawns** him from pl0f's arrange. On B, Billy was only parked (M6b), never deleted. When A's flag 95 arrived by flag sync (after the replay), `sFlag::setFlag` spawned the record's unit (`0x4109F0` skips a record only if a unit with that arrange slot is in the scene, `0x51FD40`). Its `addChara` → scene enter (`0x512080` → `0x516440`) ran the new unit's `cPlayerSubThink` init, whose owner was never set (it isn't in `sPlayer`'s slots). The swap back itself was fine: both `sPlayer` units' thinks were consistent at the assert. **Fix:** a PC that starts spectating at a split that began with `SubDelete` (`SplitPolicy::LocalDeletedBySplit`, the cable car) deletes **its own character** the way the op does (`op_SubDelete(NULL)` after the swap, when the character is the partner), instead of parking it. From then on B is like the new-game spectator (no unit of its own character). The respawn then gives B the only Billy, registered as the partner, and the swap back works as in the tr0f join. Two runs, no assert. Both PCs are in pl0f with the same flag hash, and the positions agree. | ![](images/coop/m6c-split10-after.jpg) |
+| sh00 resync after the cable car | **Fixed by the same change.** `SubDelete` also moves Billy's arrange node: the old node (sh00 node 46 with the Hall save) gets type 0, and pl0f's type-5 node with id `0xFF` (`0x40FFC0(0x9C, 5, 0xFF)`, node 551) gets Billy's id and HP. B now does the same, so there's no sh00 resync during the spectate (previously every ~6 s). One resync of sh00 is logged right after the pl0f respawn (`46+19:00>04`, the record's `+0x11`), healed once, in both runs. | log |
+| Choice authority (tr00 T3 "Who will stay behind?") | `mes` (op `0x31`, `0x5780B0`) writes the chosen row to thread `+0x30` when the message closes, and `RegRes r1` (`0x1B`) copies it to a register. A **choice** is a `mes` / `mesSel` (`0x32`) / `mesSE` (`0x34`) whose next op is `RegRes`, directly or through a `jmp` (`0x04`). The host shows it and sends `ChoiceResult` (`0x208`, [[Co-op Network#messages-2]]). The guest's copy of the script waits at the op, shows nothing, and its status line says `the host chooses`. When the answer arrives it writes `+0x30` and moves past the op. After 120 s without an answer, the guest shows the choice itself. Run 1: the host answered 1 (Rebecca stays), and the guest took it after 1.75 s. Both played Demo 13. Run 2: the host chose Billy (2), and both played Demo 14 (*Rebecca runs*). Flag hashes are equal. | ![](images/coop/m6c-choice-host-only.jpg) |
+| tr00 T4 | The trigger class is **PartnerOnly** (`kBuiltInTriggerClasses`). While connected it runs on neither PC (`suppressed here: it only moves the AI partner, here the other player`). It used to move the runner back to the brake panel every second. | log |
+| Triggers whose condition stays true | Sent once per streak (each restart within the 1 s window renews it). tr00 T3 was sent every second before. Now it's sent once. | log |
+| Assert diagnostics | `fatalAssert`'s logger keeps ESI (the asserting object in `cPlayerThink`'s checks), the game return addresses from its own return address, and both `sPlayer` units with their thinks (vtable, owner, state). A `thinks INCONSISTENT` line is logged the frame a player unit's think names another owner. | log |
+| Splits 4–8, 11 | **Not done.** Split 4 (tr00 T2) needs the rear-deck code panel (`UpCutProc`). Split 5 (sh1d T15) needs the Facility Key pickup, and sh1d had no floor items with the Hall save and these flags (185 = 1, 178 = 0). Splits 7 and 11 need the dm02 puzzle and the Queen Leech fight (pl18 T2 `EventProcWait 23`). | |
+
+**Final run** (the rebased head, new game → Demo 2 → Movie 3 → the join, then through the manual): no assert. Bags on both: Rebecca `4×15 32×60`, Billy `3×15 2×1 32×15`. The flag hashes are equal, and the status line shows `sync ok (2 fixed)` on both, as in M6b. Split 9 → 10 was run once more on the same build: no assert. ![](images/coop/m6c-final-joined.jpg)
+
+**Addresses**
+
+| Address | What |
+|---|---|
+| `0x4FADD0` | `cPlayerThink` helper asserting `( mOwner ) && ( mOwner->getThink() == this )` (`cPlayerThink.cpp:1022`). The object is in ESI. Callers include `0x4F5610` (a think's state init, vtable `+0x24`) |
+| `0x5177E0` | `uPlayer::swapThink(other, setOwners)`: swaps `+0x67B8`, then `0x4FC7A0` swaps the thinks' state fields (`+0x08..+0xA0`, so the state stays with the unit), then `0x4FB290` sets both owners. Only `swapPlayer` calls it |
+| `0x4FB290` | `think->mOwner = unit` (`+0x04`). `0x50F980` is `uPlayer::setThink` (sets the owner, deletes the old think). `0x4F54D0` is `cPlayerSubThink`'s init (sets the owner, then `0x516440`) |
+| `0x512080` | uPlayer scene enter (unit vtable `+0x98`, called by `addChara` `0x619E30`): `0x516440` runs think vtable `+0x24` |
+| `0x59BD50` | `sFlag::setFlag`. Flags `0x312..0x411` are enemy flags. Setting one spawns that group's arrange records in the scene (`0x4109F0(scene, group)` per unit, then `addChara`) |
+| `0x4109F0` | Next unit of an enemy-flag group: record `+0x0C` (flagA) == group, skipped if `0x51FD40` finds a unit (move lines 9, 12, 13, `0xCCFEB0`) of that scene with that arrange slot (`0x526510`). Otherwise `sArrange::spawnUnit` |
+| `0x56FDD0` | `op_SubDelete`: partner (`0x96CD30`) → `saveRoomOnExit` (`0x412C30`), `0x61B100` (out of its scene), pl0f node `0x40FFC0(0x9C, 5, 0xFF)` takes the id (`0x526500`) and HP (`+0x3C`/`+0x40`), the old record's type = 0, `0x51F460` deletes the unit (vtable `+0x3C`). A NULL thread runs it outside a script |
+| `0x40FFC0` | `sArrange::findNode(room, type, id)`: the first node of the room list with that record type and id, or -1 |
+| `0x5780B0` | `op_mes`: thread `+0x38` step, `+0x10` (r0) shown, result at `+0x30` (`0x5D4EC0` returns the row). `0x576FE0` `RegRes`: `+0x10 + n*4 = +0x30` |
+| `0x56CBE0` / `0x56CD10` | `EventPhaseIn` (`requestPhase(13)`, game-state bits `0x2` and `0x4000`, `0x4ECD20` on both units' thinks) / `EventPhaseOut` (clears them, `0x60A330`) |
+
+**Known bugs / open**
+
+* One sh00 resync right after the pl0f respawn (`46+19:00>04`, record `+0x11` of Billy's old node). Healed once, not repeated.
+* `DeleteOwnCharacter` leaves `sPlayer+0x3C` pointing at the deleted unit until the game clears it (logged `partner none` at the next door). Nothing uses it in between (the spectate code checks the character), but it is a dangling pointer for a few frames.
+* The choice is keyed by (room, trigger). If the host never reaches the choice (the host's player isn't in that room), the guest waits up to 120 s and then answers itself.
+* Only tr00 T4 is PartnerOnly. Other partner-only scripts (`ChPosSet 0x30000` / `PlayerEventStart` without other effects) weren't surveyed.
+* The sh1d split (5) can't be reached from the Hall save by flags alone. The Facility Key isn't placed.
+* An enemy puppet showed in T-pose on the spectating B in ch03 (M6b). Not looked at.
+* Esc on a spectating guest outside events (M6b, `SubMenuMode` 13). Not looked at.
 
 ## Open questions (need the game)
 
