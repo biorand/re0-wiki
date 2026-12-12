@@ -150,3 +150,97 @@ uint32_t ConnectionCount();
 ```
 
 The `Transport` class behind these functions can be instantiated more than once (the test runs a host and a guest in one process). Log lines start with `coop: net:`.
+
+## State sync (design)
+
+Shared world state for [#139](https://github.com/biorand/re0/issues/139) M2: flags, bags, room node lists, desync detection. Code: `src/loader/src/coop/sync_format.h` (wire), `flag_sync.h`, `bag_sync.h`, `room_sync.h`, `state_hash.h`, `sync_session.h` (one object for the game glue); test `coop_sync_test`. All of it is pure C++: it works on byte buffers the glue copies out of the game, and it returns what the glue must write back. It doesn't touch game memory, so the tests run anywhere. The game addresses are in [[Co-op#shared-state-static]]. **Not wired into the game yet.**
+
+All sync messages go on the **reliable ordered** channel, ids **`0x180`-`0x1BF`** (`0x100`-`0x17F` are `game_format.h`'s). Integers are little-endian.
+
+### Rules
+
+| State | Authority | Sync |
+|---|---|---|
+| Flags (`0x11C`-byte bitset) | host's order | Each PC diffs the bitset every frame against a **shadow** (the last bitset seen plus every remote change applied). Local changes go out as one `FlagDelta`. The guest applies its own changes at once. The host applies every guest change as it arrives and acks it, so **the last change in the host's order wins**. The guest keeps the seq of its newest unacked change per flag and skips host changes to that flag while the host's `ack` is older, because the guest's change comes later in the host's order. When the host has nothing of its own to send, an empty delta carries the ack. |
+| Bag of character *c* | the PC controlling *c* | Both bags (+ the `sItem+0xA0+c` byte as word 16) are diffed every frame. The owner sends the whole bag (`BagState`, version+1) on change. A change to the other bag becomes a `BagProposal` of `(word, old, new)` triples. The owner applies all of them if every `old` matches its bag, and none otherwise. Each proposal gets a `BagState` answer (Accepted/Rejected). While its proposals are in flight, the proposer doesn't apply owner states (so nothing flickers). A rejected proposal is reported so the glue can undo the other half of an exchange. |
+| Room *R* node list | owner of *R* (table below) | `NodeEvent`s for pickups/drops/edits, and the whole list (`RoomNodes`) on hand-off. Only the owner allocates dynamic nodes. |
+| HP of *c* | the PC controlling *c* | Hashed only. Sent by `game_format.h` player state. |
+| Save record | host | `ResyncBlock` kind Save (hard resync, applied by the glue as in [[Co-op#snapshot-apply-hard-resync]]). |
+
+**No echo.** Everything applied from the peer is written into the shadow at once. So the glue **must apply all returned ops before the next `OnLocalFrame`**, or the next diff would send the old value back as a local change.
+
+**Flag apply method** (`FlagOp::method`): enemy flags `0x312..0x411` use `setFlag` `0x59BD50` if the glue's callback says the flag's records are in its current room, otherwise a raw write `0x59CD20`. BGM flags `0x812..0x8DF` use `setFlag`, then one `0x643490` per batch (`FlagApply::bgmRefresh`). All other flags use `setFlag`. Room-local flags (`*0xDCBEBC+0x58`) aren't synced.
+
+### Room ownership
+
+| Host in *R* | Guest in *R* | Owner |
+|---|---|---|
+| yes | yes | host |
+| yes | no | host |
+| no | yes | guest |
+| no | no | host |
+
+A player's room comes from `PlayerRoom` (`kNoRoom` `0xFFFF` while loading). Both PCs compute the table. **Hand-off:** when a PC owned *R* and then leaves it or stops owning it, it sends `RoomNodes(R)` (reason Handoff). If it is still in *R* (the host walks into the guest's room), the glue first stores the live units with `0x412C30`. Examples: the guest enters an empty room → the host sends it. The guest leaves its room → the guest sends it. The host leaves the shared room → the host sends it (the guest becomes the owner). The guest leaves the shared room → nothing (it didn't own it).
+
+**Pickups:** a pickup by the owner is a fact, and the peer removes the node too (`0x4DE730` if the unit is loaded, else record `type = 0` for a loctbl slot or free the node for a dynamic one). A pickup by the non-owner is a claim, applied locally at once. If the item is already gone, the owner answers `PickupRejected` and the claimer takes the item back out of its bag (`UndoPickup`).
+**Drops:** an owner drop is `Drop(slot, node)`. A non-owner drop has already allocated a local slot, so it sends `DropRequest(localSlot, node)`. The owner allocates and answers `Drop(slot, tempSlot = localSlot, node)`, and the requester moves its node and repoints the unit's `arrangeSlot` (`MoveNode`). If an owner drop meanwhile landed on the requester's temp slot, the temp slot isn't freed.
+
+### Desync detection
+
+* Every **2 s** each PC sends `StateHashes`: FNV-1a 64 (seeded with the block kind) of the flag shadow, both bag shadows, both HPs, and every non-empty room neither player is in.
+* **Quiescence:** each side counts the sync messages it sent and received (StateHashes excluded). The receiver compares only if `hashes.recvCount == my sentCount` (the peer had applied everything I sent). Because the channel is ordered, the hashes arrive after everything the peer sent before them. Flags and bags are hashed from the shadows, so game changes not yet diffed don't count.
+* **Hysteresis:** a block must differ in 2 comparisons in a row, and a block is resynced at most once per 3 s.
+* **Fix:** the block's authority sends a `ResyncBlock`, and the other side sends a `ResyncRequest` (which the authority ignores within the cooldown if it just sent that block). Authorities: flags and save → host, bag and HP *c* → the PC controlling *c*, room → its owner.
+
+### Messages
+
+`FlagDelta` `0x180` (12 + 4n bytes)
+
+| Off | Type | Field |
+|---|---|---|
+| `0x00` | u32 | seq: sender's flag seq, +1 per delta with changes (an ack-only delta repeats it) |
+| `0x04` | u32 | ack: newest peer seq applied |
+| `0x08` | u16 | count *n* (≤ 2272) |
+| `0x0A` | u16 | reserved |
+| `0x0C` | n × {u16 id; u8 value 0/1; u8 reserved} | changes |
+
+`FlagFull` `0x181` (`0x12C` bytes): `0x00` u32 seq, `0x04` u32 ack, `0x08` u64 hash (checked; a mismatch drops the message), `0x10` u8[`0x11C`] bitset (flag *n* = bit `n&7` of byte `n>>3`, which matches `getFlag`'s dword order). The host sends it on connect and as the Flags resync block.
+
+`BagState` `0x182` (`0x50` bytes): `0x00` u8 character (0 Rebecca, 1 Billy), `0x01` u8 answer (0 none, 1 accepted, 2 rejected), `0x02` u16 reserved, `0x04` u32 version, `0x08` u32 proposal id answered (0 none), `0x0C` u8[`0x44`] BagData (the `0x40`-byte `Bag`, then u32 = the `sItem+0xA0+c` byte).
+
+`BagProposal` `0x183` (12 + 12n bytes): `0x00` u8 character, `0x01` u8 count *n* (1..17), `0x02` u16 reserved, `0x04` u32 id (≠0), `0x08` u32 baseVersion, `0x0C` n × {u8 word 0..16; u8[3]; u32 old; u32 new}.
+
+`RoomNodes` `0x184` (8 + `0x60`n bytes): `0x00` u16 room (<175), `0x02` u8 reason (1 Handoff, 2 Resync, 3 Request), `0x03` u8, `0x04` u16 count, `0x06` u16, `0x08` n × {u16 slot; u16; u8[`0x5C`] node}. The entries are sorted by slot, with node `next` set to -1. The receiver frees its other nodes of that room, takes the slots off its free list and relinks the list in slot order.
+
+`NodeEvent` `0x185` (`0x6C` bytes): `0x00` u16 room, `0x02` u16 slot, `0x04` u8 kind (1 Pickup, 2 PickupRejected, 3 Drop, 4 DropRequest, 5 Update, 6 Free), `0x05` u8, `0x06` u16 tempSlot (`0xFFFF` unless a Drop answers a DropRequest), `0x08` i32 item, `0x0C` i32 amount, `0x10` u8[`0x5C`] node (Drop/DropRequest/Update).
+
+`PlayerRoom` `0x186` (8 bytes): `0x00` u16 room (`0xFFFF` none), `0x02` u16, `0x04` u32 seq.
+
+`StateHashes` `0x187` (`0x2C` + 12n bytes): `0x00` u32 sentCount, `0x04` u32 recvCount, `0x08` u64 flags, `0x10` u64 bag[2], `0x20` i32 hp[2], `0x28` u16 room count, `0x2A` u16, `0x2C` n × {u16 room; u16; u64 hash}. A room missing from the list counts as empty.
+
+`ResyncRequest` `0x188` (4 + 4n bytes): `0x00` u16 count, `0x02` u16, then n × {u8 kind; u8 index; u16 room}. Kinds: 1 Flags, 2 Bag (index = character), 3 Room, 4 Hp (index = character), 5 Save.
+
+`ResyncBlock` `0x189` (8 + length bytes, up to the 512 KiB reliable limit): `0x00` u8 kind, `0x01` u8 index, `0x02` u16 room, `0x04` u32 length, `0x08` payload: an encoded `FlagFull` / `BagState` / `RoomNodes`, an i32 life, or a `0x1C850`-byte save record.
+
+### Glue API (`SyncSession`)
+
+```cpp
+SyncSession s({.self = Player::Host /*or Guest*/, .local = Character::Rebecca,
+               .enemyFlagInRoom = [](uint16_t flag) { /* records with flagA = flag in my room? */ }});
+s.SetArrange(&arrangeView);           // ArrangeView over sArrange (*0xDCC010), size >= 0x24FC0
+s.Start(frame, out);                  // on connect (host sends FlagFull; both send their bag)
+// every frame, in this order:
+s.OnLocalFrame(frame, nowMs, out);    // frame = {flags ptr, BagData[2], hp[2]}
+for (msg : received) if (IsSyncMessage(msg.type)) s.OnMessage(msg.type, msg.payload, nowMs, apply, out);
+apply...;                             // flags.ops (+bgmRefresh), bags, nodes, rooms, handoffs, hp, saveRecord, rejectedProposals
+for (m : out) net::SendReliable(m.type, m.payload.data(), m.payload.size());
+// room change (after the old room was stored into sArrange):
+for (h : s.OnLocalRoom(room, out)) if (h.snapshot && h.from == s.Self()) s.SendRoomSnapshot(h.room, out);
+// local pickups/drops/node edits (hooks at 0x4DE730 / 0x4DE500):
+s.LocalEvent(out, [&](RoomSync& r, Outbox& o) { r.OnLocalPickup(room, slot, item, amount, o); });
+s.Rebase(frame);                      // after a load or hard resync: adopt without sending
+```
+
+`NodeOp` kinds the glue implements: RemovePickup, WriteNode, FreeNode, AllocateForPeer (owner: allocate with `0x40FB10`, then `ConfirmPeerDrop`), MoveNode, UndoPickup. `FreeList` hooks (take/release a slot) are the glue's, because the free-list format at `+0x24FA4`/`+0x24FA8` isn't known yet.
+
+**Open (need the game):** the free-list format; whether `spawnUnit` writes nodes on room entry (that would make the room hashes of occupied rooms differ, which is why they aren't compared); when exactly the glue may apply a hand-off `RoomNodes` for the room it stands in.
