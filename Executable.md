@@ -357,7 +357,7 @@ Static only (#139 M2, M5, M6). Details: [[Co-op#shared-state-static]], [[Co-op#e
 | `0x4DDDD0` / `0x4DDCE0` | `sItem` save / load (`0x7C` bytes: 2 × `0x3C` bag + `+0xA0/+0xA1`) |
 | `0x5E1D10` | Inventory exchange and drop (bag writes, `sItemPut::put`) |
 | `0x4DE730` | Pickup removes the floor item: `(this unused, uItem*)` `ret 4`; record `type = 0`, or frees the node of a dropped item |
-| `0x4DE500` | Drop: `sItemPut::put(Item*, float* pos, float*)`; new `uItem` + free `sArrange` node (`0x40FB10`), saved with `0x412C30` |
+| `0x4DE500` | Drop: `sItemPut::put(Item*, float* pos, float* rot)`; new `uItem` + free `sArrange` node (`0x40FB10`), saved with `0x412C30` |
 | `0x5E66D0`, `0x5D8040`, `0x5D75D0` | Pickup flow (result, remove, `addItem`) |
 | `0x40FD70` / `0x40FE10` / `0x40FDD0` / `0x40FFC0` / `0x412060` / `0x4129A0` | `sArrange` record(slot) / first(room) / next(slot) / find(room, type, id) / free node / sort room list |
 | `0x412C30` | `sArrange::saveRoomOnExit(unit)` `ret 4`: unit → record (type, id, pos, rot, then vtable `+0x94`; 1 → `removed`, 2 → free node). Called per chara by `teardownScene` (`0x61D2C0` callback `0x61D510`) and by the capture |
