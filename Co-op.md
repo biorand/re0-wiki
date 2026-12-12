@@ -479,6 +479,8 @@ Checked in game on Windows with two `re0hd.exe` instances on one PC (Steam clien
 
 With `partner=puppet` (AI think skipped, offset placement) in `sh14`, a zombie walked to the **puppet** Billy, not to Rebecca, and grabbed him. Billy's HP went from 75 to 0 in about a second, and the puppet played the damage motions (`0x00BF`, `0x00C3`) although its think never ran. The damage handler sets motions itself (`0x512570`). The partner's death then started the game over (room phase 14) on this PC. So a puppet is a full target for local enemies: it collides, takes damage and can end the game. For co-op *(inferred)*: hits on the puppet must go to its owner's PC instead of being applied locally, and `startGameOver` (`0x5ADCA0`) must be blocked for the puppet, as [Damage, grabs and death](#damage-grabs-and-death) suggests.
 
+**`puppet_damage=0`** (checked in game): the loader replaces vtable slot `+0x88` (`uPlayerBase::damage` `0x512570`, `ret 0x14`) of the four player vtables (`0xCCFD10`, `0xCCF900`, `0xCCF5A0`, `0xCCFA50`). A hit on the partner unit is logged and dropped (returns 0); hits on the local player go through. The puppet's HP is also set back every frame. In the same `sh14` test, the zombies surrounded the puppet and lunged at it twice (`puppet hit dropped: attacker vtable 0x00CC5508 group 0 index 0`), backed off after each one and tried again. The puppet kept 75 HP and there was no game over. No grab started, so HP never had to be set back. Those logged hits are what the enemy owner's PC would send to the puppet's owner.
+
 ### Zapping off (`zap=0`)
 
 | Path | What the loader does | Result |
@@ -517,6 +519,7 @@ Fields: room (from unit `+0xFF4` scene `+0x0C`), `pos` `+0x40`, yaw from the qua
 | `character_on_load=0` | Don't rewrite the game's `swapPlayer(1\|2)` during loads; swap in the room instead |
 | `zap=0` | No zapping, partner commands or follow (table above) |
 | `partner=puppet` | Partner AI think off; the partner is placed by `puppet_source=offset\|trail\|none`, `puppet_offset=<x>,<z>`, `puppet_delay=<frames>`, `puppet_motion=copy\|index\|off` |
+| `puppet_damage=0` | Hits on the puppet are logged and dropped; its HP is pinned |
 | `inventory_pause=0` | Non-pausing inventory (question 3) |
 | `background=1` | Keep running while unfocused |
 | `state_log=<n>`, `flag_watch=1` | The state log and the game-state flag watcher |
