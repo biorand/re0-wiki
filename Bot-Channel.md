@@ -14,6 +14,7 @@ Everything in the bot channel is strictly **off by default**:
   - No extra runtime hooks (`0x610C99` room transition entry capture, `0xCE4600` `sGameKeyboard::move`, DirectInput `Acquire`/`Poll`) or background keep-alive writes (`sApp+0x20`) are installed.
   - Normal loader features and the `F5` [[Debug Menu]] continue working unchanged.
 - `ModBuilder` (`AddFile`, `BuildFiles`, `ModBuilder.IsDebugIni`) refuses any file named `biorand-debug.ini` (any folder, any case, trailing dots or spaces), so seed zips never carry it either.
+- `bot_pipe=<name>` (1–63 characters from `A-Z a-z 0-9 . _ -`) changes the pipe name from `biorand-re0-bot` to `\\.\pipe\<name>`, so several game instances on one PC each have a channel ([[Workflow#two-instances-co-op]]). An invalid name keeps the default. The harness reads it with `Use-Re0Instance`.
 - Optional game-speed multiplier (`bot_speed=1` or floating-point `0.25`–`8.0`) also defaults to **off** (`1.0x`), and `SetSpeedMultiplier` requests are rejected unless `bot_speed` is enabled in `biorand-debug.ini`.
 
 ## Wire Protocol (`RBOT` v1)

@@ -2,7 +2,7 @@
 
 Research into online co-op ([#139](https://github.com/biorand/re0/issues/139)): one PC plays Rebecca, the other plays Billy, and each player controls only their own character.
 
-**Status: static analysis only.** Everything below comes from the Jan 28 2025 `re0hd.exe` (unpacked with Steamless 3.1.0.5, Ghidra 10.3 headless, plus capstone scripts). Nothing has been checked in game yet. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
+**Status:** static analysis, plus the in-game checks in [In-game results](#in-game-results-jan-28-2025). Everything outside that section comes from the Jan 28 2025 `re0hd.exe` (unpacked with Steamless 3.1.0.5, Ghidra 10.3 headless, plus capstone scripts). Nothing has been checked in game yet. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
 
 ## Summary
 
@@ -11,8 +11,8 @@ Research into online co-op ([#139](https://github.com/biorand/re0/issues/139)): 
 | Can PC B have Billy as the controlled character? | Yes. Zapping (`sPlayer::swapPlayer`) only swaps the two `sPlayer` slots and the two characters' think objects. [Controlled character and partner](#controlled-character-and-partner) |
 | How is the partner driven? | By a `cPlayerSubThink` (partner AI). The controlled character has a `cPlayerThink` (pad input). Each think reads one of the two input channels in `sGamePad`. [Input channels](#input-channels) |
 | Are two rooms loaded at once? | Yes. `sSceneInfo` holds up to 4 scenes, and keeps the old room when the partner stays in it. [Two loaded rooms](#two-loaded-rooms) |
-| Is the room the controlled player isn't in simulated? | Both characters are always updated. Every other character in a scene that isn't the current one is frozen (`uCharaBase` move returns early). So only one room's enemies run per PC. |
-| Why does the inventory pause? | Room phases switch on "pause modes" in `sGameUnit`, which turn off unit move lines. The inventory turns on modes 7 and 8, which stop move line 9, the line of every character. [Pausing](#pausing-inventory-map-messages) |
+| Is the room the controlled player isn't in simulated? | Both characters are always updated. Other characters in a scene that isn't the current one are frozen only while game-state flags bit 14 is set, and **in game bit 14 was never set** ([In-game results](#in-game-results-jan-28-2025)). |
+| Why does the inventory pause? | Room phases switch on "pause modes" in `sGameUnit`, which turn off unit move lines. The inventory turns on modes 7 and 8, which stop move line 9, the line of every character. [Pausing](#pausing-inventory-map-messages). In game, turning 7 and 8 off on the inventory's enter gives a non-pausing inventory: enemies keep attacking and death still happens ([In-game results](#in-game-results-jan-28-2025)). |
 | Can a save be taken and sent without the disk? | Yes. A save slot is filled by six per-system serialisers into a `0x1C850`-byte record in memory. [Snapshots](#snapshots-save-record) |
 | Is the game deterministic enough for lockstep? | No. Variable frame time, one global RNG shared by game and engine code. [Determinism](#determinism) |
 | How to puppet the partner? | Replace its per-type update (vtable `+0xA4`, `0xCCFDB4` / `0xCCF644`) with one that writes position, rotation and motion and runs only the motion and model steps. [Puppeting the player](#puppeting-the-player-static) |
@@ -116,7 +116,7 @@ Room phases (vtable slot `+0x1C` = update, `+0x18` = enter, `+0x10` = leave; `cR
 | `cRoomPhaseEventDemo` | `0xCE6A20` | | `0x6081C0` |
 | `cRoomPhaseMovie` | `0xCE6EA0` | `0x60AB30`: 10 | `0x60AB90` |
 
-For a non-pausing inventory *(inferred)*: skip the mode 7 and 8 calls in `cRoomPhaseSubScreen` enter and leave (`0x60BF30`, `0x60BF3F`, `0x60C5B4`, `0x60C5C3`). Characters, and so enemies and the remote player, keep moving. `cRoomPhaseMain`'s update still doesn't run while the inventory is open, so room triggers, scripts and phase changes (death, events) wait until it closes. The local player's think still reads channel 0, which the menu is also using, so the local character must be kept idle. Messages (modes 7 and 12) are the same case.
+For a non-pausing inventory *(inferred, corrected in game)*: ~~skip the mode 7 and 8 calls in `cRoomPhaseSubScreen` enter and leave (`0x60BF30`, `0x60BF3F`, `0x60C5B4`, `0x60C5C3`)~~. `cRoomPhaseMain` has already turned 7 and 8 on when it requests the inventory, so the enter calls must turn them **off**, and the leave calls stay as they are ([In-game results](#in-game-results-jan-28-2025), question 3). Characters, and so enemies and the remote player, keep moving. `cRoomPhaseMain`'s update still doesn't run while the inventory is open, so room triggers, scripts and the phase changes they make (events) wait until it closes. Death doesn't wait: in game it went from the open inventory straight to phase 14. The local player's think still reads channel 0, which the menu is also using, so the local character must be kept idle. Messages (modes 7 and 12) are the same case.
 
 ## Enemies (puppeting)
 
@@ -459,7 +459,70 @@ The transport (UDP to a direct IP, a reliable ordered and an unreliable channel)
 
 Script opcode table: `0xCD57D8`, 12-byte entries `{handler, argFormat*, name*}`.
 
+## In-game results (Jan 28 2025)
+
+Checked in game on Windows with two `re0hd.exe` instances on one PC (Steam client, Jan 28 2025 exe), with the loader from branch `t3/coop-two-instance-spike`. Every experiment is a key in `<game>\biorand-coop.ini` (table [below](#co-op-settings-biorand-coopini)). Without the file, the loader behaves as before. Log lines start with `coop:`.
+
+**Saves used** (the user's Steam save, only loaded, never written): slot 4 *Billy/08/Hall* and slot 5 *Rebecca/09/Hall* have both characters together in `sh00` (slot 4 with the team on follow). Slot 3 *Rebecca/07/Hall* has them in different rooms (Rebecca in `sh00`, Billy in `sh0e`). Enemies were tested in `sh14` (four zombies; reached with the bot's `WarpRoom`).
+
+### Answers to the open questions
+
+| # | Answer | How it was checked |
+|---|--------|--------------------|
+| 1 | **Bit 14 was never set.** Game-state flags (`sGameState+0x50`, getter `0xA885B0`) only took the values `0`, `0x300` (while a save or a door loads, room phase 4) and `0x200` (room phase 9, zapping). So in normal play the frozen-room check in `0x526B30` does not return early. *(inferred)* Characters in every loaded scene are updated, not only the current room's. Not seen directly: no loaded room other than the current one had live enemies. | `flag_watch=1`: a thread reads the flags every 5 ms and logs each change. It ran through a save load, play, a door load, a zap into the partner's room (slot 3, `sh00` → `sh0e`), the inventory and a death. |
+| 2 | **Yes.** After `swapPlayer(2)` the camera, HUD, status screen and WASD all belong to Billy: the status screen shows Billy's bag on the right and Rebecca in the partner panel, and W moves Billy (120 units in 1.2 s). | `character=billy`. Two routes, both work: (a) in the room (`character_on_load=0`): the loader calls `swapPlayer(2)` (`0x4ECC30`), then `0x4ECCF0` (both units' vtable `+0x104`), then the camera follow `0x53F7A0(*0xDCE9DC, scene, &unit->pos)` the way `CharChange2` does. (b) While a save loads, the room init calls `swapPlayer(1)` at `0x60F115` (by the arrange record type); the loader turns that call into `swapPlayer(2)`, so the game starts as Billy with no visible swap. ![](images/coop/billy-controlled.jpg) |
+| 3 | **Skipping the four calls is wrong, but a non-pausing inventory works.** `cRoomPhaseMain::update` turns modes 7 and 8 on itself before it requests the inventory, map and other phases (`0x6090D6`/`0x6090E5`, `0x609120`, `0x60924A`, `0x6092D9`, `0x6093E9`, `0x609837`). The next phase's leave turns them off. Skipping the leave calls therefore left move line 9 off after the menu closed: frames ran but no character moved. **What works:** in the sub-screen's enter, turn modes 7 and 8 **off** (calls at `0x60BF30`/`0x60BF3F` with `on = 0`) and leave the leave calls alone. **Hit while the menu is open:** in `sh14` the zombies kept walking with the inventory open, and one grabbed Billy. HP went 75 → 38 → 1 → 0 in about 4 s, and the ECG on the status screen updated live (Caution). One second after HP 0 the room phase went to 14 (`cRoomPhaseDead`) and *You Are Dead* showed, without the menu being closed: death does not wait for `cRoomPhaseMain` (`think->die` → `0x5ADCA0` → `requestPhase(0xE)`). | `inventory_pause=0`, with the pause mask (`*0xE2D434 + 0x33D8D0`) in the state log. Positions and HP were read every second through the bot channel while the menu was open. ![](images/coop/inventory-no-pause.jpg) |
+| 4 | **Different approach, works for position and motion.** Instead of a `cPlayerThink` on the partner, `partner=puppet` skips the partner's AI think. That's `cPlayerSubThink` vtable `+0x14` (slot `0xCC99CC`, `0x4F7E30`), the call `think->vtbl[+0x14](unit)` in `0x513190`, skipped only when the unit is `sPlayer+0x3C`. The loader then writes `pos` and calls `setYaw` `0x71AC90`. The partner stays drawn and animated, never moves by itself, and stands exactly where it's written: the logged partner position equals the target to within 0.5 units, every frame. **Motion copy works across characters.** `0x521AC0(unit, packed, 0, 4.0f, frame)` with Rebecca's packed motions (`0x0300` walk, `0x0309` idle, `0x035D`/`0x0264` turns, `0x0306`) plays the same action on Billy. **Collision stays on:** in trail mode, while Rebecca stood still the puppet was placed on her and she couldn't walk any more; turning still worked. Shooting wasn't tested. | `partner=puppet`: `puppet_source=offset` (120 units to the local player's right) and `puppet_source=trail puppet_delay=45 puppet_motion=copy` (replays the local player's position, yaw and motion 45 frames late: a stand-in for network data). ![](images/coop/puppet-trail.jpg) |
+| 5, 6 | Not tested here (networking work). | |
+
+### Zapping off (`zap=0`)
+
+| Path | What the loader does | Result |
+|------|----------------------|--------|
+| Change-character key (V) | Patch **`0x60935F`** `0F 84 C3 00 00 00` → `90 E9 C3 00 00 00` (skip the branch in `cRoomPhaseMain::update`) | V does nothing: no phase 9, no swap call. Before the patch, V went to `cRoomPhaseChange` and called `swapPlayer(0)` from **`0x607304`**, which the call-site hook dropped. There was a phase 9 fade, but no swap. |
+| Partner-command key (E) | Patch **`0x609527`** `74 63` → `EB 63` | Team mode stays 0 |
+| Inventory → Partner → Team | Hook on the 9 `setTeamMode` (`0x4ECDF0`) call sites: `follow` becomes 0 | `blocked setTeamMode(follow) from 0x005E1BB3`; Solo stays selected |
+| Inventory → Partner → Change | Hook on the 11 `swapPlayer` call sites: mode 0 is dropped. Patch **`0x5E6000`** → `31 C0 C2 04 00` (`xor eax, eax; ret 4`) | With only the call-site hook, `swapPlayer(0)` from **`0x5E6162`** was dropped (Billy stays controlled), but the menu still swapped the two portraits. ![](images/coop/menu-change-blocked.jpg) The `0x5E6000` patch should stop that, but it wasn't retested in the menu. |
+| Loads and room init | `swapPlayer(1\|2)` becomes the configured character; team mode is set to 0 every playable frame | A slot saved on follow comes up as `team mode was follow; set to stay` |
+| `CharChange` / `CharChange2` script ops | Phase 9 requests at `0x5696F7`, `0x56977C` and the `swapPlayer(0)` at `0x569869` are dropped | Not hit during the tests (they need a story event). `CharChange2` may wait for phase 9 in its second call, and dropping that could stall the script. |
+
+### Two instances on one PC
+
+* Each instance folder has its own `biorand-debug.ini` with `bot=1` and `bot_pipe=biorand-re0-bot-A` (or `-B`), so both bot channels run at once. The harness keeps one session per pipe (`Use-Re0Instance`, see [[Workflow]]).
+* **An unfocused instance pauses** (`sApp+0x20 == 0`, `0x755D94`) unless something sets `sApp+0x20`. A connected bot client does that. `background=1` sets it from a loader thread every 250 ms. With either one, the unfocused instance ran at 60 fps: 123 bot frames in 2 s, and the state log kept coming.
+* **Bot input reaches an unfocused instance.** A's Rebecca turned 112° from bot keys while B had the focus.
+* The windows sit side by side on two monitors (`Set-Re0WindowPosition`: A at x 0, B at x 3840 in physical pixels).
+* Windows Firewall prompts (*Do you want to allow public and private networks to access this app?*, `PickerHost.exe`) take the foreground, and `Set-Re0Focus` then fails. A test program that listens on all interfaces triggers one each time it is rebuilt. Listen on `127.0.0.1` for local tests.
+
+### Local player state (what the network sends)
+
+`state_log=<n>` logs this every n playable frames:
+
+```
+coop: state f=1440 pause=0x0000 rebecca sh00 pos=(3111.4,300.0,3596.8) yaw=157.7 motion=0x0300 m+4=1.000 hp=132 team=0 partner=billy pos=(3000.4,300.0,3555.0) motion=0x010A
+```
+
+Fields: room (from unit `+0xFF4` scene `+0x0C`), `pos` `+0x40`, yaw from the quaternion `+0x50`, packed motion `+0x4A4` (u16, `(bank << 8) | index`), frame `+0x4EC` (shown as `m+4`), HP `+0x1030`, team mode `sPlayer+0x40`, and the pause-mode mask. Motions seen on Rebecca with the handgun: `0x0309` idle, `0x0300` walk, `0x035A`/`0x035D` turns, `0x0264`, `0x0306` (against a door). Billy: `0x0209`, `0x020C`, `0x020F` (other weapon banks), `0x010A`.
+
+### Co-op settings (`biorand-coop.ini`)
+
+| Key | Effect |
+|-----|--------|
+| *(file present)* | Several instances on one PC (renamed `sGameMain` mutex, `FindWindowW` sees no other window) |
+| `character=billy\|rebecca` | The controlled character on this PC (see question 2) |
+| `character_on_load=0` | Don't rewrite the game's `swapPlayer(1\|2)` during loads; swap in the room instead |
+| `zap=0` | No zapping, partner commands or follow (table above) |
+| `partner=puppet` | Partner AI think off; the partner is placed by `puppet_source=offset\|trail\|none`, `puppet_offset=<x>,<z>`, `puppet_delay=<frames>`, `puppet_motion=copy\|index\|off` |
+| `inventory_pause=0` | Non-pausing inventory (question 3) |
+| `background=1` | Keep running while unfocused |
+| `state_log=<n>`, `flag_watch=1` | The state log and the game-state flag watcher |
+
+Source: `src/loader/src/coop/coop.cpp`.
+
 ## Open questions (need the game)
+
+Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
+
 
 1. Is game-state flags bit 14 (the frozen-room check in `0x526B30`) set in a normal campaign? `0xA885B0` returns the flags.
 2. After `swapPlayer(2)` at game start, do the camera, HUD and sub-screen follow Billy correctly?

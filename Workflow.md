@@ -56,8 +56,30 @@ $env:RE0_SHOT_DIR = '<screenshot folder>'      # default: ./shots
 | `Get-Re0Brightness [-Region x0,y0,x1,y1]` / `Wait-Re0Brightness` | Mean luma, to wait for fades and black screens. |
 | `Get-Re0RowBrightness`, `Get-Re0HighlightedRow`, `Wait-Re0Menu`, `Select-Re0MenuRow` | Find which menu row is highlighted (brightest text) and move the cursor to a row. |
 | `Get-Re0Log [-Tail n]` / `Wait-Re0Log <regex>` | Read the loader's `biorand.log` in the game folder. |
+| `Start-Re0 -Instance A` / `-GameDir <dir>` | Co-op: starts `<RE0_COOP_ROOT>\A\re0hd.exe` (or `<dir>\re0hd.exe`) directly, next to other instances, and makes it the current instance. Only a running process from the same folder stops it. The folder needs `biorand-coop.ini`. |
+| `Use-Re0Instance -Instance B` / `-GameDir <dir>` / no argument | Switches the current instance. The other functions then use its folder (ini, log), its process and window (matched by exe path), and its bot pipe (`bot_pipe=` from its `biorand-debug.ini`). Bot sessions are kept per pipe, so both instances can stay connected. |
+| `Set-Re0WindowPosition -X -Y` | Moves the current instance's window (physical pixels), e.g. A at 0, 0 and B at 3840, 0 on a second monitor |
+| `Set-Re0Debug -BotPipe <name>` / `Get-Re0BotPipeName` / `Get-Re0InstanceDir` | Writes `bot_pipe=` / reads it back / the folder of an instance |
 
 Regions are fractions (0–1) of the client area, so they work at any 16:9 resolution.
+
+### Two instances (co-op)
+
+[[Co-op]] tests run two game instances on one PC. Each instance gets its own folder: a copy of `re0hd.exe`, `steam_api.dll`, `steam_appid.txt` (`339340`), `nativePC` as a junction to the install, the loader `dinput8.dll` and a `biorand-coop.ini` (at least `[coop]`; the settings are in [[Co-op#co-op-settings-biorand-coopini]]). Keep the Steam install itself vanilla. With the ini there, the loader renames the game's single-instance mutex `sGameMain` for each process. Give each folder a `biorand-debug.ini` with `bot=1` and its own `bot_pipe=`:
+
+```powershell
+$env:RE0_COOP_ROOT = 'F:\re0-coop'           # holds A\ and B\
+Import-Module ./tools/Re0Harness.psm1
+Start-Re0 -Instance A; Set-Re0WindowPosition -X 0 -Y 0
+Start-Re0 -Instance B; Set-Re0WindowPosition -X 3840 -Y 0
+Use-Re0Instance -Instance B; Connect-Re0Bot; Get-Re0Snapshot   # \\.\pipe\biorand-re0-bot-B
+./tools/boot-new-game.ps1 -Instance A
+```
+
+* An unfocused instance stops running unless a bot client is connected or `background=1` is in its `biorand-coop.ini`. Bot input still reaches it while it is unfocused. `Send-Re0Key` and screenshots focus the window first.
+* Both instances share the user's Steam save. Load slots through the menus. Don't use the bot's `LoadSlot` on a branch without [#127](https://github.com/biorand/re0/pull/127): the old one calls `0x613CC0`, which overwrites the slot.
+* PowerShell tool sessions that end close the bot pipe. Re-import the module and call `Use-Re0Instance` at the start of every script.
+* A Windows Firewall prompt (`PickerHost.exe`) takes the foreground, and focusing the game then fails. Cancel it with Esc (that keeps the block), and keep test programs on `127.0.0.1`.
 
 ### Without the Steam client (Windows)
 

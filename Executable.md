@@ -341,3 +341,26 @@ Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, ta
 | `0x517340` | `setGrabPhase` (`+0x69CC`), called by enemy code during grabs; attacker `+0x68FC` (`0x5176F0`) |
 | `0x4F82C7` / `0x4FD010` | `think->die()` thunk (damage subs 17..19) / instant kill (life 0, state 3 sub 4) |
 | `0x5ADCA0` | `startGameOver(uUnit*, reason)` `ret 8`, `this = *0xDCE11C` → phase `0xE` |
+
+### Co-op, checked in game (Jan 28 2025)
+
+Used by the co-op loader spike (`src/loader/src/coop/coop.cpp`). Results: [[Co-op#in-game-results-jan-28-2025]].
+
+| Address / Offset | What |
+|---|---|
+| `0x4ECC30` | `sPlayer::swapPlayer(mode)` `ret 4`: `swapPlayer(2)` from the `cRoomPhaseMain` hook makes Billy the controlled character (camera, HUD, status screen, WASD follow) |
+| `0x569869`, `0x58242B`, `0x5824E8`, `0x582964`, `0x5829E6`, `0x58404B`, `0x5840CD`, `0x5E6162`, `0x607304`, `0x60F115`, `0x60FC71` | The 11 `call swapPlayer` sites. In game: V (before the key patch) → `0x607304` (`cRoomPhaseChange`), inventory Change → `0x5E6162`, loading a save → `0x60F115` (`swapPlayer(1\|2)` by the arrange record) |
+| `0x4ECCF0` | `__thiscall(sPlayer*)`: calls vtable `+0x104` on both units; `CharChange2` calls it after the swap |
+| `0x53F7A0` / `*0xDCE9DC` | Camera follow `__thiscall(cam, cScene*, float* pos)` `ret 8` / its object; `CharChange2` calls it after a swap within one scene |
+| `0x526490` | `uCharaBase::getScene` (`__thiscall`, returns unit `+0xFF4`) |
+| `0x610E00` | `sRoomControl::requestPhase(phase)` `__thiscall` `ret 4`. `push 9` (Change) callers: `0x4FED48`, `0x50395E`, `0x57FCA8`, `0x5696F7` (`CharChange`), `0x56977C`; the V key uses `0x60A340(9)` at `0x6093DA` instead |
+| `0x4ECDF0` | `setTeamMode` call sites: `0x512BFB`, `0x569EAB`, `0x569F2B`, `0x5737DA`, `0x59D084`, `0x5E1BB3` (inventory Team button, seen in game), `0x5E9255`, `0x60FCCB`, `0x61E43B` |
+| `0x60935F`, `0x609527`, `0x5E6000` | Zap patches checked in game: V does nothing, E does nothing (see [[Co-op]]) |
+| `0xCC99CC` → `0x4F7E30` | `cPlayerSubThink` vtable (`0xCC99B8`) slot `+0x14`, the partner AI think, `__thiscall(think, unit)` `ret 4`. Called from `0x513190`. Skipping it leaves the partner inert, still drawn and animated |
+| `0x521AC0` | Play packed motion on layer 0 `__thiscall(unit, packed, flags, float interp, float start)` `ret 0x10`. In game, Rebecca's packed ids played on Billy give the same action |
+| unit `+0x4A4` / `+0x4EC` | Layer 0 packed motion (u16) / frame (float), read every frame for the state log |
+| `*0xDCBE9C + 0x50` | Game-state flags (`0xA885B0`). Seen in game: `0` playing, `0x300` loading a save or door (room phase 4), `0x200` phase 9. Bit 14 never set |
+| `*0xE2D434 + 0x33D8D0` | `sGameUnit` pause-mode mask (u32). `0` while playing |
+| `0x6090D6`/`0x6090E5`, `0x609120`/`0x60912F`, `0x60924A`/`0x609259`, `0x6092D9`/`0x6092E8`, `0x6093E9`/`0x6093F8`, `0x609837`/`0x609846` | `cRoomPhaseMain::update` turns pause modes 7 and 8 on before requesting a phase; the phase's leave turns them off |
+| `0x60BF30` / `0x60BF3F` | `cRoomPhaseSubScreen` enter `setPauseMode(7\|8, 1)`; called with `on = 0` it gives a non-pausing inventory |
+| `*0xE2D82C + 0x20` | `sApp` run-in-background byte; setting it to 1 keeps an unfocused instance running |
