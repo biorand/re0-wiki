@@ -204,6 +204,20 @@ Logical rooms: `01-0C/WEST`, `01-11/PANTRY`, `02-09/1F`, `04-00/INNER`, `04-03/C
 `mapKey` makes the key mapping reversible. `tools/rooms/ArklayIds.cs` holds the scene ↔ long id functions and
 the map key ↔ Arklay key table, and `ArklayExportTests` checks both round trips.
 
+### Blocked doors into dropped rooms
+
+Three doors in Billy's game lead into Rebecca-only cable-car rooms, which Arklay drops for Billy (`player`
+filter). The doors stay in the export:
+
+| Door | Target |
+|------|--------|
+| `02-1E` door 1 | `06-19` |
+| `04-03` door 1 | `04-0C` |
+| `06-00` door 0 | `06-19` |
+
+All three are `kind="blocked"` and `randomize="false"`, and Arklay's key graph skips blocked doors, so they are
+harmless today. A future Arklay check that every door target exists would trip on them.
+
 ### Not exported yet
 
 * `<entrance>` (arrival points) and enemy `<spot>`s: need decision 2.
