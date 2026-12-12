@@ -1,17 +1,22 @@
-RE1HD's item box screen in RE0 ([#133](https://github.com/biorand/re0/issues/133), laid out as RE1HD's in [#160](https://github.com/biorand/re0/issues/160)). RE0 loads RE1HD's own list GUI, `other_box`, after two changes to the file. The loader shows it with a GUI unit of its own and lays its objects out as RE1HD's item box screen, with a sheet texture the generator builds from RE1HD's art. It covers the inventory's left side while the item box is open ([[Item Box]]). Addresses are for the Jan 28 2025 build.
+RE1HD's item box screen in RE0 ([#133](https://github.com/biorand/re0/issues/133), laid out as RE1HD's in [#160](https://github.com/biorand/re0/issues/160), polished in [#172](https://github.com/biorand/re0/issues/172)). RE0 loads RE1HD's own list GUI, `other_box`, after two changes to the file. The loader shows it with a GUI unit of its own and lays its objects out as RE1HD's item box screen, with a sheet texture the generator builds from RE1HD's art and pieces of RE0's sub menu background. It covers the inventory's left side while the item box is open ([[Item Box]]). Addresses are for the Jan 28 2025 build.
 
 Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `ItemBoxSheet.cs` and `Dxt5.cs` (the sheet texture), `src/loader/src/itemboxscreen.cpp` (the unit and its layout), `src/loader/src/itembox.cpp` (rows, keys), `src/loader/src/itembox_list.h` (what each line shows).
 
 ![RE0 (left) and RE1HD (right)](images/item-box-screen/compare.jpg)
 
+![RE0's item box screen at 1600×900](images/item-box-screen/re0-polish.jpg)
+
 ## What the player sees
 
-* RE1HD's item box screen over the inventory's left side (the status window, the box window, the partner's panel and the command list), below the tabs and above the message bar: the "Item box" title, RE1HD's lined sheet with its rail beside it and its roller under it, on a black backdrop, and five lines of icon, count and name. The player's bag, the portrait and the message bar stay in view.
+* RE1HD's item box screen over the inventory's left side (the status window, the box window, the partner's panel and the command list), above the message bar: RE1HD's lined paper with its rail beside it and its roller under it, and five lines of icon, count and name. The "Item box" title sits on the second of the tab bar's plates; the other plates are covered with RE0's frame stone. The player's bag, the portrait and the message bar stay in view.
+* While the list is up, the inventory's tabs (Partner, Map, Files, Options, Exit) are hidden and the condition display beside the portrait is faded out; the place it leaves is RE0's frame stone. There is no item preview (the key `preview` turns one on). Closing the box puts the tabs and the condition back (see The inventory under the list).
 * As in RE1HD, the cursor is a band of two red rules fixed on the middle line, and the list scrolls under it. The lines show the items around the box window's cursor in slot order. At either end of the list the lines past it are blank, and the empty slot after the last item is a blank line in the band (a deposit goes there). Arrows at the sheet's right show that there are more items above or below.
 * In the box window, Up and Down move one item, and Left and Right jump 8 items.
 * Deposits, withdrawals and swaps stay the game's exchange. The list redraws after each one. Each frame, the list's unit also reads the box window's six slots. A change the game made there without an organize pass shows once it has held for two frames, because the main thread writes the window while the unit moves.
 * The band shows only while the cursor is in the box window: the inventory menu's state (`+0x294`) is 7. The list follows the box window's cursor in every state, so it stays put while the player's bag or a command list has the focus (the game moves that cursor in state 7 only; the loader also does, in a two-slot exchange). After an exchange the game gives the focus back to the bag: the band goes and the list stays centred on the exchanged item. While the list is up, clicks in the box window do nothing (see Keys and mouse).
 * Counts are shown as in the bag (see Counts), at the icon's bottom left. Down stops at the empty line after the last item. A hole left by `MakeRoomForTwoSlot` is a blank line in the band.
+
+Before #172 (the frame has changed since; the list works the same):
 
 | In the box window | Scrolled | The end of the list |
 |---|---|---|
@@ -84,15 +89,20 @@ The list is in `nativePC\arc\id\e_rom\subscr\map.arc`, the sheet's art in two ot
 
 `.tex` header: `+0x00` `TEX\0`, `+0x04` version, `+0x08` mip count (bits 0–5), width (bits 6–18), height (bits 19–31), `+0x0C` byte 1 the format, `+0x10` the offset of the top image (`0x14`).
 
-RE1HD's sub screen art is format `0x2B`, YCoCg in DXT5: luminance in alpha, Co in green, Cg in red, and a scale in blue (`scale = blue·255/8 + 1`; `R = Y + Co − Cg`, `G = Y + Cg`, `B = Y − Co − Cg`, with Co and Cg `(x − 0.5)/scale`). RE0's GUI shader draws `0x2B` textures with their luminance as alpha, so RE1HD's dark sheet came out nearly transparent. The generator decodes the art and encodes one 1024×1024 texture in plain DXT5, format `0x18` (as RE0's item icons):
+RE1HD's sub screen art is format `0x2B`, YCoCg in DXT5: luminance in alpha, Co in green, Cg in red, and a scale in blue (`scale = blue·255/8 + 1`; `R = Y + Co − Cg`, `G = Y + Cg`, `B = Y − Co − Cg`, with Co and Cg `(x − 0.5)/scale`). RE0's GUI shader draws `0x2B` textures with their luminance as alpha, so RE1HD's dark sheet came out nearly transparent. The generator decodes the art and encodes one **2048×2048** texture in plain DXT5, format `0x18` (as RE0's item icons; 4 MiB). It is RE1HD's whole sub screen atlas `sub_status_00_ID_HQ`, opaque, at its own coordinates, so any part of it can be drawn by its RE1HD rect. Over it:
 
-| Where (left, top, right, bottom) | What | From | Alpha |
+| Where (left, top, width, height) | What | From | Alpha |
 |---|---|---|---|
-| (0, 0, 718, 509) | the item box sheet: ruled lines at y 46, 130, …, 466 (84 apart), the icon column's line at x 142 | `sub_status` (144, 1344) | opaque |
-| (768, 0, 896, 128) | `sub_item`: a white patch at (772, 4), the rule at (768, 101), the arrows at (864, 4) and (864, 34) | `sub_item` | brightness |
-| (769, 131, 921, 154) | the "Item box" title | `sub_status` (1636, 1296) | brightness |
-| (0, 528, 772, 608) | RE1HD's roller (under the sheet) | `sub_status` (28, 928) | opaque |
-| (768, 176, 842, 702) | RE1HD's rail (beside the sheet) | `sub_status` (50, 1452) | opaque |
+| (1920, 1920, 128, 128) | `sub_item`: a white patch at (1924, 1924), the rule, the arrows | `sub_item` | brightness |
+| (1636, 1296, 160, 32) | the "Item box" title, brightened: its 95th percentile stretched to 230 | `sub_status` | brightness |
+| (860, 1404, 520, 472) | a black gradient, for shadows | `sub_status` | brightness |
+| (1400, 1512, 600, 32) | RE0's frame strip (the top edge of the tab bar), resampled | RE0 `sub_bg00_ID` (215, 31, 835×16) | opaque |
+| (1540, 1350, 132, 112) | RE0's portrait bezel (not used by the default layout) | RE0 `sub_bg00_ID` (918, 86) | opaque |
+| (1400, 1560, 100, 100) | RE0's frame stone, a patch that tiles | RE0 `sub_bg00_ID` rows 34–42 | opaque |
+
+RE1HD's pieces used by the default layout: the item box paper (144, 1344)–(862, 1853), the roller (28, 928)–(800, 1008), the rail (50, 1452), the arrows (871, 313) and (871, 363), and the metal edge (52, 1460)–(72, 1930).
+
+**The stone patch.** RE0's background has no plain stone wider than a few pixels, so the patch is built from rows 34–42 (the evenly lit band under the tab plates): 9-row bands taken from columns 300, 359, 418, … (59 apart), every other band flipped, so its edges meet when it tiles. Stretching one strip made streaks.
 
 Black texels draw transparent, so the backdrop is the white patch tinted black. The GUI file's texture table (section 17, entries of `0x40`: id, …, `+0x0C` `(height << 16) | width`, `+0x20`/`+0x24` 1/width, 1/height) gives texture 1, the map texture, the new size: `mTextureRect` is in pixels and mapped with those reciprocals. The encoder takes each block's bounding box corners along the direction its colours run.
 
@@ -107,6 +117,8 @@ Black texels draw transparent, so the backdrop is the white patch tinted black. 
 ### RE0
 
 The whole sub menu is one file, `ui\20_sub\sub` (168160 bytes), in `nativePC\arc\ui\sub_menu_<lang>.arc`. Its item windows are two mirrored inventories, `L` and `R` (`i_item_window_L`/`R`, `i_item_b_*`, `i_item_s_*`, `iNum_item_*`, `iF_item_cursor_*`), with the sequences `DEFAULT`, `CHANGE1`–`4`, `FADE_IN`, `FADE_OUT`, `SELECT`, `DISABLE` and the variable `vS_SWITCH`. Item icons are `ui\12_item\tex\<xx><id>_ID` in `nativePC\arc\ui\item_tex.arc`: 100×80 DXT5 (200×80 for two-slot items).
+
+The sub menu's background is `ui\20_sub\tex\sub_bg00_ID` in `ui\sub_menu_eng.arc`: 1280×720, plain DXT5, so its pixels are GUI units. The tab bar's plates are at y 51–84, x about 214–387, 412–547, 574–705, 731–864 and 892–1026; the strip above them is (215, 31, 835×16) and the portrait's bezel (918, 86, 132×112).
 
 ## A GUI unit of our own
 
@@ -166,21 +178,35 @@ A count's text is centred in its `Size`. A zero `mTextureRect` draws nothing, wh
 
 ### Layout
 
-The sequences animate the objects, so the loader sets the layout again every frame (`Layout`). Instances 2, 5 and 6 are hidden; 1, 3 and 4 are at (0, 0) with `ColorScale` 1; in each, `bg` stays, transparent (`VertexColor` 0), and `bg_shadow` and `txt_page` are hidden. Three instances, top to bottom (`i_panel03` draws over `i_panel02`, though it comes after it in the table):
+The sequences animate the objects, so the loader sets the layout again every frame (`Layout`). Instances 2 and 5 are hidden; 1, 3, 4 and 6 are at (0, 0) with `ColorScale` 1; in each, `bg` stays, transparent (`VertexColor` 0), and `bg_shadow` and `txt_page` are hidden. Top to bottom (`i_panel03` draws over `i_panel02`, though it comes after it in the table; `i_panel04` draws over both):
 
 | Instance | Scale | Objects |
 |---|---|---|
-| `i_panel01` (1) | 1.45 | names 1–5; icons 1 and 2 the band's rules, in RE1HD's red (176, 99, 77) |
-| `i_panel03` (4) | 1 | icons 1–5 (the items) with their counts; icon 6 the title, 7 and 8 the arrows |
-| `i_panel02` (3) | 1 | icon 1 the backdrop (231, 90, 585×472) and icon 2 the rest of the status window, black; icon 3 the sheet (248, 128, 512×380), tinted (0.95, 0.81, 0.78) as RE1HD draws it; icon 4 the roller, icon 5 the rail |
+| `i_panel01` (1) | 1.15 | names 1–5; icons 1 and 2 the band's rules (5 units high, `0xFF4D63B0`); icons 2–7 free for decorations (layer 1) |
+| `i_panel04` (6) | 1 | icons 1–7 decorations (layer 2): the frame strip, the stone, their shadows, the rail's edge |
+| `i_panel03` (4) | 1 | icons 1–5 (the items, 1.15×) with their counts; icon 6 the title (off: a decoration draws it on the tab plate), 7 and 8 the arrows |
+| `i_panel02` (3) | 1 | icon 1 the backdrop, icon 2 the strip; icon 3 the paper (218, 92, 544×416), icon 4 the roller (218, 501, 546×52), icon 5 the rail (762, 90, 40×463); icons 5–7 free for decorations (layer 0) |
 
-`SclX`/`SclY` 1.45 draws the names as high as RE1HD's (about 40 pixels); that instance's places and sizes are divided by the scale. The rows are 63 units (RE1HD's 66), to fit the roller above RE0's message bar. Counts are unscaled, so they are small as RE1HD's; a count's text is centred in its box, which is placed from the sheet's left edge (a two-slot icon reaches it).
+The paper fills from x 218, with RE1HD's metal edge at 208–218 and soft shadows inside its edges. The roller has RE1HD's copper caps, drawn as two decorations. Two-slot icons are 81×32, turned 28° (`0x894650`, the rotation in degrees; `0x893890` the control point it turns about) to fit the line, with the count placed through the inverse turn.
+
+`SclX`/`SclY` scales the names (1.45 in #160, 1.15 now); that instance's places and sizes are divided by the scale. A message's `Layout` (byte `+0x100`, `0x893EE0`: 0 left, 1 centre, 2 right) and `LetterSpace` (s16 `+0x106`, `0x893F10`) are set the same way. The rows are 63 units (RE1HD's 66), to fit the roller above RE0's message bar. Counts are unscaled, so they are small as RE1HD's; a count's text is centred in its box, which is placed from the sheet's left edge (a two-slot icon reaches it).
 
 **Icons.** A swapped-in 100×80 item icon maps `mTextureRect` with its own size: (0, 0, 100, 80) is all of it. A 200×80 two-slot icon maps with the file's texture entry (128×128, `dummy_00_ID` 32×32 at scale 4): (0, 0, 200, 80) ran to u 1.56 and v 0.625, repeating the barrel and cutting off the stock and the magazine, and (0, 0, 128, 51.2) is all of it. The swap `0x885D40` compares the entry's `+0x20`/`+0x24` with the texture's `+0xD8`/`+0xE4` and sets bit 2 of the entry's `+0x04` when they differ.
 
 ### Changing the layout while the game runs
 
-Every value above is in `Tune` (`itemboxscreen.cpp`). With `biorand-debug.ini`, the loader checks `<game>\biorand-itembox-layout.ini` every 10 frames and, when its time changed, starts again from the defaults and applies its `key=v1,v2,...` lines (`backdrop`, `strip`, `sheet`, `roller`, `rail`, `title`, `rule`, `arrow_up`, `arrow_down`, `scale`, `name`, `icon`, `icon2`, `icon_rect`, `icon2_rect`, `count`, `color_name`, `color_rule`, `color_sheet`). It logs `itembox screen: layout from biorand-itembox-layout.ini (n lines)`. `tools/itembox-layout` keeps one game running with the box open and takes a shot after each change, in about 2 seconds (`tools/README.md`).
+Every value above is in `Tune` (`itemboxscreen.cpp`). With `biorand-debug.ini`, the loader checks `<game>\biorand-itembox-layout.ini` every 10 frames and, when its time changed, starts again from the defaults and applies its `key=v1,v2,...` lines (`backdrop`, `strip`, `sheet`, `roller`, `rail`, `title`, `rule`, `arrow_up`, `arrow_down` and the `*_src` rects, `scale`, `icon_scale`, `name`, `name_text`, `count_text`, `count`, `count2`, `icon`, `icon2`, `icon_rect`, `icon2_rect`, `icon_column`, `icon2_turn`, `preview`, `preview2`, `menu_hide`, `menu_child`, and the `color_*` keys; colours `0xAABBGGRR`).
+
+**Decorations.** `decoN=layer,left,top,right,bottom,x,y,w,h[,priority]` (N 1–16) draws any rect of the sheet texture at (x, y, w×h), tinted by `decoN_color`. Layer 0 is `i_panel02` (3 free icons), 1 `i_panel01` (6), 2 `i_panel04` (7); a decoration past a layer's free icons is dropped. A right below its left (or bottom above its top) flips it.
+
+The defaults are `kDefaultLayout`, the same lines, applied by `DefaultTune()`: a layout tried in the game can be pasted in as it is. It logs `itembox screen: layout from biorand-itembox-layout.ini (n lines)`. `tools/itembox-layout` keeps one game running with the box open and takes a shot after each change, in about 2 seconds (`tools/README.md`).
+
+## The inventory under the list
+
+RE0's inventory menu (`menu` = the menu state − `0x294`) is itself a GUI unit, for `ui\20_sub\sub`, so the unit functions above work on it: `0x5EF150(menu, i)` its instance, `0x5EF240(menu, inst, i)` an object.
+
+* **The tabs** are objects 2–6 of instance 1, `i_main_window` (`main_partner_off` … `main_exit_off`); instances 62–66 are only their highlights. While the list is up, the loader hides those objects every frame (`Visible`, `0x895190`) and shows them again when the list goes (`menu_child=1,2,3,4,5,6`).
+* **The condition display** is instances 2 and 3 (`iS_condition_L`/`R`). Its alpha is set to 0 with `ColorScale` (`0x880240`) and back to 1, so its own visibility is never changed (`menu_hide=2,3,…,1`; the last value 1 means by colour, 0 with `0x5F0030`).
 
 ## Code layout
 
@@ -239,5 +265,6 @@ Jan 28 2025 build, gbe_fork, a generated Typewriter seed with the list, room `tr
 * **Swap of the same size:** exchanging the player's Handgun Ammo with the 9th item (page 2) shows Handgun Ammo 30 in that row at once, and the list stays on page 2.
 * **Leave with `allow_leave=1`:** dropping the player's Handgun Ammo leaves the box and the list as they were. Taking an item out afterwards follows the cursor as before. Right after the drop, the message bar shows "Invalid Message" and the empty slot keeps its count "30" until the cursor moves. The same happens without the list.
 * **Clicks:** do nothing under the list (see Keys and mouse).
+* **The polish ([#172](https://github.com/biorand/re0/issues/172)),** in a fresh game with no layout file (the defaults): the screen as in the pictures at the top. The tabs and the condition display are gone while the box is open and back after closing it; names sit on their lines from the first frame. The look was tuned with `tools/itembox-layout` and scored by a reviewer each round (6.5 at the start, about 7.0–7.4 at the end).
 * **Languages:** Japanese and Simplified Chinese (see RE0).
 * **RE1HD's layout ([#160](https://github.com/biorand/re0/issues/160)),** with a seed generated from the branch (no other files): the screen as in the pictures above. Scrolling with Down keeps the band on the middle line, the arrows show and hide at the ends, and the end of the list is a blank line in the band. Exchanging the bag's Handgun Ammo for the box's Ink Ribbon put Handgun Ammo 30 in that line (`[… 32:30 …]` in the log), and it was there after closing and opening the box again. The debug menu's Open item box and debug action 16 open it in `tr04`. Two-slot items (Shotgun, Sub-Machinegun, Hunting Gun) show their whole icons; "Sterilizing Agent", the longest English name of an item that goes in the box, fits with room to spare. Not checked in game: other languages' names at this size (French "Munitions de pistolet mitrailleur" is the longest, 33 characters: at about 13 pixels a character it fits the 484-pixel box, just), and window sizes other than 1600×900.
