@@ -285,6 +285,12 @@ Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC
 * **forces**: the character a `CharChange2` switches to in single-player. In co-op the script goes on only on that character's PC, and the other PC ends its copy of the script at the op.
 * Rows with room `any` are the generic fallback for every other room.
 
+**From the game (M6b, Jan 28 2025;** [[Co-op#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip]]**):**
+* **A skipped `CharChange2` changes what `PlayerCheck` should say.** In single-player the script's later `PlayerCheck` sees the character that now has control (tr00 T3: the runner, which picks Demo 13 *Billy runs* or Demo 14 *Rebecca runs*). With KeepOwn each PC kept its own character, and the two PCs took different branches. The co-op glue now flips `PlayerCheck` in a thread whose character change it skipped.
+* **First-entry demos are per character.** ch03 T6 (Flag 218) plays Demo 82 for Rebecca and Demo 81 for Billy (`PlayerCheck`). Both PCs now play their own version as one synced event (keyed by trigger and event number).
+* **tr00 T3's choice (`mes 1,0`, *Who will stay behind?*) shows on both PCs**, and each answer sets Flag 109 on its own PC. The host's answer should win (open).
+* **ch03 T2 is an Action trigger** (the door, cond 31): only the PC that opens it runs it. The other PC plays Demo 90 and Movie 21 directly and then runs the rest of T2, which ends on the Billy PC at `CharChange2`. `SubDelete` runs only on the Rebecca PC. The Billy PC hides its own Billy and controls Rebecca's unit, driven from the network, until pl0f T4.
+
 **Corrections from the game (M6, Jan 28 2025;** [[Co-op#m6-story]]**):**
 * **Billy joins in tr0f T05, T06 or T10, not T4.** T04 (type 14, zone 3) only sets Flag 98 and plays Movie 3 (Marcus). The join script (`0x02A3`) runs from whichever of these comes first: T05 (Marcus, enemy #0, is dead), T06 (Rebecca on the stairs, zone 4, with Flag 98 = 1) or T10 (her HP fell to 1..40 since T04). It sets **Flag 99** (the join flag; `FromFlags` uses 99, not 98), plays Movie 4, `SubMove 0`, `ChPosSet`, Flag 48, `TraceOn`, Flag 64 (the rooms become `tr21`/`tr1f`), Demo 26, `item_get 32,30`. The rows match tr0f with any trigger.
 * **`SubMove` runs in co-op** whenever a partner unit exists. At the join it brings Billy's unit into the room for the first time (skipping it left no partner), and the network moves the puppet from the next frame on. PullOther still pulls the other player if it isn't in the room.

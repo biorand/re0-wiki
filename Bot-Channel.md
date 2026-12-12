@@ -106,7 +106,7 @@ Pick **Control Type: Original** in Game Setup (`boot-new-game.ps1 -TankControls`
 `tools/bot/Channel/` enforces the same boundary described in [[Room Data and Bot Plan]]:
 
 - **`IBotGameplayContext` / `BotGameplayClient`**: exposes `PingAsync`, `GetSnapshotAsync`, `WaitNextFrameAsync`, `SendInputAsync`, `ClearInputAsync`, and disposal only. Unit test `BotGameplayClient_HasNoStateChangingMethodExceptInput` verifies via reflection that no debug/state-mutation method can leak onto the gameplay API.
-- **`BotDebugSetupClient`**: separate test-setup client for automated scenario fixtures (`WarpRoomAsync`, `TeleportAsync`, `GiveItemAsync`, `SetBagSlotAsync`, `EquipSlotAsync`, `ClearBagAsync`, `SetFlagAsync`, `SaveSlotAsync`, `LoadSlotAsync`, `SwitchCharacterAsync`, `SetHpAsync`, `SetInvincibleAsync`, `SetTeamModeAsync`, `SetSpeedMultiplierAsync`).
+- **`BotDebugSetupClient`**: separate test-setup client for automated scenario fixtures (`WarpRoomAsync`, `TeleportAsync`, `GiveItemAsync`, `SetBagSlotAsync`, `EquipSlotAsync`, `ClearBagAsync`, `SetFlagAsync`, `SaveSlotAsync`, `LoadSlotAsync`, `SwitchCharacterAsync`, `SetHpAsync`, `SetInvincibleAsync`, `SetTeamModeAsync`, `SetSpeedMultiplierAsync`). Debug action kind **15 `CoopTest`** (co-op test, also outside a room): `i0 = 1` drops the other player's story trigger replays for `i1` ms (0–60000), so this PC plays the next synced event directly (`Send-Re0DebugAction -Action CoopTest -I0 1 -I1 20000`).
   - **Teleport caveat**: `Teleport` writes raw world `(x, y, z)` coordinates directly to `cUnit + 0x40` with no collision or floor-height snapping; callers must pass a valid walkable floor position so the unit does not fall below room geometry.
 
 ### SaveSlot / LoadSlot (Jan 28 2025)

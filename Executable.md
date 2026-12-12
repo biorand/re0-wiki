@@ -490,6 +490,20 @@ Used by the story glue (`src/loader/src/coop/story_glue.cpp`). Results: [[Co-op#
 | condition `0x564D00` (type 12) | The room's p1-th enemy record (types `0x10..0x6F` except `0x3B`) is dead |
 | condition `0x564200` / `0x564F40` (types 4 / 14) | The subject / either character is in b-zone p1 (`unit+0x16E0`); level-triggered |
 
+### Co-op M6b, checked in game (Jan 28 2025)
+
+Results: [[Co-op#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip]].
+
+| Address / Offset | What |
+|---|---|
+| `0x569C30` (op `0x81` `PlayerCheck`) | Writes thread `+0x30` = 0.0 (controlled char id < 5, Rebecca) or 1.0 (Billy), advances the pc, returns 1. Hooked: in a thread whose `CharChange2`/`CharChange` was skipped by the co-op glue, the result is flipped |
+| `0x57F800` → `0x57F6F0` | Trigger start: no thread if `0x57F840` finds one running; else the first free thread (`+0` = 0) of the 8 gets `+0`=1, `+4` = current room (`0x545760`), `+8` = room script (`0x9FF790`), `+0xC` = the trigger record's offset (`0x57D0D0(index)+4`), `+0x10..+0x2C`, `+0x30`, `+0x38`, `+0x54`, `+0x58`, `+0x84` = 0, `+0x34` = index, `+0x74` = `0xFFFF`. The co-op glue starts one this way after a direct playback and sets `+0xC` to the op past the event |
+| `+0x6AB0` (zombie unit) | Variant, rolled 0..2 at the first spawn on each PC; saved in node record `+0x50` (node `+0x58`). A puppet now takes the owner's |
+| `0x60A410` | `cRoomPhaseManager::setPhase(phase)`: asserts `phase >= 0 && phase < Phase::Num` (`cRoomPhaseManager.cpp:258`, 24 phases). Hit by a debug `WarpRoom` into tr0a during the brake time attack |
+| `0x60A3D0` | `requestPhase(phase)` (writes `+0x18`; same assert at line 209) |
+| `0x4FADD0` | `cPlayerThink` method: asserts `mOwner && mOwner->getThink() == this` (`cPlayerThink.cpp:1022`; `getThink` `0x533930`), then calls the owner's vtable `+0xC4` (motion `0x82`). Callers `0x4FA5B0`, `0x4F0700` (×2), `0x4F5610`, `0x502230` (×2). Hit after a mid-game spectate's swap back (pl0f T4) |
+| `XInputGetState` (ordinal 2) hook | `debugmenu.cpp`; the co-op skip vote reads Start (`0x10`) / Back (`0x20`) there |
+
 ### Puppet weapons, collision and enemy puppets (static)
 
 Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-static]].
