@@ -158,14 +158,14 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 |------------|------------|----------|----------|-----------|
 | `1` (`0x01`) | `0x563F40` | Zone index (`*b.evc2`) | `0` | Action / interact inside event zone (`ActionInZone`) |
 | `2` (`0x02`) | `0x564070` | Zone index (`*b.evc2`) | `0` | Player examines interactive zone (used for ladders, crawl spaces, vents, gondola) |
-| `4` (`0x04`) | `0x564200` | Zone index (`*b.evc2`) | `0x20000` / `0x30000` | Character enters zone (`0x20000` = controlled, `0x30000` = partner; used for walk-through transitions / stairs) |
+| `4` (`0x04`) | `0x564200` | Zone index (`*b.evc2`) | `0x20000` / `0x30000` | Character **is in** zone (`0x20000` = controlled, `0x30000` = partner; the unit's room is this room and its cached b-zone `unit+0x16E0` == p1). Level-triggered, not an edge: true every frame while inside. Used for walk-through transitions / stairs |
 | `5` (`0x05`) | `0x564410` | Zone index (`*b.evc2`) | `0x20000` / `0x30000` | Character leaves event zone (`LeaveZone`) |
-| `6` (`0x06`) | `0x564620` | Entry index (`mEntry`) | `0` | Fires on entering room via `entry` (used by `ch20` elevator auto-exit) |
+| `6` (`0x06`) | `0x564620` | Camera cut (`*c.evc2` zone) | `0` | **Camera cut p1 is active** (`getCurrentScene()+0x10 == p1`; `0x53F7A0` sets it from the c-zone the player is in). Not the arrival entry: it looked like one because the entries sit in a cut (tr06 entry 1 is in cut 0 → T08 Movie 2; tr08 entry 0 in cut 0 → T11 Demo 2). Used by `ch20` elevator auto-exit |
 | `8` (`0x08`) | `0x564840` | Zone index (`*b.evc2`) | `itemId` | Player uses inventory item `itemId` inside zone (`p1 = 0xFFFFFFFF` if anywhere) |
 | `10` (`0x0A`) | `0x564AF0` | `itemId` | `0` | Item pickup flag check (`ItemPickupFlag`) |
 | `11` (`0x0B`) | `0x564C00` | Story flag start | Count / mask | Story flag range check (`StoryFlagRange`) |
-| `12` (`0x0C`) | `0x564D00` | Room init / continuous | `0` | Room state setup / continuous check |
-| `14` (`0x0E`) | `0x564F40` | Zone index (`*b.evc2`) | `0` | Either character inside zone |
+| `12` (`0x0C`) | `0x564D00` | Enemy index | `0` | **The room's p1-th enemy record is dead** (index over records of type `0x10..0x6F` except `0x3B`, `0x40FE40`): a live unit with HP `unit+0x1030` ≤ 0 (+ `0x4076B0`), or no unit and the record `isDead` (`+0x39`) or type 0 (`0x410610`). tr0f T05: Marcus dead → Billy joins |
+| `14` (`0x0E`) | `0x564F40` | Zone index (`*b.evc2`) | `0` | Either character inside zone (the same test as type 4 for the controlled character or the partner, each in this room; level-triggered) |
 | `15` (`0x0F`) | `0x565070` | Zone index (`*b.evc2`) | `0` | Either character leaves event zone (`EitherLeaveZone`) |
 | `17` (`0x11`) | `0x565300` | `itemId` | `0` | Item pickup event (`ItemPickupEvent`) |
 | `18` (`0x12`) | `0x5653C0` | `0` | `0` | Room load initialization |
@@ -179,6 +179,8 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `36` (`0x24`) | `0x566E30` | `0` | `0` | Post-door / post-init check (e.g. `pl19` indicator setup) |
 | `37` (`0x25`) | `0x566F70` | `0` | `0` | Room tick / event process wait |
 | `40` (`0x28`) | `0x5673F0` | Zone index (`*b.evc2`) | Object / param | Puzzle object leaves event zone (`PuzzleObjectLeaveZone`) |
+
+> Types 4, 6, 12 and 14 were corrected in Dec 2026 from the handlers (M6 co-op, [[Co-op#m6-story]]); type 11 is `flag[p1] == 1` and (`p2 < 0` or `flag[p2] == 0`); type 38 (`0x567150`) is "the room's p1-th enemy record has a live unit with HP < 1".
 
 > Note: Player `*b.evc2` zone containment is cached per frame into `unit+0x16E0` / `unit+0x16E4` (`0x521D09` / `0x522D69`, read by `0x522D80` and trigger helper `0x568550`).
 

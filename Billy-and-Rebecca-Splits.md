@@ -285,11 +285,16 @@ Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC
 * **forces**: the character a `CharChange2` switches to in single-player. In co-op the script goes on only on that character's PC, and the other PC ends its copy of the script at the op.
 * Rows with room `any` are the generic fallback for every other room.
 
+**Corrections from the game (M6, Jan 28 2025;** [[Co-op#m6-story]]**):**
+* **Billy joins in tr0f T05, T06 or T10, not T4.** T04 (type 14, zone 3) only sets Flag 98 and plays Movie 3 (Marcus). The join script (`0x02A3`) runs from whichever of these comes first: T05 (Marcus, enemy #0, is dead), T06 (Rebecca on the stairs, zone 4, with Flag 98 = 1) or T10 (her HP fell to 1..40 since T04). It sets **Flag 99** (the join flag; `FromFlags` uses 99, not 98), plays Movie 4, `SubMove 0`, `ChPosSet`, Flag 48, `TraceOn`, Flag 64 (the rooms become `tr21`/`tr1f`), Demo 26, `item_get 32,30`. The rows match tr0f with any trigger.
+* **`SubMove` runs in co-op** whenever a partner unit exists. At the join it brings Billy's unit into the room for the first time (skipping it left no partner), and the network moves the puppet from the next frame on. PullOther still pulls the other player if it isn't in the room.
+* In game: split 1 (the new-game spectate) and split 2 (the join) ran. Splits 3–11 haven't run yet.
+
 | Split | Room | Trigger | Op | Co-op action | Rebecca | Billy | Until | What |
 |---|---|---|---|---|---|---|---|---|
-| 1 PreJoin | `any` | any | `(new game / load)` | SpectateBegin | Play | Spectate | 2 TrainPartner | New game: the Billy player spectates Rebecca until Billy joins in tr0f T4 |
-| 2 TrainPartner | `tr0f` | T4 | `SubMove` | PullOther |  |  |  | Billy joins: his player's character is put next to Rebecca in tr0f |
-| 2 TrainPartner | `tr0f` | T4 | `TraceOn` | SpectateEnd | Play | Play |  | Billy joins: the Billy player takes control of Billy (Flag 48 = 1) |
+| 1 PreJoin | `any` | any | `(new game / load)` | SpectateBegin | Play | Spectate | 2 TrainPartner | New game: the Billy player spectates Rebecca until Billy joins in tr0f (T5/T6/T10) |
+| 2 TrainPartner | `tr0f` | any | `SubMove` | PullOther |  |  |  | Billy joins: his player's character is put next to Rebecca in tr0f |
+| 2 TrainPartner | `tr0f` | any | `TraceOn` | SpectateEnd | Play | Play |  | Billy joins: the Billy player takes control of Billy (Flag 48 = 1) |
 | 3 TrainBrake | `tr00` | T3 | `CharChange2` | KeepOwn | Play | Wait |  | Each keeps their own character: the runner (Flag 109 = 0: Rebecca) goes to tr0a, the other waits at the brake (roles swap if Flag 109 = 1) |
 | 3 TrainBrake | `tr00` | T3 | `TraceOff` | Skip |  |  |  | No AI partner to leave behind |
 | 3 TrainBrake | `tr00` | T3 | `TimeAttack` | HostTimer |  |  |  | 3:30 brake timer: host-owned (TODO) |

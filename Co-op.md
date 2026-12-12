@@ -1015,7 +1015,7 @@ Collision (`+0x16EC` bit 0) and target choice: [Puppet collision and enemy targe
 
 ## Story hooks (static)
 
-Static analysis for M6, brief. Nothing run in game.
+Static analysis for M6, brief. What ran in game, and the corrections, are in [M6: story](#m6-story).
 
 ### Trigger scanner
 
@@ -1264,6 +1264,46 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 * `puppet result` in the log is the raw `eax` of `0x512570` (the game reads `al`).
 
 **Review checks (Dec 2026)**: a join capture changed **0 bytes** of `cSaveManager` outside the 20 records and 20 mirrors (`+0x00..+0xC8`, `+0x23A708..+0x23A7C8`, `+0x474E08..+0x474EC0`; the capture logs the count every time), and the guest still logged `borrowed save slot 20 restored` after the join.
+
+### M6: story
+
+Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m6-story-sync`). A is the host and plays Rebecca; it starts **New Game (Normal)** through the menus (`tools/boot-new-game.ps1`, no save loaded). B is the guest and plays Billy; it joins from the title screen (the M2 join, `borrowed save slot 20 restored`). Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`). The game side is `src/loader/src/coop/story_glue.cpp`, which drives `StorySync` ([[Co-op Network#story-sync-design]]). Settings key: `story=0` turns it off (on by default with `role=` and `sync`). Log lines start with `coop: story:`. The status line shows the story state first (`spectating until Billy joins`, `holding for Demo 2`, `Movie 3`, `skip voted`, `waiting for the other player`).
+
+**How the events were reached** (no F5 warps; the bot's `Teleport`, `SetFlag` and `SetInvincible` on A only): A opens the tr07 east door (T02 needs Flag 2: bot `SetFlag 2`, then `Teleport` in front of it and `F`) → tr08 T11 plays **Demo 2** (meeting Billy). The west door (T01) → tr06 T08 plays **Movie 2**. From tr08, a teleport onto the stairs (T04 zone 3) → tr0f:0. In tr0f a teleport into zone 3 (world `(6975, 250, 190)`) → T04 **Movie 3** (Marcus). Then into zone 4 (world `(6688, 250, 40)`) → **T06, the join**: Flag 99, **Movie 4**, `SubMove 0`, `ChPosSet`, Flag 48, `TraceOn`, Flag 64 (the rooms become `tr21`/`tr1f`), **Demo 26**, `item_get 32,30`, `AfterDemoNC`, then the Player's Manual 2 pickup. The harness is `M:\re0-scratch\coop-m6.ps1` (`Restart-M6`, `Door-Tr06`, `Door-Tr08`, `Route-M6`).
+
+**What works**
+
+| | Result | Evidence |
+|---|---|---|
+| New game, guest spectates | The guest joins A's new game in tr07 before Billy is in the story. Its controlled unit is Rebecca, driven from A's `PlayerState` (`cPlayerThink` slot `0xCCBBFC` → `0x5077E0` is hooked: the spectated character's position, yaw and motion are written instead of input). Its own input is ignored, and its camera follows Rebecca. B follows A's room: a warp once A's room has been stable for 1 s, at most every 3 s, and never during an event. Roles on both: `Rebecca play, Billy spectate (split 1, ends at 2)`. While spectating, B starts no triggers of its own (`TriggerAuthority::SetPassive`) and only replays A's. | ![](images/coop/m6-spectate-tr07.jpg) |
+| Movie 2 (`tr06` T08, `PlayMovie`) | A's script holds at the op until B is ready. B arrives a moment later, replays T08 after its room load, and holds too. Then both are released together. Timings: A held 250 ms, B 17 ms. Both show the same subtitle. | ![](images/coop/m6-tr06-movie2-a.jpg) |
+| Demo 2 (`tr08` T11, `Demo_Start`) | Through the real door on A: `Demo 2 in tr08 (script tr08 T11 @0x84F) held` on both, released together (A held 33 ms, B 16–17 ms). At the end each PC waits for the other (end barrier), and both are released 16–17 ms apart. No crash on B. | ![](images/coop/m6-tr08-demo2-mid.jpg) |
+| Movie 3, Movie 4, Demo 26 (`tr0f`) | All three are held and released together the same way. B (spectating, following A) replays T04/T06 from A. | ![](images/coop/m6-tr0f-movie3.jpg) ![](images/coop/m6-tr0f-demo26.jpg) |
+| Billy joins | `TraceOn` in the join script is SpectateEnd: roles `Play/Play`. On B: `swapPlayer(2)`, then `Billy plays again`. On both: `partner is now the network puppet`. `SubMove` runs on both PCs (it brings the partner unit into the room for the first time), and the network moves the puppet the next frame. After the manual pickup, each player controls their own character in `tr21`. | ![](images/coop/m6-route-joined.jpg) |
+| No event twice | `item_get` / `item_sub` / `Sub_GetItem` / `ItemPut` are skipped in a **replayed** script (`skipped here: the other player's run gives it`), because the item comes through the shared bags. Before this fix T06's `item_get 32,30` gave Rebecca's handgun ammo twice. After it the bags agree on both PCs: Rebecca 32×60 (30 + 30, once), Billy 32×15. | `Bags` in the route log |
+| Action trigger on B | Billy examines the table in `tr21` (tr0f T08, type 2): it runs on B (`runs here; sent`). A logs `not replayed: an action (its effects come by state sync)`, and the message shows only on B. | ![](images/coop/m6-tr21-B-examine.jpg) |
+| Automatic trigger on the owner only | tr0f T04 (type 14, Movie 3) runs on A, the room owner. On B: `suppressed here: room owner … runs it`, then replayed from A once B is in the room. Automatic triggers whose condition stays true (the game starts them every frame and the script exits at once) are sent once per dedupe window (1 s), not every frame. | `coop: story:` log |
+| Skip vote | During a synced Demo or Movie, **Esc is a vote, not a skip**. The keyboard goes through the DirectInput hooks (`GetDeviceState`, `GetDeviceData`), and Esc is held back from the game. The status line shows `skip voted` here and `Esc: skip too` on the other PC. Once both have voted (or the host alone for 5 s), the host releases Skip, and each PC presses Esc itself for 150 ms. Demo 2, guest first: B voted at +2.8 s and nothing happened (3.6 s), then A voted, and both skipped within 17 ms. The end barrier released 16 ms apart. Demo 2, host alone: the skip passed 5.0 s after A's vote, on both PCs. | ![](images/coop/m6-skipvote-guest-voted.jpg) ![](images/coop/m6-skipvote-both-skipped.jpg) ![](images/coop/m6-skipvote-host-waiting.jpg) |
+
+**How it works** (`story_glue.cpp`)
+
+* **Triggers**: the three calls of the trigger start `0x57F800` (`0x567F9C`, `0x56818E`, `0x56852B`; `__thiscall(sTrigger*, room, index, type)`, `ret 0xC`, returns the thread or 0) go to a hook that asks `TriggerAuthority`. The record (`0x57FD70`: `+0` type, `+0xC` subject) gives the class. Suppress returns 0. A received `TriggerFired` waits in a queue until this PC is in that room and playable (at most 5 s). It then goes through the original `0x57F800`, and the thread it returns is remembered as a **replay thread**. While replays are pending, the shared-state inbox (M2) waits: the replayed script must test its flags before the host's flag changes arrive.
+* **Events**: the op table (`0xCD57D8`, 314 × `{handler, signature, name}`) entries of `Demo_Start` (0xE3, `0x571890`) and `PlayMovie` (0xB7, `0x56E180`) are replaced. At the op's first call (thread `+0x38` step 0), `EventBarrier::OnLocalOp` decides: Hold returns 0, SkipOp advances the pc, and Run calls the original. The event key uses the room of the script's thread (`+0x4`). When the pc moves past the op, the hook calls `OnLocalEnd`. While that is true, the pc is put back on the op and the step is set to a marker (`0x7E570E5D`), so the script waits there until End. The player is paused with `sGameState+0x50` bit `0x2` while `ShouldHold()`.
+* **Direct playback** (this PC has no script at the op): the original handler runs on a private `0x88`-byte thread whose script is `00 <op> <id hi> <id lo>`, on playable frames only. When the handler returns 1, that's `OnLocalEnd`.
+* **Splits**: the 11 split ops (`CharChange` 0x7E, `CharChangeNC` 0x7F, `CharChange2` 0x80, `SubAreaCheck` 0x83, `TraceOff` 0x84, `TraceOn` 0x85, `TraceCheck` 0x86, `TimeAttack` 0x90, `TimeAttackEnd` 0x91, `SubMove` 0x94, `SubDelete` 0xCE) go through `SplitPolicy`. A result is written to thread `+0x30` (float) and the op advances (`pc += 2 + 0x57CC10(signature)`). `endScript` clears the thread's active byte. Skip advances. `SubMove` runs whenever a partner unit exists.
+* **Spectating**: the spectator's controlled unit is the other player's character. The `cPlayerThink` vtable `0xCCBBE8` slot `+0x14` (`0x5077E0`) is hooked: for the spectated unit, its position, yaw and motion come from the `PlayerState`, and the think doesn't run. The partner's AI runs as usual. The PlayerState carries `kStateSpectating` (`0x20`), so the other PC doesn't drive its own puppet from it.
+* **Game over**: the local death of `sync_glue.cpp` goes to `GameOverPolicy::OnLocalDeath` first, and a received `GameOver` to `OnRemoteGameOver`.
+
+**Not done / known problems**
+
+* **Splits 3–11 not tried in game.** Only split 1 (spectate) and split 2 (the join) ran. A split from the Hall saves (slots 4/5) wasn't tried. `endScript` (a `CharChange2` that forces a character) is untested.
+* **Shared death not re-tested with story on.** The bot's `SetHp 0` doesn't kill. The code path is the M5 one plus `GameOverPolicy`.
+* **Warped into a demo room**: a PC warped (not walked) into `tr08` while Demo 2 plays gets no script copy and plays the demo **directly**. Billy's unit is then created without `PlayerEquip` (that op is in T11's script), and B asserted at `ResourcePtr.h:181` (from `0x50DFFB`). Through the real door the script is replayed and there's no crash. Next step: run the event's `PlayerEquip` after a direct playback, or pull through the door instead of a warp.
+* The skip vote is **keyboard Esc only**. A gamepad's skip button still skips locally, and then the other PC continues after the 15 s end timeout. The pressed Esc reaches a background window only through the bot's focus override (`sApp+0x2551`). Without the bot, an alt-tabbed player skips when the window is focused again.
+* While spectating, the guest's status line is cut at 64 columns (`spectating until Billy joins, Demo 2, Esc: s…`).
+* Some triggers start every frame while their condition holds, and the script exits at once (tr08 T10/T11 after Demo 2). Each is still sent once a second. That's harmless, because the replay's script exits too, but it's network noise.
+* After the join, A once logged `our change to Billy's bag (proposal 2) was rejected by its owner`, and a few flag/room mismatches showed on B. The shared-state blocks healed them.
+* The trigger type table was fixed after the run: **type 12 is "the room's p1-th enemy is dead"** (`0x564D00`), shared state, so it's RoomAuto now, not Local. tr0f T05 (Marcus dead → the join) would otherwise run on both PCs. The run above joined through T06.
 
 ## Open questions (need the game)
 

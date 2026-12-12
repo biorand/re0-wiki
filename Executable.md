@@ -469,6 +469,27 @@ Used by the enemy glue (`src/loader/src/coop/enemy_glue.cpp`). Results: [[Co-op#
 | enemy `+0x6810` | Velocity (`float[4]`); zeroed on puppets |
 | `sArrange` node `+0x0C` | Record type = chara id of the unit with that arrange slot; enemies `0x10..0x6F` except `0x3B` |
 
+### Co-op M6, checked in game (Jan 28 2025)
+
+Used by the story glue (`src/loader/src/coop/story_glue.cpp`). Results: [[Co-op#m6-story]].
+
+| Address / Offset | What |
+|---|---|
+| `0x57F800` | Trigger start `__thiscall(sTrigger*, room, index, type)` `ret 0xC` → the script thread or 0. Called from `0x567F9C`, `0x56818E`, `0x56852B` (the three `E8` sites hooked). `room` is the scene's base room (`scene+8`) |
+| `0x57F840` | `__thiscall(sTrigger*, room, index)` `ret 8` → the thread already running that trigger, or 0 |
+| `0x57FD70` | `__thiscall(sTrigger*, room, index)` `ret 8` → trigger record: `+0` condition type, `+0x0C` subject |
+| `*0xDCBEBC + 0x114` | 8 script threads, `0x88` each: `+0` active byte, `+4` room, `+8` script, `+0xC` pc, `+0x30` float result, `+0x34` i16 trigger index, `+0x38` op step (0 = first call) |
+| `0xCD57D8` | Op table, 314 × 12 bytes `{cdecl int handler(thread*), arg signature, name}`. A handler returns 0 to run again next frame. The next op is at `pc + 2 + 0x57CC10(signature)`; `0x57CCC0(thread, out...)` reads the big-endian args |
+| `0x571890` / `0x56E180` | `Demo_Start` (op `0xE3`) / `PlayMovie` (op `0xB7`, args `U2U1`). The handler returns 1 only after the demo/movie phase. Run on a private thread with the script `00 <op> <id hi> <id lo>`, it plays the event without its room script |
+| ops `0x7E 0x7F 0x80 0x83 0x84 0x85 0x86 0x90 0x91 0x94 0xCE` | `CharChange`, `CharChangeNC`, `CharChange2`, `SubAreaCheck`, `TraceOff`, `TraceOn`, `TraceCheck`, `TimeAttack`, `TimeAttackEnd`, `SubMove`, `SubDelete`: the split ops hooked in the table |
+| ops `0x3C 0x3F 0x79 0xBF` | `item_get`, `item_sub`, `Sub_GetItem`, `ItemPut`: skipped in a replayed script |
+| `sGameState` (`*0xDCBE9C`) `+0x50` | Flags; bit `0x2` = player pause (set while a co-op event holds). `+0x54` is written only at `0x4052B5` (0) and `0x4FD143` (1, in `pl_damage`): not a cutscene skip flag |
+| `0xCCBBE8 + 0x14` | `cPlayerThink` vtable slot → `0x5077E0` `__thiscall(think, unit)` `ret 4`: hooked so a spectator's unit is driven from the network |
+| `sApp` (`*0xE2D82C`) `+0x2551` | Window focused (u8), checked by `sKeyboard::move` (`0x807A76`); the keyboard isn't read while 0 |
+| condition `0x564620` (type 6) | Scene `+0x10` (the active camera cut) == p1 |
+| condition `0x564D00` (type 12) | The room's p1-th enemy record (types `0x10..0x6F` except `0x3B`) is dead |
+| condition `0x564200` / `0x564F40` (types 4 / 14) | The subject / either character is in b-zone p1 (`unit+0x16E0`); level-triggered |
+
 ### Puppet weapons, collision and enemy puppets (static)
 
 Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-static]].
