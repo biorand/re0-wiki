@@ -7,7 +7,8 @@ Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `src/loader/sr
 * An RE1HD paper panel with 8 rows of icon, name and count covers the box window (the left window), with a `PAGE n / m` label and page arrows. The player's bag, the item commands and the message bar stay in view.
 * The list holds the box's items in slot order, a page at a time. The name under the box window's cursor is yellow. Items in the box window (the 6 slots the game shows) are white, the rest grey. With the cursor on an empty slot after the last item, a `- - -` row shows where a deposit goes.
 * In the box window, Up and Down move one item, and Left and Right turn a page (8 items).
-* Deposits, withdrawals and swaps stay the game's exchange. The list redraws after each one.
+* Deposits, withdrawals and swaps stay the game's exchange. The list redraws after each one. Each frame, the list's unit also reads the box window's six slots. A change the game made there without an organize pass shows once it has held for two frames, because the main thread writes the window while the unit moves.
+* Known: the highlight follows the box window's cursor even while the player's cursor is in their own bag. The mouse can still pick the box window's slots under the panel.
 * The list needs RE1HD's files. With `RE1HD_GAME_DIR` set, `biorand-re0 generate` adds them to seeds with either item box. The beta agent never does (see `tools/README.md`). Without them, the game's own box window shows.
 
 ## GUI files
@@ -119,6 +120,11 @@ The unit is created where the inventory manager (`[0xDCEBD0]`, setup `0x5D7C60`)
 | class vtables: cGUIObjMessage `0xD26218` (size `0x160`), cGUIObjTexture newInstance `0x893210` (size `0x110`) | |
 
 The sequences animate the panel's position, so the loader sets `PosX`/`PosY` again every frame: 182 left and 16 up from the file's positions. A zero `mTextureRect` draws nothing, which is how an empty row hides its icon.
+
+## Code layout
+
+* `itembox_list.h` (unit tested in `test/itembox_test.cpp`): `RowsOf` (the rows of the box's slots with the window laid over them), `RowOfSlot`, `TurnPage` (where a page turn puts the window's top and cursor).
+* `itemboxscreen.cpp`: the unit. `Available()` is true once the GUI is bound and nothing failed. Before that, the keys are the game's. A fault while drawing hides the list and turns it off for the session.
 
 ## Keys
 
