@@ -66,11 +66,11 @@ Installing a seed (extract into the game folder, overwrite) replaces `mods\biora
 |-----------------|------|
 | `nativePC\<path>` | Replaces `<game>\nativePC\<path>` (whole files, e.g. `nativePC\arc\arrange\loctbl.arc`, `nativePC\arc\scene\tr02.arc`). |
 | `patches.dat` | [Memory patches](#memory-patches). |
-| `start.ini` | [Seed start room](#seed-start-room-startini). |
-| `seed.ini` | Loader settings of the seed: the item box (`item_box`, `allow_leave`), see [[Item Box]]. |
-| anything else | Ignored by the loader. A seed has `biorand-re0.json` (seed, config, version) and `log.txt` (spoiler log) here. |
+| `mod.ini` | [The mod's name, description and loader settings](#modini) ([#147](https://github.com/biorand/re0/issues/147)). |
+| `start.ini`, `seed.ini` | Seeds made before #147 only: the start room and the item box settings, now in `mod.ini`. Still read when no `mod.ini` sets those keys (so `verify-seed.ps1` can run an old beta seed with a new loader). |
+| anything else | Ignored by the loader. A seed has `config.json` (seed, profile, config, version; `biorand-re0.json` before #147) and `log.txt` (spoiler log, with a header: version, generation time, seed, changed options) here. |
 
-**Load order.** Mods load in name order: case-insensitive (ASCII), with names that differ only in case ordered ordinally, so the order never depends on the file system. A later mod wins on the same file, and every such conflict is logged: `mods: conflict: nativePC\arc\x.arc is in a.zip and b; using b`. This applies to `patches.dat` and `start.ini` too: only the last mod's file is used, they are not merged. A zip and a folder with the same base name are two mods (`biorand` sorts before `biorand.zip`).
+**Load order.** Mods load in name order: case-insensitive (ASCII), with names that differ only in case ordered ordinally, so the order never depends on the file system. A later mod wins on the same file, and every such conflict is logged: `mods: conflict: nativePC\arc\x.arc is in a.zip and b; using b`. This applies to `patches.dat` too: only the last mod's file is used. `mod.ini` files are merged instead, key by key (see [mod.ini](#modini)). A zip and a folder with the same base name are two mods (`biorand` sorts before `biorand.zip`).
 
 **Zip mods** are extracted to `<game>\mods\.cache\<zip name without .zip>\` and used from there. The cache has a stamp file, `.biorand-cache`, with the zip's size, modified time and a CRC-32 of its central directory (which holds every entry's name, sizes and CRC), plus a cache format version; the cache is rebuilt whenever any of them changes. The CRC matters for seeds: extracting a seed zip gives every `mods\biorand.zip` the same modified time (the seed zip's entries carry a fixed time so the same seed gives the same zip), so two seeds of the same size would otherwise look alike. The stamp is written last, so an extraction that was cut short is redone at the next start. Cache folders of zips that are gone are deleted. Supported: one-disk zips with stored (0) and deflate (8) entries, UTF-8 or code page 437 names, data descriptors. Not supported: zip64, encryption, other methods. Every entry is CRC-checked. Entry names that could land outside the cache or alias another name on Windows (absolute paths, drive letters, `:`, empty, `.` or `..` segments, `<>"|?*` and control characters, segments ending in `.` or space, device names such as `CON` or `NUL`) are skipped with a warning. Any other error (bad zip, CRC mismatch, write failure) drops that mod (logged as `mods: error: ...`) and deletes its partial cache. Limits: 1 GiB per zip, 512 MiB per entry, 4 GiB per zip in total, 100,000 files per mod. The cache needs a writable game folder.
 
@@ -189,22 +189,42 @@ Other addresses (Jan 28 2025):
 * `sPlayer*` at `0xDCBF3C`. The focused player is at `+0x2C`, and its position (`float[3]`) is at player `+0x40`. The position is in world units: an arrange (`.loc2`) record's position plus a per-room offset. In `tr05` that offset is about `x + 2667`, with `z` unchanged. The partner is at `sPlayer+0x3C` (0 when alone). The player's rotation is a quaternion `(x, y, z, w)` at player `+0x50`: heading `yaw = 2·atan2(y, w)`, and **W** moves along `(sin yaw, cos yaw)` in `(x, z)`; **A** raises the heading, **D** lowers it. Verified while testing doors ([#32](https://github.com/biorand/re0/issues/32)).
 * Room phase while playing: `*(int*)(sRoomControl+0xCC)` is `1` (Main); it changes to `4` as soon as a door is opened, before `room load:` is logged. Useful to detect that a door started.
 
-## Seed start room (`start.ini`)
+## `mod.ini`
 
-The door randomizer ([[Graph Design]] § Door randomization) writes `start.ini` at the root of the mod (`mods/biorand.zip`):
+Every mod may have a `mod.ini` at its root ([#147](https://github.com/biorand/re0/issues/147)): what the loader needs to know about the mod. A seed's looks like this:
 
+```ini
+# BioRand: what the loader needs to know about this mod (see the Loader wiki page)
+name=BioRand RE0 seed 5
+description=Resident Evil 0 randomizer seed 5, BioRand cc3c1aa
+start=sh03:0
+partner=0
+partner_join=pl21:1
+item_box=typewriter
+allow_leave=0
 ```
-# BioRand: where a new game starts (door randomizer)
-start=<room>:<entry>
-```
 
-`start.ini` is part of a seed, not a debug option. The loader reads it from the mods (the last mod in load order that has one, logged as `start: start.ini from <mod>`) at startup, whether or not `biorand-debug.ini` exists (`LoadStartConfig` in `room.cpp`). On a new game, it does the following:
+* Format: `key=value` lines. Blank lines, lines without `=` and lines starting with `#`, `;` or `[` are skipped; keys are case-insensitive; spaces around keys and values are trimmed; a UTF-8 BOM is skipped; a key given twice keeps its last value. `ParseIni` in `mod_format.h`, unit-tested in `mod_format_test.cpp`. At most 64 KiB is read.
+* `name`, `description`: describe that mod only and are logged at startup (`mods: biorand.zip: name "BioRand RE0 seed 5"`, then the description). A mod without `mod.ini`, or without `name`, still loads and is named after its file or folder (`biorand` for `biorand.zip`; logged with `(no mod.ini)`).
+* Every other key is a loader setting. Settings are merged over all mods in load order: each key comes from the last mod whose `mod.ini` has it (`ModSettings`, `FindModSetting` in `mods.cpp`). So a later mod can change one setting without repeating the others.
+
+| Key | Written by | Read by |
+|-----|------------|---------|
+| `start=<room>:<entry>` | door randomizer | [Seed start room](#seed-start-room) |
+| `partner=0\|1`, `partner_join=<room>:<entry>` | door randomizer, Solo ([#164](https://github.com/biorand/re0/issues/164)) | [Solo](#solo-partner0-partner_join) |
+| `item_box=none\|typewriter\|box`, `allow_leave=0\|1` | item box | [[Item Box]] § Settings |
+
+The generator always writes `name` and `description` (`Re0Randomizer.CreateModIni`), and the other keys only when the seed uses them. Before #147 the start keys were in `start.ini` and the item box keys in `seed.ini`; when no `mod.ini` sets any start key (or item box key) the loader still reads that old file, logged as `start: start.ini from <mod> (a seed made before mod.ini)`.
+
+## Seed start room
+
+The door randomizer ([[Graph Design]] § Door randomization) writes `start=<room>:<entry>` to the mod's [`mod.ini`](#modini) (`start.ini` before #147). It is part of a seed, not a debug option. The loader reads it from the mods (logged as `start: start from the mod.ini of <mod>`) at startup, whether or not `biorand-debug.ini` exists (`LoadStartConfig` in `room.cpp`). On a new game, it does the following:
 1. When the player can play in `tr07` (the New Game room) for 1 s, it warps to `pl0f:0`. The entry event there (the plant rejoin) brings Billy into the party.
 2. When the player can play in `pl0f` for 1 s, it warps to the start room.
 
 ### Solo (`partner=0`, `partner_join`)
 
-A Solo seed ([[Graph Design]] § Door randomization, `doors/mode`, [#164](https://github.com/biorand/re0/issues/164)) adds two lines:
+A Solo seed ([[Graph Design]] § Door randomization, `doors/mode`, [#164](https://github.com/biorand/re0/issues/164)) adds two lines to `mod.ini`:
 
 ```
 partner=0
@@ -217,7 +237,7 @@ partner_join=<room>:<entry>
 * The rejoin event in `pl0f` plays before the player is back: about 50 s from `pl21` to `pl21` (seed 5, `doors/rooms-percent` 50, F9 debug warp to `pl21:1`; checked in game on Windows, Billy and Rebecca together at `pl21:1` afterwards).
 * `partner=1` (the default) keeps the Co-op behaviour. `partner_join` is ignored unless `partner=0`.
 
-Both warps use the same mechanism as the debug warp (see "How the warp works"). Without `start.ini`, nothing changes. Log lines start with `start:`.
+Both warps use the same mechanism as the debug warp (see "How the warp works"). Without a `start` setting, nothing changes. Log lines start with `start:`.
 
 Step 1 runs every time `tr07` becomes playable, including after a debug or bot warp into `tr07`, so with a door-randomized seed installed a door sweep of `tr07` arrives in `pl0f:0` instead of the door's target (`OnStartRoom`, `room.cpp:363`; seen on Windows with seed 12401, [#124](https://github.com/biorand/re0/pull/124#issuecomment-7602222691)).
 

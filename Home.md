@@ -30,7 +30,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Graph Design]] | Map / key-item graph schema (incl. Billy/Rebecca) |
 | [[Billy and Rebecca Splits]] | Billy/Rebecca split & rejoin points, character-only actions, item transfer limits |
 | [[Item IDs]] | Item ID table |
-| [[Item Box]] | The item box at typewriters (#129): settings, `seed.ini`, hook addresses, `commonmsg` GMD patch, re0box-compatible `IBOX` save data |
+| [[Item Box]] | The item box at typewriters (#129): settings (`mod.ini`), hook addresses, `commonmsg` GMD patch, re0box-compatible `IBOX` save data |
 | [[Item Box Model]] | The RE1HD item box model in RE0 rooms (#132): RE1HD file compatibility, obstacle models (`na<n>`), material file rebuild |
 | [[Debug Menu]] | The loader's in-game debug menu (F5): room jump, save, invincibility, inventory; entry points (#71) |
 | [[Bot Channel]] | Loader named-pipe bot channel (`biorand-debug.ini` `bot=1`), binary snapshot/input protocol, C# & PowerShell clients (#95) |

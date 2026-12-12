@@ -145,7 +145,7 @@ Fixed keys use group bits too, above the split side bits. With `S` splits, bit `
 1. **Key randomizer**: `KeyGraph.Build(map)` (validates the map first), then `graph.GenerateRoute(seed, RouteFinderOptions)`. It fails with `RandomizerUserException` after 1000 dead ends, if not all nodes are visited, or if `RouteSolver` reports a possible softlock. Output: key placements in route order.
 2. **Item randomizer** (classic `ItemRandomizer`): one weapon per enabled weapon group, skipping groups already in a starting inventory. The rest is ammo, health and ink by distribution weight, with ammo only for weapons that are placed or in an inventory, stack sizes from config, and anything left empty. Optional locations come last.
 3. **Enemy randomizer**: in-place type changes of the vanilla Normal enemy records (see [Enemy randomizer](#enemy-randomizer)). With `enemies/count/enabled` on, the enemy count stage then removes some records in place and appends new ones at the end of room blocks (see [Enemy count](#enemy-count)).
-4. Output: placements (`location → item ID, count`), enemy edits, and a spoiler log (`biorand/log.txt` in the zip, plus `biorand-re0-<seed>-log.html`).
+4. Output: placements (`location → item ID, count`), enemy edits, and a spoiler log (`log.txt` in the mod, under a header with the version, generation time, seed and changed options since [#147](https://github.com/biorand/re0/issues/147), plus `biorand-re0-<seed>-log.html`).
 5. **Mod builder** (`src/BioRand.RE0/Mod`): every non-fixed placement becomes an in-place edit (item id and amount) of its `0x71` record in `arrange\loctbl0100`; the location id is the record's index in its room's block. Empty locations get entity type 0. Enemy edits change type, state and param in place. Items and enemy type edits never add or remove records. The only records that are added are enemies of the enemy count option (`ArrangeAddition`, appended at the end of a room's block, so every record already in a room keeps its index; see [[Enemy Count]] for why saves stay safe). Easy and Hard are left untouched. The edited `loctbl.arc` goes to `biorand/arc/arrange/loctbl.arc` in `biorand-re0-<seed>.zip`, next to `dinput8.dll`. Further `.loc2` changes plug in as more `ArrangeEdit`s.
 
 Seeds are derived per stage (`door`, `key`, `item`, `enemy`) with a stable hash, so changing item or enemy options does not move keys. With door randomization off (the default) the door stage does not run, and keys, items, enemies and the spoiler log are the same as without it.
@@ -282,7 +282,7 @@ Off by default; the switch and the room percentage are a "Doors" group on the Ge
 | Key | Default | |
 |-----|---------|-|
 | `doors/randomize` | `false` | Turns door randomization on. |
-| `doors/mode` | `Coop` | `Coop` or `Solo` ([#164](https://github.com/biorand/re0/issues/164); case is ignored, anything else is Coop). Solo: Rebecca alone. The pool leaves out rooms with a `character(billy)` requirement (doors, items, flags: dm07, dm09, dm0a, sh10, sh1a), except the end piece (`DoorPool.EndPiece`: pl17, pl18, pl20, pl21), whose doors need both. Billy's join room in the seed's map is the end piece's entrance, so keys are routed with him there, and `start.ini` gets `partner=0` and `partner_join=<room>:<entry>` ([[Loader]] § Solo). The spoiler log adds `Mode: Solo (...)` to the Doors section. (Before #101 a `doors/mode` existed with another meaning: Billy stayed and only the room choice changed.) |
+| `doors/mode` | `Coop` | `Coop` or `Solo` ([#164](https://github.com/biorand/re0/issues/164); case is ignored, anything else is Coop). Solo: Rebecca alone. The pool leaves out rooms with a `character(billy)` requirement (doors, items, flags: dm07, dm09, dm0a, sh10, sh1a), except the end piece (`DoorPool.EndPiece`: pl17, pl18, pl20, pl21), whose doors need both. Billy's join room in the seed's map is the end piece's entrance, so keys are routed with him there, and the mod's `mod.ini` gets `partner=0` and `partner_join=<room>:<entry>` ([[Loader]] § Solo). The spoiler log adds `Mode: Solo (...)` to the Doors section. (Before #101 a `doors/mode` existed with another meaning: Billy stayed and only the room choice changed.) |
 | `doors/rooms-percent` | `100` | How many rooms are in the seed, as a percentage (0–100, step 1) of the pool's rooms; `DoorRandomizerOptions.RoomFraction` is the value / 100. `0` is the smallest seed: the start, the end and 4 hubs. `100` uses as many rooms as the free doors can connect (about 22–24 of the 47). Before [#161](https://github.com/biorand/re0/issues/161) this was `doors/rooms`, a fraction 0–1; a profile that still sets that key gets the default. Room counts below use the fraction. |
 
 With `doors/randomize` off, the door stage doesn't run. The game files in the zip, the spoiler log and the spoiler JSON are byte-identical to a build without door randomization, apart from the build version. (The old `doors/mode` was removed with this design; [#164](https://github.com/biorand/re0/issues/164) brought `doors/mode` back as Coop/Solo, see the table.)
@@ -340,7 +340,7 @@ Room counts (200 seeds each): `doors/rooms` 0 → 9–12 rooms (average 9.6), 0.
 
 ### Start warp
 
-When door randomization is on, the mod has `biorand/start.ini` (`start=<room>:<entry>`). On a new game, when the player reaches `tr07`, the loader warps to `pl0f:0`. The entry event there (the plant rejoin) brings Billy into the party. The loader then warps to the start room (entry 0). See [[Loader]].
+When door randomization is on, the mod's `mod.ini` has `start=<room>:<entry>` (`biorand/start.ini` before [#147](https://github.com/biorand/re0/issues/147)). On a new game, when the player reaches `tr07`, the loader warps to `pl0f:0`. The entry event there (the plant rejoin) brings Billy into the party. The loader then warps to the start room (entry 0). See [[Loader]].
 
 ### Patching
 
@@ -378,13 +378,13 @@ These tests are in `DoorRandomizerTests`, `DoorScriptPatcherTests`, `DoorGameDat
 * **Generation.**
   * Layouts are deterministic and vary, and so does the start room.
   * The room count rises with `doors/rooms`.
-  * The spoiler logs and `start.ini` are written.
+  * The spoiler logs and the start room (`start.ini` then; the `start` line of `mod.ini` since #147) are written.
   * With door randomization off, keys, items, enemies and spoiler logs are unchanged.
 * **With game data.**
   * The door table matches every script.
   * Every slot can be retargeted and sealed in its real script, and it runs no cutscene or partner opcode.
   * Patched archives only change door targets and sealed triggers.
-  * The spoiler JSON matches the patched archives, and the mod has `start.ini`.
+  * The spoiler JSON matches the patched archives, and the mod has a start room (`start.ini` then; `mod.ini` since #147).
 
 ### Verified in game
 
