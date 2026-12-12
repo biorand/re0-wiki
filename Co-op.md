@@ -1037,6 +1037,8 @@ In co-op each PC scans its own player's room, with its own character as "control
 | `PlayMovie` | `0x56E180` | Flag bits `0x2`, `0x8` (and `0x800`), BGM fade, then the movie phase |
 | `EventExec` | `0x5714C0` | Forks a script thread (no wait) |
 
+The co-op design built on these hooks (trigger authority, event barrier, splits, game over) is in [[Co-op Network#story-sync-design]].
+
 Script op handlers return 0 to yield: the same op runs again the next frame. So **a hold is a hook at the handler entry**: until the other PC reports ready, return 0 without calling the original. *(inferred)* That's safe at the first call of `Demo_Start`/`PlayMovie`: their state is in the thread (`+0x38` step), which stays 0. Broadcast `(room, demo id)` from the same hook when the original first runs. The other PC then holds its own player (game-state bit 1 is the global player pause that the ops set) and doesn't run the demo's game-state changes twice. Which PC plays the demo, or both, is a design choice for M6.
 
 ## In-game results (Jan 28 2025)

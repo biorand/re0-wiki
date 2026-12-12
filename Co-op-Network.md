@@ -436,3 +436,108 @@ es.SendShot(shot, out);
 **Tests** (`coop_enemy_test`): every message round-trips, refuses truncated and padded payloads, NaN, bad slots and routines; batch splitting for 0..130 enemies (each part ≤ 1172 bytes and accepted by `Connection::QueueUnreliable`); the routing table; interpolation (lerp, yaw across ±π, frame only within one motion, hold, stale samples, offset creep); two peers over `net::Connection` with 0% and 20% loss + 30 ms jitter: 30 enemies (3 parts) followed within 116–128 ms, HP/variant from the owner, roster compare, guest hits applied once and acked, PlayerHit/Grab once, 5 shots replayed, a kill reported once; a spawn mismatch (missing, extra, other type) and a child created later; the host leaving mid-fight with a hit in flight (applied once, the guest takes over from the hand-off); the host walking into the guest's room (waits, takes over, the guest's rolls win, the guest's units become puppets); the hand-off timeout, a hand-off received early, and a disconnect.
 
 **Open:** whether the glue can tell the puppet's projectile (chara `0x72`) from the local one's at `+0x8C` before the shooter is set; the sub numbers of attack/grab subs per class (a takeover mid-grab restarts the sub rather than going to sub 0); what the leech's grab release `0x49A6D0` does on a puppet leech.
+
+## Story sync (design)
+
+Room scripts, cutscenes, story splits and game over for [#139](https://github.com/biorand/re0/issues/139) M6 (Plan tasks 31–36). Code: `src/loader/src/coop/story_format.h` (messages), `story_sync.h` (`TriggerAuthority`, `EventBarrier`, `SplitPolicy` + the split table, `GameOverPolicy`, and `StorySync`, which holds all four); test `coop_story_test`. It's pure C++ like the state sync. The glue hooks the trigger start, the event ops and the split ops, asks what to do, and does it. The game side is in [[Co-op#story-hooks-static]], and the splits are in [[Billy and Rebecca Splits]] (see its [Co-op policy](Billy-and-Rebecca-Splits#8-co-op-policy) table). **Not wired into the game yet.**
+
+Ids **`0x200`-`0x23F`**, all on the reliable ordered channel. Game over reuses `PlayerDied` / `GameOver` (`0x1D4`/`0x1D5`, [combat](#messages-1)).
+
+### Room scripts (`TriggerAuthority`)
+
+Each PC scans its own player's room (`0x568270`) and treats its own character as "controlled". The glue hooks **`0x57F800(room, index, type)`**, and asks only when `0x57F840` says the trigger isn't running yet. The trigger's class comes from its condition type (`ClassifyTrigger`, a table) and its subject (`+0x0C`). `TriggerConfig::overrides` can set the class of a single `(room, index)`.
+
+| Class | Condition types | Decision |
+|---|---|---|
+| Local | 12 room setup, 18 room load, 35 camera cut, 36 post-door | Every PC runs its own copy and nothing is sent. A player who walks into a room the other player is already in still needs the room set up. |
+| Action | 1 action, 2 examine, 8 item use, 30 hookshot, 31 door | Runs on the presser's PC, which sends `TriggerFired`. |
+| PlayerAuto | 6 entered by entry; 4/5 with subject `0x20000` (controlled) | Runs on the PC of the player it is about, which sends `TriggerFired`. |
+| RoomAuto | all other types (11 flags, 14/15 either character, 25 enemies, 26/27/34/40 objects, 10/17 pickups, 37, partner-subject 4/5, …) | Runs on the **room owner** ([Room ownership](#room-ownership)), which sends `TriggerFired`. The other PC returns 0 (Suppress). |
+
+**Replay:** a PC that receives `TriggerFired` while its player is in that room runs it once: `Replay` → the glue calls `0x57F800` through the hook, and the hook answers `RunLocal` once without sending anything. An armed replay expires after one frame. The receiver ignores it if its player is elsewhere (state sync carries the effects), if the `seq` is old, or if it ran the same `(room, index)` itself within the **dedupe window (1 s)**. In that last case both PCs fired it at once (both walked into the zone, or an ownership race), so each runs it once. While a replay of `(room, index)` is recent, the local scanner's own hit on it is suppressed. **Ordering:** after a `Replay`, the glue applies the rest of that frame's received messages in the next frame. The flag changes the peer's run made come after `TriggerFired` on the ordered channel, and the replayed script must start before them, or it would take different branches.
+
+### Cutscenes (`EventBarrier`)
+
+The host coordinates. Per kind (`PolicyOf`): **Demo** and **Movie** hold both PCs, pull the other player in, and have an end barrier. **AfterDemo** is a sync point: both PCs hold, they're released together, and there's no end phase. **EventExec** isn't held and sends nothing, because replayed triggers already run it on both PCs.
+
+1. A script reaches `Demo_Start` / `PlayMovie`. The glue calls `OnLocalOp` at the handler entry, but only while the thread's step (`+0x38`) is 0. **Hold** → return 0, and the op runs again next frame. On the host this creates the event: a serial, then `EventStart`. On the guest it sends a proposal (`EventStart` with serial 0), and the host answers with the event. If both scripts reach the same op at once (same room, id and script position), the guest's proposal joins the host's event.
+2. **Pull:** if the other player isn't in the event's room, the host sends `PullRequest(room, pos, yaw)` to the guest, or pulls itself (`apply.pulls`). The glue warps with `sDoorLoad::request`.
+3. **Ready:** a PC is ready when its own script is held at the op (`Script`), or when it has been in the room for `directGraceMs` (500 ms) without one (`Direct`). The grace is `scriptGraceMs` (5 s) if this PC ran or replayed the event's trigger, because its script copy should arrive. The guest sends `EventReady`.
+4. **Start:** once both PCs are ready, the host sends `EventRelease(Start)` and applies it at the same moment. A held script gets `Run` on its next call. A `Direct` PC gets `apply.playDirect`, and the glue plays the demo or movie itself. If its script reaches the op later, it gets `SkipOp` (return 1 without the original). A PC that was released before it was ready doesn't play the event: it gets `SkipOp`, and the guest sends `EventDone(skipped)`. **Start timeout** 30 s: the host releases without the guest (`timedOut`).
+5. **Skip:** `VoteSkip`, then `SkipVote`. Both votes → `EventRelease(Skip)`. A host vote alone passes after `skipTimeoutMs` (5 s; 0 = both must vote). A guest vote alone never forces a skip. `apply.peerVotes` is for the UI.
+6. **End:** when the op (or the direct playback) finishes, the glue calls `OnLocalEnd`, and while it returns true the player stays paused. The guest sends `EventDone`. Once both are done, the host sends `EventRelease(End)`. **End timeout** 15 s.
+7. **Disconnect:** `EventRelease(Cancel)` locally. Every hold is freed, and from then on everything runs as single-player.
+
+**Two events at once in different rooms:** the host runs one at a time. A guest proposal that arrives while an event is on waits in one slot. A player whose own script is held at another event in another room is **excused**: it isn't pulled and isn't waited for, so it misses the first event. Its own event runs next and pulls the other player. `ShouldHold()` is true while an event waits to start, while this PC waits at the end, or while a local op waits for its turn.
+
+### Story splits (`SplitPolicy`)
+
+`SplitTable()` is data, one row per story op. Each row has the split, the room, the trigger (or any), the op, the co-op action, the role of each character after the op (Play / Spectate / Wait), what ends a spectate, and a note. Rows for a specific `(room, trigger)` come first, then `(room, any)`, then generic rows for any room. The rows are listed in [[Billy and Rebecca Splits#8-co-op-policy]]. `OnLocalOp(room, trigger, op, getFlag, pos, yaw)` returns an outcome:
+
+| Action | Op | What the glue does |
+|---|---|---|
+| KeepOwn | `CharChange`, `CharChange2` | Skips the op: each PC keeps its own character. If the row **forces** a character (for example `dm0b` T5 → Rebecca, whose door goes into the vent), the other character's PC ends its copy of the script there (`endScript`). |
+| Skip | `TraceOff`, `TraceOn`, `SubPause`, `SubContinue` | Skips the op. Two human players have no AI partner to leave behind or call. |
+| PullOther | `SubMove` | Skips the op, because the partner is the other player's own character. If the other player isn't in the room, sends `PullRequest` (reason Split) to its PC. |
+| BothPresent | `SubAreaCheck`, `TraceCheck` | `result` = 1 when both players are in the room. |
+| SpectateBegin | `SubDelete`, new game | The spectator's character is out of play. On the PC that keeps playing, the op runs (it deletes the spectator's puppet). On the spectator's PC it must not run (it would delete the other player's puppet); the glue hides the local character instead. `SpectatorWarp()` gives the room to follow the other player into. |
+| SpectateEnd | `TraceOn` at a rejoin | The spectator plays again. Its PC is already in the room, because it was following. |
+| HostTimer | `TimeAttack`, `TimeAttackEnd` | For now the op runs on each PC. **TODO:** host-owned timers. |
+| EndBoth | `GameOver` | The op runs, and the glue calls `GameOverPolicy::OnLocalGameOverOp`. |
+
+Roles are absolute values. Whichever PC runs a role-changing op sends `SplitDirective(Apply)` with the new roles, so a repeat does no harm. The host sends `SplitDirective(State)` on connect. `FromFlags(getFlag)` rebuilds the roles after a load from flags 98, 121/109/113/108, 178/177, 192/197 and 217/258.
+
+**Spectating** (the cable car problem): from `ch03` T2 (`SubDelete`) to `pl0f` T4, Billy (and his bag) is out of the story while Rebecca goes through `ch05`, `ch0c`, `bt00`..`bt04` and `pl00`..`pl0f`. The Billy player **spectates** for that whole stretch: its PC follows Rebecca room by room and watches her puppet. It plays again at `pl0f` T4 (`TraceOn`, roles Play/Play). The same state covers the start of the game (Billy until `tr0f` T4), the Centurion cage (Rebecca from `sh1d` T15 to T9) and the basement fall (Rebecca from `dm02` T5 to `dm05` T5).
+
+### Game over (`GameOverPolicy`)
+
+Either player dying ends the game for both. `OnLocalDeath` sends `PlayerDied` and `GameOver(PlayerDied, character)`. The other PC gets `StartGameOver` once, and a second death in the same frame does nothing. A script `GameOver` op (for example the basement `Alone` timer) sends `GameOver(PlayerDied, 0)`. On the game over screen the **host's** retry or quit is final, and the guest follows. The guest's own choice reaches the host as `PeerChoice`. After a retry load, call `Reset()`. **TODO:** the host owns the `TimeAttack` timers (brake 3:30, basement 5:00, `pl18` 5:00). Until then each PC runs its own timer, and whichever PC's timer runs out first ends the game.
+
+### Messages
+
+`TriggerFired` `0x200` (16): `0x00` u32 seq (from 1), `0x04` u16 room, `0x06` u8 index, `0x07` u8 type (<45), `0x08` u8 who (Player), `0x09` u8 class (1 Action, 2 PlayerAuto, 3 RoomAuto; Local is never sent), `0x0A` u16, `0x0C` u32 subject (`+0x0C`).
+
+`EventStart` `0x201` (40): `0x00` u32 serial (host's, from 1; 0 = guest proposal), `0x04` u32 proposal (≠0), `0x08` u8 kind (1 Demo, 2 Movie, 3 EventExec, 4 AfterDemo), `0x09` u8 proposer, `0x0A` u16 room, `0x0C` u32 id, `0x10` u32 scriptPos (the event key is kind + room + id + scriptPos), `0x14` u16 triggerRoom (`0xFFFF` unknown), `0x16` u8 triggerIndex, `0x17` u8, `0x18` f32[3] pos, `0x24` f32 yaw (where a pulled player arrives).
+
+`EventReady` `0x202` (8): `0x00` u32 serial, `0x04` u8 who, `0x05` u8 mode (1 Script, 2 Direct), `0x06` u16 room. `EventDone` `0x203` (8): `0x00` u32 serial, `0x04` u8 who, `0x05` u8 skipped, `0x06` u16. `SkipVote` `0x204` (8): `0x00` u32 serial, `0x04` u8 who, `0x05` u8 vote (1 skip, 0 withdraw), `0x06` u16.
+
+`PullRequest` `0x205` (24): `0x00` u32 serial (0 for a split), `0x04` u16 room, `0x06` u8 entry (`0xFF`: use pos), `0x07` u8 reason (1 Event, 2 Split), `0x08` f32[3] pos, `0x14` f32 yaw. The guest accepts an event pull only for its current event. Split pulls go either way.
+
+`EventRelease` `0x206` (8): `0x00` u32 serial, `0x04` u8 phase (1 Start, 2 End, 3 Skip, 4 Cancel), `0x05` u8 flags (bit 0: timed out), `0x06` u16.
+
+`SplitDirective` `0x207` (16): `0x00` u32 seq, `0x04` u8 split (0–11, 20 PuzzleTraceOff, 21 CoopGate), `0x05` u8 op (SplitOp), `0x06` u16 room, `0x08` u8 trigger, `0x09` u8 action (CoopAction), `0x0A` u8 Rebecca's role, `0x0B` u8 Billy's role (0 unchanged, 1 Play, 2 Spectate, 3 Wait), `0x0C` u8 phase (1 Apply, 2 State), `0x0D` u8 endsAt (split), `0x0E` u16.
+
+A message is refused if it is truncated, padded, has a non-finite float, a bad room, kind, player, role or action, or a zero seq/serial.
+
+### Glue API (`StorySync`)
+
+```cpp
+StorySync story({.self = Player::Host, .localCharacter = kRebecca});   // guest: Player::Guest, kBilly
+story.SetConnected(true, out, apply);                // host sends its split state; false frees every hold
+story.Splits().FromFlags(getFlag);                   // new game / after a load
+story.SetRoom(Player::Host, room, nowMs);            // both players, as SyncSession / EnemySync
+// 0x57F800 hook (trigger not running):
+switch (story.Triggers().OnLocalTrigger(room, i, type, trigger->subject, nowMs, out)) { Suppress: return 0; default: original }
+// Demo_Start 0x571890 / PlayMovie 0x56E180 entry, step 0:
+switch (story.Barrier().OnLocalOp({kind, id, room, scriptPos, trigRoom, trigIndex, pos, yaw}, nowMs, out))
+    { Hold: return 0; SkipOp: return 1; Run: original }
+if (eventFinishedHere && story.Barrier().OnLocalEnd(nowMs, out)) keepPlayerPaused();
+story.Barrier().VoteSkip(true, nowMs, out);          // skip button during an event
+// split ops (CharChange2 0x5697D0, TraceOff 0x569E80, SubMove 0x56AE20, SubDelete 0x56FDD0, SubAreaCheck 0x569DA0, ...):
+SplitOutcome o = story.Splits().OnLocalOp(room, trigger, op, getFlag, pos, yaw, out);
+    // !o.runOriginal: return done without it; o.endScript: end the thread; o.result >= 0: the op's value
+// local death (0x5ADCA0 for the local unit): story.GameOver().OnLocalDeath(cause, killer, frame, out);
+// EnemyApply::playerDied / gameOver: story.GameOver().OnRemoteDied(d) / OnRemoteGameOver(g) -> StartGameOver / Retry / Quit
+// every frame:
+for (msg : received) if (IsStoryMessage(msg.type)) story.OnMessage(msg.type, data, size, nowMs, out, apply);
+story.Update(nowMs, out, apply);
+apply.replays     -> 0x57F800 through the hook (then the rest of the received messages next frame)
+apply.pulls       -> sDoorLoad::request(room / pos)
+apply.playDirect  -> play the demo / movie without a script
+apply.releases    -> Skip: skip the playback; Cancel: drop the event
+apply.directives, apply.spectatorWarp, apply.peerVotes
+```
+
+**Tests** (`coop_story_test`): every message round-trips and refuses truncated and padded payloads, NaN, and bad rooms, kinds, players, roles and seqs. The class table. Two peers over a simulated ordered link (40 ms): a Local trigger on both; an Action trigger from each side replayed once (through the hook, with nothing sent); a RoomAuto trigger suppressed on the non-owner and replayed; the guest's own room; a PlayerAuto trigger fired on both at once (no replays); an ownership race, a duplicate seq, an override, replay expiry, disconnect. The barrier with both players in the room (both scripts, released one frame apart, the host waits at the end); crossing proposals (one event); a pull of the guest (the guest plays directly, and its late script copy gets SkipOp); a guest movie that pulls the host; skip by both votes, a guest vote alone (never skips), the host deciding after the timeout, `skipTimeoutMs` 0; start and end timeouts; disconnect before the start and during the end barrier; two events in two rooms (no deadlock, no timeout). The split table: every story split 1–11 has rows, every spectate has an end, and lookups by `(room, trigger)`, `(room, any)` and generic. The policy: the cable car (`CharChange2` ends the Billy PC's copy, `SubDelete` runs only on the Rebecca PC, the spectator follows her, the rejoin in `pl0f`), the brake roles swapped by Flag 109, `SubMove` pulls, `SubAreaCheck`, directives, `FromFlags`. Game over: a death, both dying at once, retry and quit choices, the script op, offline.
+
+**Open (need the game):** whether a script started by `0x57F800` runs its first ops inside that call (if it does, the replay ordering rule isn't needed); whether a demo can be played without its script (`0x549720(demo)` + `requestPhase(10)`) for `playDirect`; a safe way to end a script thread for `endScript`; whether `SubDelete` clears Billy's bag in `sItem`, and how the bag comes back at `pl0f`; where a spectator's character is put when it plays again (the basement: Rebecca in `dm05`); whether the 4 valves in `pl18` fire for Rebecca's PC (they're the AI partner's job in single-player); the Local class for types 12/36 (do any of them change shared state?); `CharChange2` in `pl18` T2 isn't marked as forcing Billy, so both PCs continue the script. Is that safe with room-local flags?

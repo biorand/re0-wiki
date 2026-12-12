@@ -10,6 +10,7 @@ Verified breakdown of **Normal campaign** (`arrange\loctbl0100` + `arrange\locfi
 | Campaign Data | Normal (`nativePC/arc/arrange/loctbl.arc` -> `loctbl0100` + `locfix00`) |
 | Script Verification | Static disassembly of all 109 Normal-campaign `.bes2` room scripts (`nativePC/event/*.bes2` verified identical to `nativePC/arc/scene/*.arc`: 218 comparisons, 0 differences), annotated with `msg_eng.arc` (`.gmd`), `maploc.arc` (room indices `0..174`), `re0hd.exe` opcode table (`0x00CD57D8`), and `.rdata` allowlists |
 | Runtime Status | Static verification complete; in-game runtime verification pending |
+| Co-op | Co-op action per split: [§8 Co-op policy](#8-co-op-policy) |
 
 ---
 
@@ -271,3 +272,88 @@ Where `Flag 48 = 1` and `TraceOff` splits characters voluntarily, items/progress
 > Two behaviors of RE0's engine require special handling in `[[Graph Design]]`:
 > 1. **One-sided `SubDelete` split (`ch03 -> pl0f`)**: `ch03` T2 calls `SubDelete`, removing Billy and **all items he is carrying** until `pl0f` T4. The randomizer graph must ensure no item required anywhere in `ch03 -> pl0f` can be stranded inside Billy's inventory at `ch03` (or treat Billy's side as frozen/inaccessible across `cable_car`).
 > 2. **`Hookshot` (`104`) spans across `cable_car` (`ch03 -> pl0f`)**: `Hookshot` (`104`, 2-slot) is used before `ch03` (`tr06 -> tr0e`, `ch01 -> ch02`) **and inside** the solo `ch03 -> pl0f` segment (`ch03 -> ch05`), as well as `ch0d -> ch0b`. Because `Hookshot` is 2-slot and excluded by both dumbwaiter allowlists (`0x00CC6F20`, `0x00CC7158`, `0x00CE20C8`), Rebecca must hold `Hookshot` (`104`) (or reach it on her side) when boarding `ch03`.
+
+---
+
+## 8. Co-op policy
+
+Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC per character. Each player keeps their own character, so every op that changes who is in play needs a co-op version. The table below is `SplitTable()` in `src/loader/src/coop/story_sync.h`, generated from the code, and the code is the source to revise. The mechanism is in [[Co-op Network#story-sync-design]].
+
+* **Action**: what co-op does instead of the op. KeepOwn skips a character switch. Skip drops partner AI ops. PullOther warps the other player in (`SubMove`). BothPresent answers `SubAreaCheck` / `TraceCheck` with "both players are in this room". SpectateBegin / SpectateEnd take a character out of play and put it back. HostTimer is for `TimeAttack` (TODO: host-owned). EndBoth ends the game on both PCs.
+* **Rebecca / Billy**: the role after the op. Play, Spectate (the character is out of play and its player watches the other one) or Wait (the character stays where the story leaves it). Empty = unchanged.
+* **Until**: the split whose op ends the spectate or wait.
+* **forces**: the character a `CharChange2` switches to in single-player. In co-op the script goes on only on that character's PC, and the other PC ends its copy of the script at the op.
+* Rows with room `any` are the generic fallback for every other room.
+
+| Split | Room | Trigger | Op | Co-op action | Rebecca | Billy | Until | What |
+|---|---|---|---|---|---|---|---|---|
+| 1 PreJoin | `any` | any | `(new game / load)` | SpectateBegin | Play | Spectate | 2 TrainPartner | New game: the Billy player spectates Rebecca until Billy joins in tr0f T4 |
+| 2 TrainPartner | `tr0f` | T4 | `SubMove` | PullOther |  |  |  | Billy joins: his player's character is put next to Rebecca in tr0f |
+| 2 TrainPartner | `tr0f` | T4 | `TraceOn` | SpectateEnd | Play | Play |  | Billy joins: the Billy player takes control of Billy (Flag 48 = 1) |
+| 3 TrainBrake | `tr00` | T3 | `CharChange2` | KeepOwn | Play | Wait |  | Each keeps their own character: the runner (Flag 109 = 0: Rebecca) goes to tr0a, the other waits at the brake (roles swap if Flag 109 = 1) |
+| 3 TrainBrake | `tr00` | T3 | `TraceOff` | Skip |  |  |  | No AI partner to leave behind |
+| 3 TrainBrake | `tr00` | T3 | `TimeAttack` | HostTimer |  |  |  | 3:30 brake timer: host-owned (TODO) |
+| 3 TrainBrake | `tr0a` | T4 | `CharChange2` | KeepOwn | Play | Play |  | Card used (Flag 113): the waiting player is free; tr00 T2 runs on its own PC |
+| 3 TrainBrake | `tr0a` | T5 | `CharChange2` | KeepOwn | Play | Play |  | Card used (Flag 113): the waiting player is free; tr00 T2 runs on its own PC |
+| 4 TrainCrash | `tr00` | T2 | `TimeAttackEnd` | HostTimer |  |  |  | Stop the brake timer |
+| 4 TrainCrash | `tr00` | T2 | `SubMove` | PullOther | Play | Play |  | Both players into tr00 before the crash movie |
+| 4 TrainCrash | `tr00` | T2 | `TraceOn` | Skip | Play | Play |  | Rejoined |
+| 5 Centurion | `sh1d` | T8 | `TraceOff` | Skip |  |  |  | Billy at the winch, Rebecca into the cage: both players walk there themselves |
+| 5 Centurion | `sh1d` | T15 | `CharChange2` | KeepOwn | Spectate | Play | 6 CenturionDead | Rebecca is caged: her player spectates Billy's Centurion fight until T9 (forces Billy) |
+| 6 CenturionDead | `sh1d` | T9 | `TraceOn` | SpectateEnd | Play | Play |  | Rebecca is free again |
+| 7 BasementTrapdoor | `dm0b` | T5 | `SubAreaCheck` | BothPresent |  |  |  | Both players at the vent |
+| 7 BasementTrapdoor | `dm0b` | T5 | `CharChange2` | KeepOwn |  |  |  | Only Rebecca enters the vent: the door runs on the Rebecca PC; on the Billy PC the script ends here (forces Rebecca) |
+| 7 BasementTrapdoor | `dm0b` | T5 | `TraceOff` | Skip |  |  |  | No AI partner to leave behind |
+| 7 BasementTrapdoor | `dm02` | T5 | `TraceOff` | Skip |  |  |  | No AI partner |
+| 7 BasementTrapdoor | `dm02` | T5 | `CharChange2` | KeepOwn | Spectate | Play | 8 BasementRescue | Rebecca falls into dm05: her player spectates Billy's 5:00 run until dm05 T5 (forces Billy) |
+| 8 BasementRescue | `dm05` | T5 | `TimeAttackEnd` | HostTimer |  |  |  | Stop the 5:00 timer |
+| 8 BasementRescue | `dm05` | T5 | `TraceOn` | SpectateEnd | Play | Play |  | Rebecca is rescued |
+| 9 CableCar | `ch03` | T2 | `SubAreaCheck` | BothPresent |  |  |  | Both players on the cable car |
+| 9 CableCar | `ch03` | T2 | `CharChange2` | KeepOwn |  |  |  | Rebecca goes on; on the Billy PC the script ends here (forces Rebecca) |
+| 9 CableCar | `ch03` | T2 | `SubDelete` | SpectateBegin | Play | Spectate | 10 PlantReunion | Billy is gone (with his bag) until pl0f T4: the Billy player spectates Rebecca from ch03 through bt00..bt04 and pl00..pl0f |
+| 10 PlantReunion | `pl0f` | T4 | `TraceOn` | SpectateEnd | Play | Play |  | Billy is back: the Billy PC (already in pl0f, following Rebecca) puts him back in play next to her |
+| 11 QueenLeech2 | `pl20` | T4 | `SubAreaCheck` | BothPresent |  |  |  | Both players to the lift |
+| 11 QueenLeech2 | `pl20` | T4 | `TraceOn` | Skip |  |  |  | No AI partner to call |
+| 11 QueenLeech2 | `pl18` | T2 | `TimeAttack` | HostTimer |  |  |  | 5:00 timer: host-owned (TODO) |
+| 11 QueenLeech2 | `pl18` | T2 | `CharChange2` | KeepOwn | Play | Play |  | Each keeps their own character: Billy fights, the Rebecca player turns the 4 valves (the AI's job in single-player) |
+| PuzzleTraceOff | `tr06` | T4 | `TraceOff` | Skip |  |  |  | Hookshot to tr0e |
+| PuzzleTraceOff | `tr0e` | T2 | `TraceOff` | Skip |  |  |  | Floor drop |
+| PuzzleTraceOff | `tr11` | T3 | `TraceOff` | Skip |  |  |  | Power cable drop |
+| PuzzleTraceOff | `sh0e` | T10 | `TraceOff` | Skip |  |  |  | 3F lift: the operator stays |
+| PuzzleTraceOff | `sh1a` | any | `TraceOff` | Skip |  |  |  | Battery alcove (T6/T7/T12/T13) |
+| PuzzleTraceOff | `dm0a` | any | `TraceOff` | Skip |  |  |  | Zones (T6/T8/T15/T16) |
+| PuzzleTraceOff | `ch00` | T2 | `TraceOff` | Skip |  |  |  | Gate while Flag 213 = 0 |
+| PuzzleTraceOff | `ch01` | T2 | `TraceOff` | Skip |  |  |  | Hookshot to ch02 |
+| PuzzleTraceOff | `ch0d` | T2 | `TraceOff` | Skip |  |  |  | Hookshot to ch0b |
+| PuzzleTraceOff | `ch03` | T3 | `TraceOff` | Skip |  |  |  | Hookshot to ch05 |
+| PuzzleTraceOff | `bt02` | T6 | `TraceOff` | Skip |  |  |  | 1-person lift |
+| PuzzleTraceOff | `pl01` | T7 | `TraceOff` | Skip |  |  |  | Platform lift |
+| PuzzleTraceOff | `pl0b` | any | `TraceOff` | Skip |  |  |  | Lift (T3), Rebecca-only gondola (T4) |
+| PuzzleTraceOff | `pl13` | T4 | `TraceOff` | Skip |  |  |  | Platform lift |
+| CoopGate | `tr02` | T1 | `SubAreaCheck` | BothPresent |  |  |  | Before the brake split |
+| CoopGate | `tr02` | T1 | `TraceCheck` | BothPresent |  |  |  | Before the brake split |
+| CoopGate | `tr01` | any | `TraceOn` | Skip |  |  |  | tr01 T1 calls the partner |
+| — | `any` | any | `CharChange` | KeepOwn |  |  |  | Each keeps their own character |
+| — | `any` | any | `CharChange2` | KeepOwn |  |  |  | Each keeps their own character |
+| — | `any` | any | `TraceOff` | Skip |  |  |  | No AI partner to leave behind |
+| — | `any` | any | `TraceOn` | Skip |  |  |  | No AI partner to call |
+| — | `any` | any | `SubPause` | Skip |  |  |  | The partner is a player: not paused |
+| — | `any` | any | `SubContinue` | Skip |  |  |  | The partner is a player |
+| — | `any` | any | `SubMove` | PullOther |  |  |  | Put the partner here: pull the other player into this room |
+| — | `any` | any | `SubDelete` | SpectateBegin |  |  |  | Only in ch03: see CableCar |
+| — | `any` | any | `SubAreaCheck` | BothPresent |  |  |  | Partner here = the other player is in this room |
+| — | `any` | any | `TraceCheck` | BothPresent |  |  |  | Partner following = the other player is in this room |
+| — | `any` | any | `TimeAttack` | HostTimer |  |  |  | Host-owned timer (TODO) |
+| — | `any` | any | `TimeAttackEnd` | HostTimer |  |  |  | Host-owned timer (TODO) |
+| — | `any` | any | `GameOver` | EndBoth |  |  |  | Game over for both |
+
+### Spectating
+
+| Stretch | Who spectates | From | Until | Notes |
+|---|---|---|---|---|
+| Train, before Billy joins | Billy | New game (`Flag 98 = 0`) | `tr0f` T4 (`TraceOn`) | Billy is met in `tr08` but isn't a partner until `tr0f` T4. Making him playable from `tr08` (T11/T13) needs the game to show that his unit exists there. |
+| Centurion cage | Rebecca | `sh1d` T15 (`CharChange2`, `Flag 178`) | `sh1d` T9 (`Flag 177`) | Rebecca stays in the cage, and her player watches Billy's fight. |
+| Basement fall | Rebecca | `dm02` T5 (`CharChange2`, `Flag 192`) | `dm05` T5 (`Flag 197`) | Billy's 5:00 run. Rebecca's character waits in `dm05`. |
+| **Cable car** | **Billy** | **`ch03` T2 (`SubDelete`, `Flag 217`)** | **`pl0f` T4 (`Flag 258`)** | **The design problem:** Billy and his bag are gone from `ch03` through `ch05`, `ch0c`, `bt00`..`bt04` and `pl00`..`pl0f`, the longest stretch of the game. The Billy player spectates the whole way: the Billy PC follows Rebecca room by room (`SpectatorWarp`) and plays again at the reunion. On the Billy PC, `SubDelete` must not run, because there it would delete Rebecca's puppet. On the Rebecca PC it runs and deletes Billy's puppet. Alternatives, none of them built: let the Billy player control Rebecca's partner camera or the inventory screens, or move the stretch's puzzles to two players (that changes the story). |
+
+The train brake (`tr00` T3 → `tr0a` T4/T5) is a **wait**, not a spectate. Flag 109 picks the runner (0: Rebecca), and the other player's character stays at the brake in `tr00` until the card is used. `pl18` T2 keeps both players in play: Billy fights, and the Rebecca player turns the 4 valves that the AI turns in single-player.
