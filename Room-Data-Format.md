@@ -126,6 +126,7 @@ dotnet run --project tools/rooms -- render --check
       "walkableCount": 21,
       "walkable": "AAAAAOLHhw8PAAAA",
       "joins": [{ "level": 1, "cells": "..." }],
+      "diagonals": [[36, 26, 37, 27]],
       "wallSegments": [[160, 235, 160, 195], ...]
     }
   ]
@@ -142,7 +143,9 @@ dotnet run --project tools/rooms -- render --check
   * Byte array length = `(width * depth + 7) >> 3`, Base64-encoded.
 * **`wallSegments`**: Deduplicated 2D `mask 0x1` wall segments `[ax, az, bx, bz]` intersecting `[y + 10, y + 55]` on that level.
 * **`joins[]`**: Where the player can step from this level onto another one. `level` is the other level; `cells` is a bitmap like `walkable` of this level's cells next to (the same cell or one of the 8 neighbours) a walkable cell of `level` whose sampled floor height is within `25` units. Empty when the level joins nothing. See *How levels connect* below.
+* **`diagonals`**: Pairs of walkable cells `[ax, az, bx, bz]` of this level that touch only at a corner and that the player can walk between (see *Diagonal links* below). Omitted when the level has none.
 * **`reachable`**: `true` when a walk from a door entry reaches some cell of the level (through `joins` when the entry stands on another level). Table tops, counters, shelves and balconies are `false`.
+* **No committed raw triangles**: Raw `.sbc` (`floor`/`walls`) and `.evc2` (`zones`/`cameraZones`/`footstepZones`/`noDropZones`) triangle arrays are not stored in `data/rooms/`; tools needing exact meshes read `RE0_GAME_DIR` directly via `RoomCollision` / `RoomEventCollisionSet`.
 
 ### How Levels Connect (`FloorLevelLinks`)
 
@@ -150,17 +153,18 @@ A floor level is a cluster of up-facing `.sbc` triangles within `25` units of he
 
 * **Stairs** (`.sbc` layer `0x2`) are floor candidates of every level whose height range they span, so a stair cell is walkable on both levels it joins **at the same sampled height**. A ramp of plain floor triangles belongs to one level and meets the next level's floor in a neighbouring cell at about the same height (sh1b, sh09).
 * Two levels **join** at a cell of level A when level B has a walkable cell there or at one of its 8 neighbours whose height differs by at most `25` (the level clustering tolerance, about one cell's rise on the steepest walkable triangle, normal Y `0.7`). A table top sits `75`+ above the floor around it and a balcony far more, so neither ever joins: no `.sbc` ramp or stair faces lead onto them (checked for sh01, sh02, sh0d, sh10: only flat `mask 0x1` faces between y 1 and 150).
-* **Reachable cells** are found by a walk from the cells the room's non-demo entries snap to: 8 neighbours on a level (a diagonal only when both orthogonal cells are walkable, like the bot's A*), and between levels from a join cell of A to a join cell of B in the same 3×3 block.
+* **Reachable cells** are found by a walk from the cells the room's non-demo entries snap to (`snappedCell` on `floorLevel`): 8 neighbours on a level (a diagonal only when both orthogonal cells are walkable, or the pair is a diagonal link), and between levels from a join cell of A to a join cell of B in the same 3×3 block. A diagonal step between levels needs both corner cells walkable on A or on B, so it never cuts a wall corner. The bot's `PathPlanner.ReachableFromEntries` walks the same way from the same cells; a test checks the two agree cell by cell in every room.
 * **Pickups and save points snap only to reachable cells** (within `100` units); an item on a table therefore stands on the floor beside it (`sh01/5` Microfilm A: level 0, `87` units). When no reachable cell is within `100`, the snap falls back to the whole grid so the data still shows where the item lies (`pl0d/0` behind a pit, fixed keys `sh1d/5`, `dm0a/2`, `sh10/4`).
-* **Bridge cells**: the grid tests wall clearance (player radius `30`) at cell centres only, so a corridor that turns at its narrowest width splits into halves that touch only at a corner (sh1a's `75` unit jog at z 570). Where two walkable cells of a level touch diagonally, both orthogonal cells are blocked and the straight line between the two centres keeps `30` units from every wall (9 samples), the generator marks the orthogonal cell farther from the walls walkable. `19` bridge cells in `15` rooms (Jan 28 2025 build).
+* **Diagonal links**: the grid tests wall clearance (player radius `30`) at cell centres only, so a corridor that turns at its narrowest width splits into halves that touch only at a corner (sh1a's `75` unit jog at z 570). Where two walkable cells of a level touch diagonally, both orthogonal cells are blocked, their sampled heights differ by at most `25` and the straight line between the two centres keeps `30` units from every wall (9 samples), the level lists the pair in `diagonals`. No cell is added: the walk and the bot cross the link like any diagonal. `20` links in `15` rooms (Jan 28 2025 build). Earlier data marked one orthogonal cell walkable instead ("bridge cells"); those cells were `21.5` to `29.3` units from a wall in `14` of `19` cases, closer than the player radius, and paths and sh1a's pickup `1` snapped onto them (now `[37, 27]`, `82.7` units).
 * Corpus (Jan 28 2025 build): `114` joined level pairs in `38` rooms; `168` of `413` levels in `64` rooms are not reachable.
 
-The bot (`tools/bot`, `WalkGrid.LevelSteps`) changes level only at join cells, so routes never climb onto a table or a balcony; room data without `joins` falls back to joining levels whose `minY..maxY` ranges overlap. `PickupPlanner` chooses stand cells among the cells a walk from the room's entries reaches.
+The bot (`tools/bot`, `WalkGrid.LevelSteps`) changes level only at join cells, so routes never climb onto a table or a balcony; room data without `joins` joins no levels (there is no height-overlap fallback). `WalkGrid.NearestLevel(y)` is the level a player seen at height `y` stands on, over all levels; `NearestReachableLevel(y)` skips levels no walk reaches and places items, use-item zones and stand cells. `PickupPlanner` chooses stand cells among the cells a walk from the room's entries reaches.
 
 ### Use-Item Spots (`zones[].triggers[]`, `kind: "use-item"`)
 
-A puzzle that takes an item is a `.bes2` condition `8` trigger (`UseItemInZone`, `p1` = event zone, `p2` = item) bound to a `b` zone; the zone's `triggers[]` lists it with `triggerItemId`, `itemsRemoved` and `flagsSet`. Example: `ch06` zone `b[2]` T04 uses item `96` (Sterilizing Agent), runs `item_sub 96, 1` and sets flag `221`, which the map calls `chamber-sterilized` (it unlocks `ch06/3`, Breeding Room Key). The bot's `UseItemPlanner` plans a `Puzzle` route step at that zone. Using the item takes the inventory menu, which the bot does not drive yet.
-* **No committed raw triangles**: Raw `.sbc` (`floor`/`walls`) and `.evc2` (`zones`/`cameraZones`/`footstepZones`/`noDropZones`) triangle arrays are not stored in `data/rooms/`; tools needing exact meshes read `RE0_GAME_DIR` directly via `RoomCollision` / `RoomEventCollisionSet`.
+A puzzle that takes an item is a `.bes2` condition `8` trigger (`UseItemInZone`, `p1` = event zone, `p2` = item) bound to a `b` zone; the zone's `triggers[]` lists it with `triggerItemId`, `itemsRemoved` and `flagsSet`. Example: `ch06` zone `b[2]` T04 uses item `96` (Sterilizing Agent), runs `item_sub 96, 1` and sets flag `221`, which the map calls `chamber-sterilized` (it unlocks `ch06/3`, Breeding Room Key). The bot's `UseItemPlanner` finds where to stand for that zone. Using the item takes the inventory menu, which the bot does not drive yet, so the route marks every `Puzzle` step that needs items unplannable ("the bot can not use items from the inventory yet (ch06 item 96 at b[2])").
+
+`UseItemPlanner` takes the first enabled `use-item` trigger for the item. Map flags (`chamber-sterilized`) carry no game flag id, so it can not check `flagsSet` against the map's flag. In the Jan 28 2025 data one room has two use-item triggers for one item that set different flags: `dm04`, item `106`, which no map flag requires.
 
 ### Example Excerpt (`data/rooms/tr05.json`)
 
