@@ -1378,10 +1378,64 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 * One sh00 resync right after the pl0f respawn (`46+19:00>04`, record `+0x11` of Billy's old node). Healed once, not repeated.
 * `DeleteOwnCharacter` leaves `sPlayer+0x3C` pointing at the deleted unit until the game clears it (logged `partner none` at the next door). Nothing uses it in between (the spectate code checks the character), but it is a dangling pointer for a few frames.
 * The choice is keyed by (room, trigger). If the host never reaches the choice (the host's player isn't in that room), the guest waits up to 120 s and then answers itself.
-* Only tr00 T4 is PartnerOnly. Other partner-only scripts (`ChPosSet 0x30000` / `PlayerEventStart` without other effects) weren't surveyed.
+* Only tr00 T4 is PartnerOnly. All triggers were surveyed statically in the [M6c trigger audit](#m6c-trigger-audit): it is the only one.
 * The sh1d split (5) can't be reached from the Hall save by flags alone. The Facility Key isn't placed.
 * An enemy puppet showed in T-pose on the spectating B in ch03 (M6b). Not looked at.
 * Esc on a spectating guest outside events (M6b, `SubMenuMode` 13). Not looked at.
+
+### M6c trigger audit
+
+Static, from the vanilla room scripts (no game run). Branch `t3/coop-trigger-audit`. The tool is `tools/coop/trigger-audit` (`dotnet run --project tools/coop/trigger-audit -- "<game dir>" audit|dump|cpp`). Its `cpp` output is `kBuiltInTriggerClasses` in `story_sync.h`.
+
+**Method.** The tool reads all 152 `nativePC/event/*.bes2` (read only) with `IntelOrca.Biohazard.Mt.EventScript`. For each active trigger (code offset ≠ 0) it walks the reachable code from the trigger's offset ([[Room Script Format]] § 3 CFG): fall-through, every branch target (`je`/`jl`/`jg`/`loop`/`loopReg`/`gosub`/`SubItemJp`), the `EventExec` fork, and the `wait_movie` / `wait_cancel` skip targets, stopping at `jmp`/`exit`/`ret`. Each op goes into one category:
+
+| Category | Ops |
+|---|---|
+| neutral | control flow, registers, compares, flag/item/character/scene reads (`ResFlag`, `GetLocalFlag`, `PlayerCheck`, `SubAreaCheck`, `InRoomCheck`, `SceneCheck`, `OnCameraBit`, `ResSurf*`, …), `wait`, `EventProcWait`, delta timer |
+| presentation | this PC's camera, fades, letterbox and sound: `CamChange*`, `cinein*`/`cineout*`, `FadeIn*`/`FadeOut*`/`FadeColor`, `se`, `sewait`, `seloop*`, `SE_StopAll`, `BgSePause`/`BgSeContinue`, `rumble`, `CutChange*` filters |
+| partner | a character op (`ChPosSet`, `CharAddY`, `CorrectPos`/`2`, `DispWeapon`/`HideWeapon`, `PlayerEquip`, `ResetAccessary`, `Player_AnimSet`/`2`, `Player_Anim_SetSpeed`, `Player_Reset`/`2`, `NeckRotation`, `PlayerDisp`, `PlayerAnimPause`, `anim_WaitType`) whose U4 subject is `0x30000`; `PlayerEventStart n` with n = 0, 2 or 6 |
+| effect | everything else (flags, local flags, items, doors, events, movies, objects, enemies, the controlled character `0x20000`, `PlayerAddChild`, `PlayerDamage`, `GameOver`, `TraceOff`, …) |
+
+A trigger is **PartnerOnly** when it has at least one partner op and no effect op. Reasons for the two non-obvious rows (unpacked Jan 28 2025 exe):
+
+| Address | What |
+|---|---|
+| `0x56B990` | `op_PlayerEventStart(n)`: `0x4EC700` on `sPlayer` (`*0xDCBF3C`) calls `0x50DA10(n)` on **both** units (`+0x2C` and `+0x3C`) = think vtable `+0x48 (unit, n)` |
+| `0x4F9A20` | `cPlayerThink` vtable `+0x48` (`0xCCBC30`): acts on n = 1, 4, 8 only; any other n returns |
+| `0x4F4550` | `cPlayerSubThink` vtable `+0x48` (`0xCC9A00`), the partner AI: acts on n = 0, 2, 6 only (n = 2: `+0xD0` = `0xE`, `0x4F1350`; n = 6: `+0xD0` = `0x12`). So `PlayerEventStart 0/2/6` changes only the partner |
+| `0x56ACE0` | `op_EventProc(id)` → `0x583260`: native call by jump table `0x5834D8` (ids 0..46; 17, 18 unused). Opaque, so it counts as an effect, except id 37 |
+| `0x57E860` | `EventProc 37`: r0 (`+0x30`) = 1.0 if the partner (`0x96CD30`) plays motion `0x70` (`0x50E0A0`), else 0. A read |
+
+The condition's subject (`+0x0C`) and the op subject use the same codes (`0x20000` controlled, `0x30000` partner). In co-op each PC's partner is the other player's character, so a PartnerOnly trigger runs on neither PC while connected.
+
+**Counts** (active triggers):
+
+| | Main game (109 scripts) | Leech Hunter (43 `*b`) | All |
+|---|---|---|---|
+| PartnerOnly | **1** | 0 | 1 |
+| partner ops and other effects | 25 | 0 | 25 |
+| presentation only | 0 | 0 | 0 |
+| neutral only (no effect at all) | 94 (92 type 37, `pl01 T4`, `pl15 T5`) | 43 | 137 |
+| effect | 1075 | 245 | 1320 |
+| **total** | 1195 | 288 | 1483 |
+
+**Table** (generated; `tr00` has no `bgchange` variant, so one row):
+
+| Room | Trigger | Condition | Partner ops |
+|---|---|---|---|
+| tr00 (0) | T4 | type 11 (flag 121 set, 113 clear: the brake timer) | `EventProc 37` (read), `PlayerEventStart 2`, `ChPosSet 0x30000` at the panel (two places, by `PlayerCheck`), `HideWeapon 0x30000` |
+
+The rule finds the same single trigger as the hand-written M6c rule, now with a stated reason. No trigger in the vanilla game is camera- or sound-only. The 25 triggers with partner ops and other effects are events (`Demo_Start`/`PlayMovie`, splits, lifts, item use) and keep their condition-type class: `pl01 T7`, `pl0d T2`/`T3`, `pl17 T4`–`T7`, `pl18 T2`, `sh00 T14`, `sh09 T7`/`T8`, `sh0b T10`, `sh0e T10`, `sh1a T6`/`T7`, `sh1d T15`/`T17`, `tr00 T3`, `tr08 T11`/`T13`, `tr09 T4`, `tr0a T3`, `tr0f T5`/`T6`/`T10`.
+
+**Unsure** (not reclassified; each needs a look in game or at its `EventProc`):
+
+* **Partner-subject zone triggers that only set a local flag** (types 4/5, subject `0x30000`, only `SetLocalFlag`): `bt02 T16`–`T19`, `pl01 T8`–`T11`, `pl0b T9`–`T12`, `pl0c T6`/`T7`, `pl13 T12`–`T15`. They track whether the partner stands on a lift or platform zone. Local flags are per PC and not synced, and these are RoomAuto, so only the room owner's PC sets them (about the other player). The other PC's copy of the room never sees its own partner enter. Probably harmless while the lift scripts are run by the owner, but not checked.
+* **Partner-subject zone triggers that set a story flag**: `pl0d T7`/`T8` (`FlagSet 269`), `sh0e T12`/`T13` (`FlagSet 147`). Real effects, so RoomAuto is right. They fire for the *other* player on the owner's PC, and for nobody on a PC whose own character is the one in the zone but isn't the owner.
+* **`sh06 T11`** (type 4, subject partner): `PlayerDamage 0x30000`. Damage to the other player, run by the room owner. Not PartnerOnly, since suppressing it would drop the damage.
+* **Camera-cut triggers with `SetLocalFlag` + `EventProc 35`** (type 6 unless noted): `bt04 T11`/`T12`, `ch05 T19`, `ch0d T10`, `ch0f T4`, `pl01 T17` (type 35), `pl07 T10`; with `EventProc 33` too: `dm03 T7`, `sh00 T28`, `sh0b T26`. Also `sh0e T28` (type 11, `SetLocalFlag` + `EventProc 39`). `EventProc 35` (`0x582870`) reads the partner (`0x96CD30`) and compares a field of `0x526490`'s result with `0xA4`. It wasn't followed further, nor were 33 and 39. If they only pose the partner, these are partner-only too.
+* **`EventProc 19`** (`0x585640`, a float timer compare): the `T3` of every `sh`/`dm` room (`sh00 T3` …, type 11 on flag `0xC0`, 86 triggers with the `*b` scripts). It's their only effect op. Probably an ambient check. It wasn't decoded. `tr04 T4` (type 6) has only `EventProc 34`, also not decoded.
+* **`scene_disp_on` only** (type 41): `ch02 T3`, `ch0b T12`, `pl0c T10`, `pl0e T4`. Display of this PC's scene, probably presentation.
+* Op categories are from the opcode names and the subject operand, not from each handler. Only `PlayerEventStart` and `EventProc 37` were checked in the exe.
 
 ## Open questions (need the game)
 
