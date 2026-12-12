@@ -405,3 +405,19 @@ Used by the co-op loader spike (`src/loader/src/coop/coop.cpp`). Results: [[Co-o
 | `0x60BF30` / `0x60BF3F` | `cRoomPhaseSubScreen` enter `setPauseMode(7\|8, 1)`; called with `on = 0` it gives a non-pausing inventory |
 | `*0xE2D82C + 0x20` | `sApp` run-in-background byte; setting it to 1 keeps an unfocused instance running |
 | `0xCCFD98`, `0xCCF988`, `0xCCF628`, `0xCCFAD8` | Vtable slot `+0x88` (`uPlayerBase::damage` `0x512570`, `ret 0x14`) of Rebecca main/demo and Billy main/demo; returning 0 there for the puppet drops zombie hits (attacker vtable `0xCC5508`, group 0, index 0) |
+
+### Co-op M1, checked in game (Jan 28 2025)
+
+Used by the networked puppet (`src/loader/src/coop/coop.cpp`, `partner=network`). Results: [[Co-op#m1-networked-puppets]].
+
+| Address / Offset | What |
+|---|---|
+| `0x421BFE`..`0x421C08` | Zombie (`uEnemy10`) update: `getScene(partner)` then `mov ecx, [eax+8]` with no NULL check. A partner with `scene == NULL` crashes here (access violation at `0x421C06`) as soon as the room has a zombie; so a puppet can't be parked with `vtable[+0xD4](NULL)` |
+| `0x619E30` | `sSceneInfo::addChara(cScene*, unit)` `__thiscall` `ret 8`: puts the partner into the current scene (moves it out of the scene it stayed behind in). Players' vtable `+0x9C` and `+0xA0` (called by it) are empty (`0x9E2AC0`, `0x727270`); `+0x98` is the room-enter reset (`0x512080` Rebecca, `0x51B670` Billy) |
+| `0x6534F0` | `uGameModel::setHideReason(u32 bit, bool visible)` `ret 8` (`this` = unit, mask at `+0xFC8`): bit 8 hides the puppet, bits 2 and 8 cleared shows it again (unit flags `0x00010C4A` hidden, `0x00014C4A` drawn) |
+| `0x61DDE0` | `sSceneInfo::teardownScene(cScene*)` `__thiscall` `ret 4`, called by the transition at `0x61E4E5`. Clears the scene's in-use bit (`+0x04` bit 0) and leaves the object in its slot for the next load; used to free rooms the puppet left empty |
+| `*0xDCBF40 + 0x2DC70` / `+0x20` | `sSceneInfo` scene slots `cScene*[4]` / current scene |
+| `0x61E2C0` | Transition: all doors and warps around the Hall had flags `0x20001` |
+| `0x521B00` | Play a packed motion on any layer `__thiscall(unit, layer, packed, flags, float interp, float start)` `ret 0x14`: layer 1 of the puppet |
+| unit `+0x5E4` / `+0x62C` / `+0x4F4` / `+0x4FC` | Layer 1 packed motion / layer 1 frame / layer 0 last frame / layer 0 speed (sent in `PlayerState`) |
+| `0x50D870` | `setWeapon(item)` `ret 4`: called on the puppet when the remote weapon changes (not triggered in the tests: the unit's weapon only changes through the inventory or the room-change `setWeapon` at `0x61E70E`) |

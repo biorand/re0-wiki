@@ -814,19 +814,66 @@ Fields: room (from unit `+0xFF4` scene `+0x0C`), `pos` `+0x40`, yaw from the qua
 
 ### Co-op settings (`biorand-coop.ini`)
 
-| Key | Effect |
-|-----|--------|
-| *(file present)* | Several instances on one PC (renamed `sGameMain` mutex, `FindWindowW` sees no other window) |
-| `character=billy\|rebecca` | The controlled character on this PC (see question 2) |
-| `character_on_load=0` | Don't rewrite the game's `swapPlayer(1\|2)` during loads; swap in the room instead |
-| `zap=0` | No zapping, partner commands or follow (table above) |
-| `partner=puppet` | Partner AI think off; the partner is placed by `puppet_source=offset\|trail\|none`, `puppet_offset=<x>,<z>`, `puppet_delay=<frames>`, `puppet_motion=copy\|index\|off` |
-| `puppet_damage=0` | Hits on the puppet are logged and dropped; its HP is pinned |
-| `inventory_pause=0` | Non-pausing inventory (question 3) |
-| `background=1` | Keep running while unfocused |
-| `state_log=<n>`, `flag_watch=1` | The state log and the game-state flag watcher |
+One parser (`ParseCoopIni` in `src/loader/src/coop/config.h`, read once from `DllMain`). **A normal session needs only `role=`** (and `peer=` on the guest); the network keys are on [[Co-op Network#biorandcoopini]]. With `role=` set, the session defaults below apply; every key still overrides its default, wherever it is in the file. Without `role=` the network is off and only the keys present do anything. Unknown keys and bad values are logged as `coop: biorand-coop.ini: ...`.
 
-Source: `src/loader/src/coop/coop.cpp`.
+```ini
+; PC A                      ; PC B
+[coop]                      [coop]
+role=host                   role=guest
+                            peer=192.168.1.20
+```
+
+| Key | Session default | Effect |
+|-----|-----------------|--------|
+| *(file present)* | | Several instances on one PC (renamed `sGameMain` mutex, `FindWindowW` sees no other window) |
+| `character=billy\|rebecca\|keep` | host `rebecca`, guest `billy` | The controlled character on this PC (see question 2) |
+| `character_on_load=0` | `1` | Don't rewrite the game's `swapPlayer(1\|2)` during loads; swap in the room instead |
+| `zap=0` | `0` | No zapping, partner commands or follow (table above) |
+| `partner=ai\|puppet\|network` | `network` | `network`: the partner is the other player's puppet while connected, the AI otherwise ([M1](#m1-networked-puppets)). `puppet`: the spike, placed from the local player by `puppet_source=offset\|trail\|none`, `puppet_offset=<x>,<z>`, `puppet_delay=<frames>` |
+| `puppet_motion=copy\|index\|off` | `copy` | Motion copy onto the puppet |
+| `puppet_damage=0` | `0` | Hits on the puppet are logged and dropped; its HP is pinned (to the remote HP with `partner=network`) |
+| `puppet_weapon=0` | `1` | Don't copy the remote weapon (`setWeapon` `0x50D870`) |
+| `park=0` | `1` | Don't hide the puppet while the remote player is in another room |
+| `interp_delay=<ms>` | `100` | How far behind the remote clock the puppet plays (0..1000) |
+| `send_hz=<n>` | `30` | `PlayerState` rate (1..60) |
+| `inventory_pause=0` | `1` | Non-pausing inventory (question 3) |
+| `background=1` | `1` | Keep running while unfocused |
+| `overlay=0` | `1` | No co-op status line |
+| `net_log=0` | `1` | No `coop: net ...` line every 5 s |
+| `state_log=<n>`, `flag_watch=1` | off | The state log and the game-state flag watcher |
+
+Source: `src/loader/src/coop/config.h` (keys), `coop.cpp` (game side).
+
+### M1: networked puppets
+
+Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m1-networked-puppets`): A = host playing Rebecca, B = guest playing Billy, both loaded from the same save (slot 5 *Rebecca/09/Hall*, `sh00`) through the menus (`boot-new-game.ps1 -Instance A -LoadSlot 5`), driven with the bot channel. Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`).
+
+**What works**
+
+| | Result | Evidence |
+|---|---|---|
+| Connect, send, receive | B connects at start-up (title screen), states flow in both directions as soon as a room is playable: **30.0 `PlayerState`/s sent and received** on each side (`sent 150 (30.0/s) received 150 (30.0/s)` per 5 s), **RTT 0.0–0.4 ms** on localhost, 0 lost. The B side sends 8 s later than A because it loaded later; the 197 states in its first 5 s are the backlog of A's. | `coop: net ...` log lines |
+| The other player's character, moving | On each PC the partner is the other PC's character: after B walked Billy 2 s with W, A's partner Billy stood at **exactly** B's position (3055.1, 300.0, 3619.5), yaw equal. Same the other way (A turned and walked Rebecca: B's partner at (3018.5, 300, 3815.7) against A's (3018.4, 300, 3815.7)). The walk motion plays on the puppet (`0x0200` / `0x0209` / `0x020C` copied). HP follows too: when a zombie bit B's Billy (210 → 124), A's partner showed 124. | ![](images/coop/m1-walk.jpg) A (left) and B (right) mid-walk; ![](images/coop/m1-turnwalk.jpg) A turns and walks Rebecca |
+| Other rooms | When the remote player is in another room the puppet is hidden (hide reason 8) and moved 100000 units below the floor; when the rooms match again it is put into the local scene (`addChara` `0x619E30` if it is in another scene) at the remote position and shown. Checked with **6 real doors** (bot Teleport in front of the door + F) both ways: B `sh00`→`sh01`, A follows, B `sh01`→`sh00`, A follows, B `sh00`→`sh04`, A follows, B `sh04`→`sh00`; and 21 warps (`WarpRoom`, the same `changeRoom` → `0x61E2C0` path) across `sh00`, `sh01`, `sh02`, `sh03`, `sh04`, `sh05`. No crash; each time the puppet was hidden or shown in the right room, at the remote position. | ![](images/coop/m1-other-room.jpg) B went to the dining room: A (left) shows Rebecca alone, status `Billy sh01`; ![](images/coop/m1-door-B-leaves.jpg) B walked back through the door to the Hall; ![](images/coop/m1-door-A-follows.jpg) A followed: B (right) shows both |
+| Local doors | A local door never takes the puppet along: all doors seen had flags `0x20001` (`(flags & 3) == 1`) and team mode is held on stay, so the partner stays in its scene, as a vanilla partner left behind. | `coop: door to sh01 entry 0 flags 0x20001` |
+| Disconnect, reconnect | B killed (`taskkill /F`): 5 s later A logged `partner is now AI` (no state for 5 s) and Billy walked by himself (AI); at 10 s the transport timed out and A listened again. B restarted and loaded: connection #2, the buffer was reset, and the puppet resumed at B's position (`partner is now the network puppet`). | ![](images/coop/m1-disconnect-reconnect.jpg) A after the kill (`listening \| partner: AI`) and after B came back |
+| Status line | Bottom left, on every screen (also the title): `co-op host \| connected \| rtt 0 ms \| Billy sh01 (here)` / `co-op guest \| connecting \| partner: AI`. | in every screenshot |
+
+**How it works** (`src/loader/src/coop/coop.cpp`)
+
+* **Send**: from the late-frame hook (`sGameTool::move`, every frame in every phase), the controlled unit's state (`PlayerState`, [[Co-op Network#player-state-game_formath]]) at `send_hz`.
+* **Drive**: the partner's AI think (`cPlayerSubThink` vtable `+0x14`, slot `0xCC99CC`) is replaced, as in the spike. While a remote state is there it writes `pos`, `setYaw` (`0x71AC90`), plays the remote layer 0 motion with `0x521AC0(unit, packed, 0, 4.0, frame)` when it changes, or with interp 2 when the frame drifted more than 8 frames (modulo the motion length), layer 1 with `0x521B00(unit, 1, packed, 0, 4.0, frame)`, calls `setWeapon` `0x50D870` when the remote weapon changes, and sets HP to the remote HP (at least 1; only the owner's PC may kill its character). With no connection (or no state for 5 s) it runs the real think again: the AI takes over.
+* **Why the think slot and not vtable `+0xA4`**: the think slot was already proven in game (drawn, animated, collides, motion copy works), it leaves the model, shadow, light, weapon model and collision updates of `0x513190` in place, and turning the AI back on is just calling the original. The cost: the state machine (`+0x18`) and the collision move still run, so the puppet is pushed by walls and other characters between writes (it never drifted visibly, since the position is written every frame) and its own state machine could start a motion (not seen). A full `+0xA4` puppet update is the cleaner long-term choice for aiming and shooting.
+* **Hide, not NULL scene**: the static plan was to park the puppet with `vtable[+0xD4](NULL)`. **That crashes** as soon as the room has an enemy: the zombie update computes the distance to each player only if `getScene(player)->room == getScene(self)->room` and reads `getScene(partner)+8` without a NULL check (`0x421BFE`..`0x421C08`, access violation at `0x421C06` in `sh01`). So the puppet keeps a real scene: hidden by hide reason 8 (`0x6534F0`) and moved far below the floor in the current room, or left in the room it stayed behind in.
+* **Rooms left empty**: when the puppet stayed behind in room X and the remote player then shows up in the local room, `addChara` takes it out of X, and X stays loaded with nobody in it (the transition only tears down the room it leaves, and only when the partner isn't in it: `0x61E4E5`). After 6 doors A had `sh00 sh04 sh01` loaded, `sh04` empty. Now, right after each local transition, every loaded scene that is neither current nor the partner's is torn down with `teardownScene` `0x61DDE0` (`__thiscall(sSceneInfo*, cScene*)`, `ret 4`): `coop: tearing down sh04 (slot 1): no player is in it`. `teardownScene` keeps the scene object in its slot but clears its in-use bit (`+0x04` bit 0, which `findSceneByRoom` `0x61DFF0` checks), so the next room loads into that slot: in the 12-step run the freed `sh04` slot was reused for `sh03`, and no more than 3 slots were ever filled.
+
+**Not done / known problems**
+
+* Each PC runs its own enemies (M2): a zombie in `sh01` attacked B's Billy on B, and the same zombie on A had nobody to attack. A died in `sh04` from its local copy of an enemy.
+* Doors with `(flags & 3) == 2` (both characters move) weren't found near the Hall, so that path is untested. The code doesn't need anything special for it: the next playable frame hides or places the puppet again.
+* Shooting and aiming: the motion is copied (aim poses are layer 0/1 motions), but bullets, muzzle flash and hits aren't sent (needs events). The weapon copy (`setWeapon`) didn't run in these tests (nobody changed weapon).
+* While the remote player is in a room this PC doesn't show, the puppet stays in the room where it was hidden; that room's enemies keep running and may walk to it (it is far below the floor, and hits on it are dropped).
+* The puppet keeps its collision: standing still on the other player's path blocks them (as in the spike).
 
 ## Open questions (need the game)
 

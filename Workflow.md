@@ -74,10 +74,13 @@ Start-Re0 -Instance A; Set-Re0WindowPosition -X 0 -Y 0
 Start-Re0 -Instance B; Set-Re0WindowPosition -X 3840 -Y 0
 Use-Re0Instance -Instance B; Connect-Re0Bot; Get-Re0Snapshot   # \\.\pipe\biorand-re0-bot-B
 ./tools/boot-new-game.ps1 -Instance A
+./tools/boot-new-game.ps1 -Instance B -LoadSlot 5      # Load Game -> slot 5 -> Continue (reads the save only)
 ```
 
 * An unfocused instance stops running unless a bot client is connected or `background=1` is in its `biorand-coop.ini`. Bot input still reaches it while it is unfocused. `Send-Re0Key` and screenshots focus the window first.
 * Both instances share the user's Steam save. Load slots through the menus. Don't use the bot's `LoadSlot` on a branch without [#127](https://github.com/biorand/re0/pull/127): the old one calls `0x613CC0`, which overwrites the slot.
+* `-LoadSlot N` loads a save through the menus. The load list ignores keys for a few seconds after it opens and needs ~600 ms between presses, and "Loading content" shows before Continue / Restart / Back; the script waits for both. Check `boot-load-slotN.png` if the wrong slot loads.
+* For a co-op session the ini needs only `role=host` (A) and `role=guest` + `peer=127.0.0.1` (B). A status line at the bottom left shows the connection.
 * PowerShell tool sessions that end close the bot pipe. Re-import the module and call `Use-Re0Instance` at the start of every script.
 * A Windows Firewall prompt (`PickerHost.exe`) takes the foreground, and focusing the game then fails. Cancel it with Esc (that keeps the block), and keep test programs on `127.0.0.1`.
 

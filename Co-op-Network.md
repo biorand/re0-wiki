@@ -2,7 +2,7 @@
 
 The network layer of online co-op ([Co-op](Co-op)): a UDP transport with a reliable ordered channel and an unreliable channel, and the handshake. Code: `src/loader/src/coop/` (`net_format.h` wire format, `reliable.h` channels, `transport.{h,cpp}` Winsock, `config.{h,cpp}` ini). Tests: `src/loader/test/coop_net_test.cpp` (portable, simulated lossy link) and `coop_transport_test.cpp` (Windows, host and guest on 127.0.0.1).
 
-Status: transport and handshake only. The game side (player state, flags, snapshots) adds its own message types on top. The first transport is plain UDP to a direct IP:port. Steam comes later behind the same game-thread API.
+Status: transport, handshake and the player state ([Player state](#player-state-game_formath)), checked in game with two instances on one PC. The shared state (flags, bags, rooms) is designed below but not wired in yet. The first transport is plain UDP to a direct IP:port. Steam comes later behind the same game-thread API.
 
 ## biorand-coop.ini
 
@@ -21,7 +21,8 @@ name=Ted             ; player name shown to the other player
 * **`bind` defaults to `127.0.0.1`** for now, so only games on the same PC can connect. A socket bound to every interface makes Windows Firewall show an "allow access" prompt, which takes the focus from the game windows during automated testing. For LAN or internet play, set `bind=0.0.0.0` (on both PCs) and allow the prompt.
 * Keys and section names are case-insensitive. `;` and `#` start comments, also after a value (after a space).
 * Bad values (an unknown role, a port out of range) are logged as `coop: biorand-coop.ini: ...` and the default is used.
-* Other keys in `[coop]` are kept for the game side (for example a future `character=`), read with `GetConfig().GetString(key)` / `GetInt(key)`.
+* **`role=` is all a session needs** (plus `peer=` on the guest): the host plays Rebecca, the guest Billy, zapping is off, the partner is the other player's network puppet, hits on the puppet are dropped and the game keeps running unfocused. Each of these has its own key that overrides the default; the in-game keys are listed in [[Co-op#co-op-settings-biorand-coopini]]. Without `role=` the network is off.
+* The file is parsed once, from `DllMain`, by `ParseCoopIni` (`config.h`): the network fields plus `CoopConfig::game` (`GameOptions`, the typed in-game settings). Unknown keys are logged. `GetConfig()` gives the result to both the network and the game side.
 
 ## Channels
 
@@ -150,6 +151,44 @@ uint32_t ConnectionCount();
 ```
 
 The `Transport` class behind these functions can be instantiated more than once (the test runs a host and a guest in one process). Log lines start with `coop: net:`.
+
+## Player state (`game_format.h`)
+
+Each PC sends its own character ~30 times a second on the unreliable channel; the other PC drives its partner from it ([[Co-op#m1-networked-puppets]]). Code: `src/loader/src/coop/game_format.h` (pure), used by `coop.cpp`; test `coop_game_test`. Game message ids `0x100`-`0x17F` belong to `game_format.h`.
+
+`PlayerState` `0x100` (unreliable, 72 bytes, sent from the late-frame hook every frame that is ≥ 1000/`send_hz` − 2 ms after the last send, so 30 Hz at 60 fps):
+
+| Off | Type | Field | Source (unit = the sender's controlled `uPlayerBase`) |
+|---|---|---|---|
+| `0x00` | u8 | version | 1. A newer version is dropped |
+| `0x01` | u8 | character | 1 Rebecca, 2 Billy (by vtable) |
+| `0x02` | u16 | flags | `0x1` playable (`cRoomPhaseMain` ran this frame), `0x2` aiming (think state 1), `0x4` damage (think state 2), `0x8` dying (think state 3 or HP ≤ 0), `0x10` poisoned (status `0x1`) |
+| `0x04` | u32 | frame | sender's frame counter |
+| `0x08` | u32 | timeMs | sender's clock (QPC, ms, any origin) |
+| `0x0C` | i32 | room | scene `+0x0C` (room id after bgchange), -1 none |
+| `0x10` | i32 | cameraCut | scene `+0x10` |
+| `0x14` | f32[3] | pos | `+0x40` (stage coordinates) |
+| `0x20` | f32 | yaw | `2·atan2(qy, qw)` of `+0x50` |
+| `0x24` | u16 | motion0 | layer 0 packed motion `+0x4A4` |
+| `0x26` | u16 | motion1 | layer 1 packed motion `+0x5E4` |
+| `0x28` | f32 | frame0 | layer 0 frame `+0x4EC` |
+| `0x2C` | f32 | frame1 | layer 1 frame `+0x62C` |
+| `0x30` | f32 | speed0 | layer 0 speed `+0x4FC` |
+| `0x34` | u32 | weapon | `+0x6950` |
+| `0x38` | i16 | hp | `+0x1030` |
+| `0x3A` | i16 | maxHp | 150 / 250 |
+| `0x3C` | u32 | status | `+0x68C4` |
+| `0x40` | u8 | condition | `+0x68BC` |
+| `0x41` | u8 | thinkState | `think+0x08` |
+| `0x42` | u8 | thinkSub | `think+0x0C` |
+| `0x43` | u8 | aimDir | `+0x6954` |
+| `0x44` | u32 | reserved | 0 |
+
+A message that is short, has another version or a non-finite float is dropped (`rejected` in the log line).
+
+**Playback** (`StateBuffer`): the last 32 states, in sender-time order (older or duplicate `timeMs` dropped). The clock offset is the smallest `localArrival − timeMs` seen (it creeps up 1 ms per later state, so a drifting clock is followed); the puppet shows the sender's state at `now − offset − interp_delay` (100 ms), interpolating position and yaw (the short way round) between the two states around it, and the frame when both have the same motion. Across a room change it holds the older state. Past the newest state it holds the newest.
+
+**Log** every 5 s: `coop: net connected rtt 0.3 ms lost 0 | sent 150 (30.0/s) received 150 (30.0/s) rejected 0 | remote sh00 | driven 1 parks 4 unparks 4 motion sets 3 resyncs 58`.
 
 ## State sync (design)
 
