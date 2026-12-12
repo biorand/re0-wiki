@@ -304,3 +304,135 @@ s.Rebase(frame);                      // after a load or hard resync: adopt with
 `NodeOp` kinds the glue implements: RemovePickup, WriteNode, FreeNode, AllocateForPeer (owner: allocate with `0x40FB10`, then `ConfirmPeerDrop`), MoveNode, UndoPickup. `FreeList` hooks (take/release a slot) are the glue's, because the free-list format at `+0x24FA4`/`+0x24FA8` isn't known yet.
 
 **Open (need the game):** the free-list format; whether `spawnUnit` writes nodes on room entry (that would make the room hashes of occupied rooms differ, which is why they aren't compared); when exactly the glue may apply a hand-off `RoomNodes` for the room it stands in.
+
+## Enemy and combat sync (design)
+
+Enemies and combat for [#139](https://github.com/biorand/re0/issues/139) M5 (Plan tasks 24–28). Code: `src/loader/src/coop/enemy_format.h` (enemy messages), `combat_format.h` (combat messages), `enemy_sync.h` (`EnemySync`, the hit routing table); test `coop_enemy_test`. Pure C++ like the state sync: the glue reads units into `EnemyState`, writes puppet targets back and calls the game's damage functions for the hits it returns. The game side is in [[Co-op#enemies-static]], [[Co-op#enemy-puppets-static]] and [[Co-op#puppet-weapons-static]]. **Not wired into the game yet.**
+
+Ids **`0x1C0`-`0x1FF`**: `0x1C0`-`0x1CB` enemies, `0x1D0`-`0x1D5` combat, the rest reserved. Only the batches are unreliable; everything else is reliable ordered.
+
+### Rules
+
+* **One AI owner per room**, from the [Room ownership](#room-ownership) table (the host owns a room both players are in). The owner runs the routines. On the other PC the units are **puppets**: the five routine thunks skip the AI ([[Co-op#one-hook-for-every-enemys-ai-the-five-routine-thunks]]) and `EnemySync::Sample` gives what to write.
+* **States**: while the other player is in its room, the owner samples every enemy unit there (the glue's collector) at **20 Hz** (`sendIntervalMs` 50; with 16 ms frames the gaps alternate 48/64 ms) and sends `EnemyRoomBatch`. Nothing is sent while the other player is elsewhere.
+* **Playback**: per enemy, the last 8 samples. The clock offset is the smallest `arrival − timeMs` seen (it creeps up 1 ms per later batch, as `StateBuffer`), and a puppet shows the owner at `now − offset − 100 ms`. Position is linear, yaw goes the short way round, and the frames of layers 0/1 are interpolated when both samples have the same motion. Past the newest sample the newest is held; samples with a `seq` at or below one already received for that enemy are dropped. In the tests (16 ms frames, 10 ms latency) puppets trail by 116 ms, and by up to 128 ms with 20% loss and 30 ms jitter.
+* **Roster**: the owner sends `EnemySpawnInfo` (every unit it has in the room, corpses included, with its rolled HP/variant/pose) when the other player enters, when the set of `(net id, type)` changes (a child is created), and on `EnemySpawnRequest`. Each batch names the roster version it belongs to. A non-owner that is still behind 500 ms later asks again (at most once a second). `CompareRoster(localUnits)` lists units the owner has and this PC lacks, units this PC has that the owner lacks, and type mismatches. HP and variant come from the owner's states, so the local rolls don't matter.
+* **Deaths**: the owner sends `EnemyDied` once per enemy when a sample has `life ≤ 0` or `state & 8`. The puppet gets it once in `EnemyApply::deaths` (or from the first dead batch state, whichever is first). From then on, `Sample` returns `Dying` with the death state: copy it once, then let the unit's own death routines run ([[Co-op#death-on-a-puppet]]).
+* **Kill count**: `EnemyState::lastAttacker` / `lastWeapon` (from `+0x6860` / `+0x6864`) name the killer, so the shooter's PC can count its own kill.
+
+### Hit routing
+
+`RouteEnemyHit(self, owner, attacker)` at the enemy's `+0x8C`, `RoutePlayerHit(self, owner, target)` at the player's `+0x88` / `0x517340`. `owner` is the PC running the enemy's AI (`EnemySync::AiOwner(room)`). The result depends only on whether this PC is the owner, so host and guest have the same table.
+
+| Event | This PC owns the enemy's room | The other PC owns it |
+|---|---|---|
+| Local player hits an enemy | apply | drop; send `EnemyHit` to the owner |
+| Puppet hits an enemy | drop (its PC sends `EnemyHit`) | drop |
+| Something else hits an enemy (explosion, enemy) | apply | drop |
+| Received `EnemyHit` (glue applies it with attacker = its puppet of the shooter) | apply | (never: see hand-off) |
+| Enemy hits the local player | apply | drop (comes as `PlayerHit`) |
+| Enemy hits the puppet | drop; send `PlayerHit` / `GrabEvent` to its PC | drop |
+| Received `PlayerHit` / `GrabEvent` for the local character | apply (attacker = the local puppet of that enemy) | apply |
+
+Every combination of host/guest × owner/non-owner × local/puppet target is checked in `coop_enemy_test`.
+
+**Dedupe**: `EnemyHit` carries the sender's `seq` (from 1). The owner applies only a `seq` newer than the last one it applied and acks it in every batch (`hitAck`) and in `EnemyHandoff`. The sender keeps unacked hits (at most 64). `PlayerHit` and `GrabEvent` share one sequence and are applied once each. `ShotFired` carries a per-character counter, and the receiver replays `counter − last` events (at most 4 at a time). `OnDisconnect` resets all of them, because the peer may come back as a new process.
+
+### Hand-off
+
+When a room changes owner while the old owner is still in it, or leaves the room with the other player still there, **the old owner sends `EnemyHandoff`**: its last sample of every unit (collected at that moment, else the last batch) and its `hitAck`. The new owner:
+
+1. **waits** (`RoomMode::AwaitingHandoff`, units held: `IsPuppet` stays true) until the hand-off arrives, or for 1 s. If the hand-off came before this PC learned of the room change, it was kept and is used at once;
+2. returns a `Takeover`: the states to write into the units (pos, yaw, motion, life, attr, state, mesh bits, variant, pose, routine/sub/arg). Then, for each one, `ChooseTakeoverAction` gives what to do: routine 1/3 → `setAction(routine, sub, 0, arg)` (step 0 re-inits the sub on this PC); routine 2 → `setAction(1, 0, 0, 0)` (back to the decide state; not the crow, whose routine 2 is its fall); routine 0/4 or dead → nothing. After that the puppet flag is cleared;
+3. applies **its own unacked hits** with a `seq` above the hand-off's `hitAck` (`Takeover::unackedHits`). Those are hits the old owner received after it stopped owning the room (counted as misrouted and dropped there). So each hit is applied exactly once, on whichever PC owned the enemy when the hit arrived;
+4. without a hand-off (1 s timeout, or `OnDisconnect`), it takes over from the newest batch state per enemy and that batch's `hitAck`.
+
+| Change | Old owner | New owner |
+|---|---|---|
+| Host leaves the shared room | host: `EnemyHandoff`, enters its new room | guest: waits, takes over |
+| Host walks into the guest's room | guest: `EnemyHandoff`, units become puppets (`EnemyApply::becamePuppets`) | host: its fresh spawns wait, take over (the guest's HP/variant/pose win) |
+| Guest leaves the shared room | — | — (the host keeps it and stops sending) |
+| Guest enters the host's room | — | the host sends the roster and batches at once |
+| Disconnect | — | every puppet of the local room is ours at once |
+
+### Messages
+
+`EnemyState` (80 bytes, inside the messages below; room from the message):
+
+| Off | Type | Field | Unit |
+|---|---|---|---|
+| `0x00` | u16 | slot | net id: arrange slot `+0xFF0` (0..1255), or the parent's slot for a child |
+| `0x02` | u8 | childType | 0 = not a child, else the child's chara type |
+| `0x03` | u8 | childIndex | index in the parent's array (Marcus `0x45`: `+0x728C` = 0, `+0x729C + i*0x10` = 1 + i) |
+| `0x04` | u8 | type | chara type |
+| `0x05` | u8 | flags | `0x1` hidden, `0x2` no collision (`+0x16EC` bit 0) |
+| `0x06` | u8 | routine | `+0x67A4` (≤ 4) |
+| `0x07` | u8 | sub | `+0x67A8` |
+| `0x08` | f32[3] | pos | `+0x40` |
+| `0x14` | f32 | yaw | `2·atan2(qy, qw)` of `+0x50` |
+| `0x18` | u16 | motion0 | `+0x4A4` |
+| `0x1A` | u16 | motion1 | `+0x5E4` (`0xFFFF` none) |
+| `0x1C` | f32 | frame0 | `+0x4EC` |
+| `0x20` | f32 | frame1 | `+0x62C` |
+| `0x24` | f32 | speed | `+0x1004` |
+| `0x28` | i16 | hp | `+0x1030` |
+| `0x2A` | u8 | target | `+0x6B80` as a character (0 none, 1 Rebecca, 2 Billy) |
+| `0x2B` | u8 | variant | `+0x6AB0` (zombie) |
+| `0x2C` | u32[4] | attr | `+0x6840`, `+0x6844`, `+0x6848`, `+0x684C` |
+| `0x3C` | u32 | state | `+0x6A0C & ~(0x40000 \| 0x80000 \| 0x1000000 \| 0x2000000)` (masked on write and on read) |
+| `0x40` | u32[2] | meshBits | `+0x110`, `+0x114` |
+| `0x48` | u32 | arg | `+0x67B0` |
+| `0x4C` | u8 | pose | `+0x67C8` |
+| `0x4D` | u8 | lastAttacker | `+0x6860` as a character (3 = something else) |
+| `0x4E` | u16 | lastWeapon | `+0x6864` |
+
+A state with a non-finite float, a slot ≥ `0x4E8` or a routine > 4 makes its message invalid.
+
+`EnemyRoomBatch` **`0x1C0 + part`** (unreliable, 20 + 80n bytes): `0x00` u8 version (1), `0x01` u8 part, `0x02` u8 partCount (1..8), `0x03` u8 count (≤ 14), `0x04` u16 room, `0x06` u16 rosterVersion, `0x08` u32 seq (owner's sample number, the same in every part), `0x0C` u32 timeMs (owner's clock), `0x10` u32 hitAck, `0x14` n × `EnemyState`. **Splitting:** the largest unreliable message is 1172 bytes (1200 − packet header 20 − chunk header 8), so a part holds `(1172 − 20) / 80` = **14** states. At most 8 parts (112 enemies). Enemies past that are left out and counted. **Each part has its own message id** because the unreliable channel drops a message older than the newest one *of the same type*: with one id, a reordered part 0 would be dropped as older than part 1 of the same sample.
+
+`EnemySpawnInfo` `0x1C8` (8 + 12n): `0x00` u16 room, `0x02` u16 version, `0x04` u16 count, `0x06` u16, then n × {u16 slot; u8 childType; u8 childIndex; u8 type; u8 variant; u8 pose; u8 flags (bit 0 dead); i16 hp; u16}.
+
+`EnemyHandoff` `0x1C9` (16 + 80n): `0x00` u16 room, `0x02` u16 count, `0x04` u32 seq, `0x08` u32 timeMs, `0x0C` u32 hitAck, `0x10` n × `EnemyState`.
+
+`EnemyDied` `0x1CA` (84): `0x00` u16 room, `0x02` u16, `0x04` `EnemyState` (the death sample).
+
+`EnemySpawnRequest` `0x1CB` (4): `0x00` u16 room, `0x02` u16.
+
+`ShotFired` `0x1D0` (36): `0x00` u8 character, `0x01` u8 kind (1 fire = think (1, 5), 2 reload = (1, 6)), `0x02` u8 aimDir (`+0x6954`), `0x03` u8, `0x04` u16 counter, `0x06` u16 room, `0x08` u32 weapon (`+0x6950`), `0x0C` f32 aimAngle (`0x50F750`), `0x10` f32[3] pos, `0x1C` f32 yaw, `0x20` u32 timeMs. The receiver plays each one with `changeState 0x4FB2A0(think, 1, 5 | 6, 0)` on its puppet and drops the puppet's hits ([[Co-op#recommendation]] of Puppet weapons).
+
+`EnemyHit` `0x1D1` (60), shooter's PC → room owner: `0x00` u32 seq, `0x04` u8 attacker (character), `0x05` u8 source (0 shot `0x5313B0`, 1 melee `0x52EF90`, 2 projectile (resolved with `getShooter 0x533900`), 3 other), `0x06` u16 room, `0x08` u16 slot + u8 childType + u8 childIndex, `0x0C` i32 level, `0x10` u32 weapon, `0x14` u32 extra1, `0x18` u32 extra2 (the `HitInfo` fields `+0x00..+0x0C`), `0x1C` u16 hitPart, `0x1E` u16, `0x20` f32[3] hitPos (relative to the enemy's pos on the shooter's PC), `0x2C` f32[3] attackerPos, `0x38` f32 attackerYaw. The owner rebuilds the 0x18-byte `HitInfo` with `attacker` = its puppet of the shooter and `skip` = 0, and calls `enemy->vtable[+0x8C](puppet, &(enemyPos + hitPos), &info)`.
+
+`PlayerHit` `0x1D2` (56), owner → target's PC: `0x00` u32 seq, `0x04` u8 target character, `0x05` u8 enemyType, `0x06` u16 room, `0x08` net id (4), `0x0C` f32[4] hitPos, `0x1C` u32 group, `0x20` u32 index (the `0x512570` arguments), `0x24` f32[3] enemyPos, `0x30` f32 enemyYaw, `0x34` u32. The target's PC calls `+0x88(enemyPuppet, &hitPos, group, index, enemyPuppet)` on its own unit.
+
+`GrabEvent` `0x1D3` (20), owner → target's PC: `0x00` u32 seq (the PlayerHit sequence), `0x04` u8 target, `0x05` u8 enemyType, `0x06` u16 room, `0x08` net id, `0x0C` u32 phase (the `0x517340` argument), `0x10` i16 damage (life the grab took with `setLife`), `0x12` u16. Option (a) of [[Co-op#enemy--player]]: the enemy stays with one owner.
+
+`PlayerDied` `0x1D4` (12): `0x00` u8 character, `0x01` u8 cause (0 unknown, 1 enemy, 2 poison, 3 other), `0x02` u16 room, `0x04` killer net id (slot `0xFFFF` = none), `0x08` u32 frame. `GameOver` `0x1D5` (8): `0x00` u8 reason (1 a character died, 2 retry, 3 quit), `0x01` u8 character, `0x02` u16, `0x04` u32 frame.
+
+### Glue API (`EnemySync`)
+
+```cpp
+EnemySync es({.self = Player::Host, .localCharacter = kRebecca});     // kBilly on the guest
+es.SetCollector([](uint16_t room, std::vector<EnemyState>& out) { /* each enemy unit of room */ });
+// room changes, both players, in the order they're learned (as SyncSession::OnLocalRoom / PlayerRoom):
+es.SetRoom(Player::Host, room, nowMs, out, apply);
+es.OnDisconnect(nowMs, apply);                          // connection lost: puppets become ours
+// every frame:
+for (msg : received) if (IsEnemyMessage(msg.type)) es.OnMessage(msg.type, msg.payload, nowMs, apply, out);
+es.Update(nowMs, out, apply);                           // owner: batches, roster, deaths; new owner: hand-off timeout
+apply.takeovers   -> write states, ChooseTakeoverAction -> setAction (+0xFC), clear the puppet flag, apply unackedHits
+apply.becamePuppets, enemyHits (+0x8C, fromNetwork), playerHits (+0x88), grabs, deaths, shots,
+      rosterChanged (CompareRoster), playerDied, gameOver
+for (m : out.reliable)   net::SendReliable(m.type, ...);
+for (m : out.unreliable) net::SendUnreliable(m.type, ...);
+// routine thunk hook, per unit:
+if (es.IsPuppet(id)) switch (es.Sample(id, nowMs, s)) { Drive: write s; Dying: copy once, run the routine; Unknown: hold }
+// damage hooks:
+switch (es.RouteEnemyHit(id, attacker))  { SendToOwner: es.SendEnemyHit(hit, out); return 0; Drop: return 0; ApplyLocal: original }
+switch (es.RoutePlayerHit(id, target))   { SendToTarget: es.SendPlayerHit(hit, out) / SendGrab; return 0; ... }
+// local weapon state machine entering (1, 5) / (1, 6):
+es.SendShot(shot, out);
+```
+
+**Tests** (`coop_enemy_test`): every message round-trips, refuses truncated and padded payloads, NaN, bad slots and routines; batch splitting for 0..130 enemies (each part ≤ 1172 bytes and accepted by `Connection::QueueUnreliable`); the routing table; interpolation (lerp, yaw across ±π, frame only within one motion, hold, stale samples, offset creep); two peers over `net::Connection` with 0% and 20% loss + 30 ms jitter: 30 enemies (3 parts) followed within 116–128 ms, HP/variant from the owner, roster compare, guest hits applied once and acked, PlayerHit/Grab once, 5 shots replayed, a kill reported once; a spawn mismatch (missing, extra, other type) and a child created later; the host leaving mid-fight with a hit in flight (applied once, the guest takes over from the hand-off); the host walking into the guest's room (waits, takes over, the guest's rolls win, the guest's units become puppets); the hand-off timeout, a hand-off received early, and a disconnect.
+
+**Open:** whether the glue can tell the puppet's projectile (chara `0x72`) from the local one's at `+0x8C` before the shooter is set; the sub numbers of attack/grab subs per class (a takeover mid-grab restarts the sub rather than going to sub 0); what the leech's grab release `0x49A6D0` does on a puppet leech.
