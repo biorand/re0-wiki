@@ -436,6 +436,10 @@ The exe contains MT Framework's network layer: `sNetwork` (DTI `0xE2D92C`, vtabl
 * The exe imports `SteamMatchmaking` (IAT `0xCB142C`), `SteamClient`, `SteamFriends`, `SteamUser`, `SteamUserStats`, `SteamUtils`, `SteamApps`, `SteamRemoteStorage` and the callback functions. The DLL also exports `SteamNetworking` (`ISteamNetworking005`: P2P with relay fallback, deprecated but still served by the client) and `SteamAPI_GetHSteamUser`/`GetHSteamPipe`.
 * For `ISteamNetworkingMessages`, try `SteamClient()->GetISteamGenericInterface(user, pipe, "SteamNetworkingMessages002")`, since the client provides interfaces whatever the `steam_api.dll` version. **Not tested.** Fallback: `ISteamNetworking005`.
 
+## Network protocol
+
+The transport (UDP to a direct IP, a reliable ordered and an unreliable channel), the handshake and `biorand-coop.ini` are on [Co-op Network](Co-op-Network).
+
 ## Hook points for replication
 
 | What | Address |
