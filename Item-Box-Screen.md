@@ -10,7 +10,7 @@ Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `src/loader/sr
 * Deposits, withdrawals and swaps stay the game's exchange. The list redraws after each one. Each frame, the list's unit also reads the box window's six slots. A change the game made there without an organize pass shows once it has held for two frames, because the main thread writes the window while the unit moves.
 * The highlight shows only while the cursor is in the box window: the inventory menu's state (`+0x294`) is 7. The page follows the box window's cursor in every state, so it stays put while the player's bag or a command list has the focus (the game moves that cursor in state 7 only; the loader also does, in a two-slot exchange). While the list is up, clicks in the box window do nothing (see Keys and mouse).
 * Counts are shown as in the bag (see Counts). Down stops at the empty row after the last item. A hole left by `MakeRoomForTwoSlot` has no highlight.
-* The list's files, built from RE1HD's `map.arc`, are committed and embedded in the randomizer (`src/BioRand.RE0/data/itembox/`, biorand/re0#158). Every seed with either item box gets them, the cloud agent's too; RE1HD isn't needed to make a seed. `tools/itembox-data/build.cs` rebuilds them (see `tools/README.md`).
+* The list's files, built from RE1HD's `map.arc`, are committed and embedded in the randomizer (`src/BioRand.RE0/data/itembox/`, biorand/re0#158). Every seed with either item box gets them unless `itembox/list` is off ([#161](https://github.com/biorand/re0/issues/161)), the cloud agent's too; RE1HD isn't needed to make a seed. `tools/itembox-data/build.cs` rebuilds them (see `tools/README.md`).
 
 ## GUI files
 

@@ -152,6 +152,15 @@ Seeds are derived per stage (`door`, `key`, `item`, `enemy`) with a stable hash,
 
 ### Config keys
 
+Two switches on the Items page, group "General" (`ItemRandomizerOptions`, [#161](https://github.com/biorand/re0/issues/161)):
+
+| Key | Default | |
+|-----|---------|-|
+| `items/randomize-keys` | `true` | Off: `KeyRandomizer.Vanilla` keeps every key at its vanilla location and the key stage draws no numbers. The spoiler log's key section says `(not randomized)`. Door randomization needs it on (`RandomizerUserException` otherwise), because the keys are placed for the new map. |
+| `items/randomize-items` | `true` | Off: every location without a key keeps its vanilla item (`ItemRandomizer.KeepVanilla`). With keys randomized, the vanilla items that keys took the place of are shuffled into the locations those keys left; extras are dropped and free locations are left empty, so no item is made up. Fixed locations keep their item as always. |
+
+With both on, the stages draw the same numbers as before #161, so seeds are unchanged. With both off and no enemy or door changes, every placement equals the vanilla table.
+
 Generated from the map's item definitions:
 
 | Key | Default |
@@ -268,12 +277,12 @@ The behaviour still needs to be checked in game.
 
 ## Door randomization
 
-Experimental and off by default. The code is in `src/BioRand.RE0/Doors` (`DoorRules`, `DoorRandomizer`, `DoorTable`) and `src/BioRand.RE0/Mod/DoorScriptPatcher.cs`. It follows classic BioRand's RE1 door randomizer (`staging`, `DoorRandomizer.cs`) with **one segment**: from a random start room to the final arena `pl18` ([#101](https://github.com/biorand/re0/issues/101), PR [#108](https://github.com/biorand/re0/pull/108)). Earlier attempts: [#69](https://github.com/biorand/re0/issues/69) only swapped doors inside the vanilla topology, and [#106](https://github.com/biorand/re0/pull/106) built every story segment and checked each layout as a whole, which rejected nearly every layout.
+Off by default; the switch and the room percentage are a "Doors" group on the General page (before [#161](https://github.com/biorand/re0/issues/161): an experimental Doors page). The code is in `src/BioRand.RE0/Doors` (`DoorRules`, `DoorRandomizer`, `DoorTable`) and `src/BioRand.RE0/Mod/DoorScriptPatcher.cs`. It follows classic BioRand's RE1 door randomizer (`staging`, `DoorRandomizer.cs`) with **one segment**: from a random start room to the final arena `pl18` ([#101](https://github.com/biorand/re0/issues/101), PR [#108](https://github.com/biorand/re0/pull/108)). Earlier attempts: [#69](https://github.com/biorand/re0/issues/69) only swapped doors inside the vanilla topology, and [#106](https://github.com/biorand/re0/pull/106) built every story segment and checked each layout as a whole, which rejected nearly every layout.
 
 | Key | Default | |
 |-----|---------|-|
 | `doors/randomize` | `false` | Turns door randomization on. |
-| `doors/rooms` | `1.0` | How many rooms are in the seed, as a fraction of the pool's rooms. `0` is the smallest seed: the start, the end and 4 hubs. `1` uses as many rooms as the free doors can connect (about 22–24 of the 47). |
+| `doors/rooms-percent` | `100` | How many rooms are in the seed, as a percentage (0–100, step 1) of the pool's rooms; `DoorRandomizerOptions.RoomFraction` is the value / 100. `0` is the smallest seed: the start, the end and 4 hubs. `100` uses as many rooms as the free doors can connect (about 22–24 of the 47). Before [#161](https://github.com/biorand/re0/issues/161) this was `doors/rooms`, a fraction 0–1; a profile that still sets that key gets the default. Room counts below use the fraction. |
 
 With `doors/randomize` off, the door stage doesn't run. The game files in the zip, the spoiler log and the spoiler JSON are byte-identical to a build without door randomization, apart from the build version. (`doors/mode` was removed with this design. It no longer appears in the settings manifest.)
 
