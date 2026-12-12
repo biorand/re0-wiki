@@ -15,6 +15,7 @@ Research into online co-op ([#139](https://github.com/biorand/re0/issues/139)): 
 | Why does the inventory pause? | Room phases switch on "pause modes" in `sGameUnit`, which turn off unit move lines. The inventory turns on modes 7 and 8, which stop move line 9, the line of every character. [Pausing](#pausing-inventory-map-messages) |
 | Can a save be taken and sent without the disk? | Yes. A save slot is filled by six per-system serialisers into a `0x1C850`-byte record in memory. [Snapshots](#snapshots-save-record) |
 | Is the game deterministic enough for lockstep? | No. Variable frame time, one global RNG shared by game and engine code. [Determinism](#determinism) |
+| How to puppet the partner? | Replace its per-type update (vtable `+0xA4`, `0xCCFDB4` / `0xCCF644`) with one that writes position, rotation and motion and runs only the motion and model steps. [Puppeting the player](#puppeting-the-player-static) |
 | Steam networking | `steam_api.dll` is an old SDK (`SteamClient014`, `SteamNetworking005`, `SteamMatchMaking009`). The exe already uses `ISteamMatchmaking`. [Steam](#steam) |
 
 These findings support the design in #139: **host-authoritative state sync with one owner per room.** Each PC makes its own character the controlled one, and only the PC whose player is in a room runs that room's enemies.
@@ -123,6 +124,276 @@ For a non-pausing inventory *(inferred)*: skip the mode 7 and 8 calls in `cRoomP
 * So **one hook covers every chara**: the `+0xA4` dispatch at the end of `0x526B30`. For a puppet: apply the network position, rotation and motion, run `+0x7C`, `+0x48` and `+0x4C`, and skip the per-type update *(inferred)*.
 * Motion setters *(inferred from player code)*: `0x521AC0(motion, ...)` and `0x521B00(layer, packedMotion, motionList, interpFrames, startFrame)` on `uCharaBase`. `0x509730` is the player's `setMotion`, which calls them.
 * Enemy DTIs and sizes: `uEnemyBase` `0xDCE4A0` / vtable `0xCC3A60` / `0x6A10`. 37 `uEnemyXX` classes (`10`..`6b`, with `40`..`42` under `uLeechBase`), plus `uEnemy3bRebecca` (a `uPlayerBase`). The largest are `uEnemy3c` `0x141D0` and `uEnemy46` `0x90D0`.
+
+## Puppeting the player (static)
+
+How to make the partner character a network puppet and how to read the local character's state. **Static analysis only** of the Jan 28 2025 `re0hd.exe` (unpacked, Ghidra 12.2 + capstone). Nothing here has been run in game. *(inferred)* marks reasoning from the code. Names are ours. "Unit" means the `uPlayerBase` object (`uPlayerRebecca` DTI `0xDCF2B8` size `0x6AD0`, `uPlayerBilly` DTI `0xDCF194` size `0x6B10`). Calling conventions: `__thiscall` = `this` in `ecx`, callee pops the stack arguments (`ret N`).
+
+### Recommendation
+
+**Use a state puppet, not an input puppet.** Replace the remote unit's per-type update with a puppet update that writes position, rotation and motion, then runs only the motion and model steps. The game already has this code path: `uPlayerBase::update` (`0x513190`) begins with exactly this sequence when game-state flags bit 1 is set (motion advance, model updates, no think).
+
+| Step | Where |
+|------|-------|
+| Hook | Vtable slot `+0xA4` of the two playable vtables: **`0xCCFDB4`** (Rebecca, holds `0x513190`) and **`0xCCF644`** (Billy, holds `0x51B680`). Called once per frame per unit by the tail jump `jmp [eax+0xA4]` at **`0x526D4E`** in `uCharaBase::move` (`0x526B30`), `ecx` = unit. Wrapper: `if (unit == puppet) PuppetUpdate(unit); else original(unit);` |
+| `PuppetUpdate(unit)` | 1. write `pos` (`+0x40`) and `quat` (`+0x50`), or call `setYaw` `0x71AC90`. 2. when the remote motion changed, or the frame drifted, call `setMotion` `0x509730` (below). 3. weapon changed: `setWeapon` `0x50D870`. 4. run the model steps in the order `0x513190` uses: `vtable[+0x7C]()` (motion advance; vanilla then subtracts the root delta `+0xED0` from `pos` unless byte `+0x6A70` is set, so write `pos` again here), `vtable[+0x48]()`, `vtable[+0x64](2)`, `0x71ACE0()` (matrix from pos and quat), `vtable[+0x4C]()`. 5. set byte `+0x6A50 = 1` (the update sets it to 0 at the start and 1 at the end). |
+| Skipped | The think (`+0x67B8` `+0x14`, `+0x18`, `+0x40`), collision (`0x526DB0`), the camera and room checks, footsteps and the rest of `0x513190`. |
+| Send from the local unit | `pos`, `quat` (or yaw), layer 0 motion (`+0x4A4` u16), frame (`+0x4EC`), weapon (`+0x6950`), aim direction (`+0x6954`), HP (`+0x1030`), status (`+0x68C4`), think state and sub state (`think+0x08`, `+0x0C`). Plus events for discrete actions (shot, damage taken, item use). |
+
+Why not an input puppet *(inferred)*:
+* The game isn't deterministic (variable `mDeltaTime`, shared RNG, see [Determinism](#determinism)), so input replay drifts and needs state correction anyway.
+* In the default control type (Alternate) the move vector (input slot `+0x38`) is **camera-relative**: it is built from the local camera (`0x5FEAF0`, `0x5FD480`). The same stick input means a different world direction on the other PC.
+* A puppet needs to stay out of the partner AI. The input path needs a `cPlayerThink` on the remote unit. That's only possible with `swapPlayer`, and the partner slot's code calls `cPlayerSubThink`-only functions on the partner think without virtual dispatch: `0x4F52C0` in the damage handler (`0x512570`), `0x4F4540` in `0x512080`, `0x4F5460` in the team toggle (`0x4EBD50`). A different think type in the partner slot would run those on the wrong object. Keep the partner think a `cPlayerSubThink` and skip it.
+* What the state puppet doesn't give for free: the effects that the weapon think spawns itself (bullets and muzzle effects in `0x505900`, `0x5050C0`). The owning PC sends those as events.
+
+### Player unit layout
+
+C-style, offsets from the unit. Verified fields are the ones with a function address next to them.
+
+```c
+struct MotionLayer {           // 0x140 bytes, layer n at unit+0x4A0 + n*0x140; written by uModel::setMotion 0x73EC00
+    /*+0x04*/ u16   motion;    // packed (bank << 8) | index, 0xFFFF = none. Layer 0: unit+0x4A4 (0x50E0A0 returns & 0xFF)
+    /*+0x06*/ u16   state;     // set to 0x20002 / 0x102 by setMotion; bit 2 of byte +0x06 = motion ended (0x73E980) (inferred)
+    /*+0x0C*/ u32   attr;      // attribute flags from setMotion (0x10, 0x20000 relative start, 0x30000, 0x40000)
+    /*+0x10*/ float startFrame;
+    /*+0x40*/ float interp;    // blend length (setMotion argument * 0.5)
+    /*+0x44*/ float interpLeft;// layer 0: unit+0x4E4 (0x522A90); 0 = blend finished
+    /*+0x4C*/ float frame;     // current frame. Layer 0: unit+0x4EC
+    /*+0x50*/ float frame2;    // = start frame at setMotion (inferred: previous frame)
+    /*+0x54*/ float lastFrame; // frame count - 1. Layer 0: unit+0x4F4
+    /*+0x5C*/ float speed;     // layer 0: unit+0x4FC, rewritten every frame by 0x4146B0
+    /*+0x60*/ float blend;     // 0 or 1 at setMotion
+};
+
+struct uPlayerBase {           // Jan 28 2025; Rebecca vtable 0xCCFD10, Billy 0xCCF5A0
+    /*+0x000*/ void*   vtable;
+    /*+0x00C*/ u32     unitFlags;     // 0x4000 = drawn (set by setHideReason 0x6534F0 when no hide reason is left)
+    /*+0x01C*/ float   timeScale;     // multiplies (1 / mFps) in every per-frame step (inferred)
+    /*+0x038*/ u32     rotOrder;      // euler order for 0x719CC0 (low 16 bits)
+    /*+0x040*/ float   pos[4];        // stage coordinates
+    /*+0x050*/ float   quat[4];       // x y z w; yaw = 2*atan2(qy, qw); setYaw 0x71AC90 (float, ret 4)
+    /*+0x070*/ float   local[4][4];   // from quat + pos, rebuilt by 0x71ACE0
+    /*+0x0B0*/ float   world[4][4];   // row +0xD0 = forward, row +0xE0 = translation
+    /*+0x494*/ u32     layerCount;
+    /*+0x4A0*/ MotionLayer layer[...];// see above
+    /*+0xED0*/ float   rootDelta[3];  // root-motion move of the frame, subtracted from pos (inferred)
+    /*+0xEF4*/ void*   motionBank[16];// rMotionList*, index = bits 8..11 of a packed motion
+    /*+0xFF0*/ i32     arrangeSlot;
+    /*+0xFF4*/ cScene* scene;         // get 0x526490, raw set 0x5294E0, vtable +0xD4 0x5175F0 (also re-parents attached units)
+    /*+0xFF8*/ cMotionCtrl motCtrl;   // this of 0x4144D0 / 0x4147B0 / 0x4148C0 (+0x04 owner model, +0x0C speed)
+    /*+0xFC8*/ u32     hideReasons;   // uGameModel, see 0x6534F0
+    /*+0x1030*/ i32    life;          // get 0x522DF0, set 0x529310, subtract |n| 0x526880
+    /*+0x1034*/ i32    unk1034;       // set by 0x5292F0 (0 at room enter), meaning unknown
+    /*+0x10A0*/ u8     hitShapes[20][0x50]; // 0x522E10(i)
+    /*+0x67A0*/ CRITICAL_SECTION cs;  // guards +0x68C4
+    /*+0x67B8*/ cPlayerThinkBase* think; // get 0x533930, set 0x50F980
+    /*+0x68BC*/ u32    condition;     // 0 Fine, 1 Caution, 2 Danger: 0x50A810 each frame (life < 40 -> 2; life > 99 and not poisoned -> 0)
+    /*+0x68C4*/ u32    status;        // 0x1 poison, 0x2 aim direction changed, 0x4000 invincible; |= 0x512E90, &= ~ 0x512050
+    /*+0x68D0*/ float  moveDelta[4];  // movement of the last frame (what was passed to the collision move 0x526DB0)
+    /*+0x68E0*/ float  turnRate;      // yaw -= dt * turnRate each frame
+    /*+0x68E4*/ u32    motionNo;      // motion index at the last setMotion
+    /*+0x68FC*/ uUnit* attacker;      // get 0x50E400, set 0x5176F0, clear 0x516620
+    /*+0x6950*/ u32    weapon;        // equipped weapon item id (0x50F740); class 0x50E010: 0 none/knife, 1 one-handed, 2 two-handed
+    /*+0x6954*/ u32    aimDir;        // set 0x517250; reload motions 0xA1/0xA2/0xA3 by value (inferred: 0 level, 1 up, 2 down)
+    /*+0x6958*/ u32    prevAimDir;
+    /*+0x695C*/ float  aimTurn;       // 0x517680
+    /*+0x69C4*/ u32    dmgGroup;      // damage table row group (0x50DD30)
+    /*+0x69C8*/ u32    dmgIndex;      // row in that group (0x50DC60)
+    /*+0x69CC*/ u32    grabPhase;     // written by the grabbing enemy (0x517340), read by the damage states (0x50DFC0)
+    /*+0x6A50*/ u8     updated;       // 0 at the start of 0x513190, 1 at the end of the early-out path
+};
+```
+
+Character id: `uPlayer_getCharId` (`0x522AF0`) = `vtable[+0x10]()` (DTI) `+0x1C & 0xFF`. The code tests `1..3` for Rebecca and `5`/`7` for Billy. Bot code tells them apart by vtable (see [[Executable]]).
+
+### Per-frame update
+
+* `uCharaBase::move` (`0x526B30`, vtable `+0x20`) returns at once when `scene` (`+0xFF4`) is NULL. Otherwise it ends with `jmp [vtable+0xA4]` at `0x526D4E`.
+* Vtable `+0xA4`: Rebecca `0x513190`, Billy `0x51B680` (calls `0x513190`, then Billy-only steps when `0x50FA80` is true).
+* `0x513190` order: early-out path when game-state flags bit 1 is set (see the recommendation). Otherwise: `vtable[+0xBC]`, poison tick `0x517C20`, `condition = 0x50A810()`, **`think->vtable[+0x14](unit)`** at `0x513541`, **`think->vtable[+0x18](unit)`** at `0x51356D`, root motion, move vector from the think and the input (think `+0x54`, input `+0x38`), collision move `0x526DB0(&delta)` → `moveDelta`, `setYaw(yaw - dt*turnRate)`, `0x71ACE0`, `vtable[+0x4C]`, **`think->vtable[+0x40](unit)`**, then sounds, lights and `0x4E54B0`.
+* Model steps: `+0x7C` = `0x5286C0` (motion advance `0x73E990`, then `0x4146B0` rewrites the layer speeds), `+0x48` = `0x517A60` (room light set at `+0xF98`), `+0x4C` = `0x76FA30` (model/joint update), `+0x64` = `0x76FA90`.
+
+### Motions
+
+`uPlayerBase::setMotion` **`0x509730`**: `void __thiscall(unit, u32 motion, u32 flags, float interp, float startFrame)`, `ret 0x10`.
+
+* `motion` is a motion index (`0..0xFF`). The bank is found by `0x509CD0`: the first of the 16 banks at `+0xEF4` that has the index (only banks 0..4 for indices `>= 0xA0` unless `0x4FA470`). Pass `0x500 | index` to force bank 5. Billy remaps `0x5FF` to `0x590` (vtable `+0x140` `0x51AD10`).
+* It plays `(bank << 8) | index` on layer 0 through `0x521AC0`. Layer 1 gets `0x43..0x48` for indices `100..105`, otherwise it's cleared (`0xFFFF`) through `0x521B00`.
+* Also: `vtable[+0xCC](1.0)` (motion speed), `motionNo = vtable[+0x10C]()`, status bit `0x4`, and the voice/sound of some motions.
+* Callers pass `flags = *0xDCF33C`. That's a BSS global with no direct store in the code, so it's 0 *(inferred)*. Typical `interp` values: 8, 10, 16, 32. `startFrame` is absolute (frames of the motion).
+
+Lower level, layer `n` of any `uCharaBase`:
+
+| Address | Signature | What |
+|---------|-----------|------|
+| `0x521AC0` | `void __thiscall(unit, u32 packed, u32 flags, float interp, float startFrame)`, `ret 0x10` | Layer 0. `this += 0xFF8`, then `0x4144D0(0, ...)` |
+| `0x521B00` | `void __thiscall(unit, u32 layer, u32 packed, u32 flags, float interp, float startFrame)`, `ret 0x14` | Any layer |
+| `0x4144D0` | `cMotionCtrl::play(layer, packed, flags, interp, start)` | Converts `flags` (`0x414580`: bit 0 → attr `0x10`, bit 2 → `0x40000`, bit 3 → `0x30000`, bit 1 → don't override speed), speed = `ctrl+0x0C` (or `[ctrl+8]+0x0C`) × 2, then `model->vtable[+0x6C](layer, packed, interp*0.5, start, speed, attr)` |
+| `0x73EC00` | `uModel::setMotion(layer, packed, interp, start, speed, attr)`, `ret 0x18` | Fills the `MotionLayer`. `attr & 0x20000`: start is relative to the current frame |
+| `0x73E990` | `uModel::updateMotion` | Advances all layers (through vtable `+0x7C`) |
+| `0x521B90` → `0x4148C0` | vtable `+0xCC` | Motion speed |
+
+So an outside caller plays motion `m` at frame `f`: `0x509730(unit, m, 0, 0.0f, f)` (no blend). To copy a remote unit exactly, use the remote's packed `+0x4A4` with `0x521AC0(unit, packed, 0, 0.0f, frame)`. That skips the bank search and layer 1. Both PCs load the same banks for the same character *(inferred)*, so packed ids match.
+
+### Weapon and aim
+
+| Address | What |
+|---------|------|
+| `0x50D870` | `uPlayerBase::setWeapon(u32 itemId)`, `ret 4`: sets `+0x6950`, loads the weapon model (chara type `0x74` via `sGameChara 0x51FA20`), resets with vtable `+0x98` if needed. Called after every room change for both players (`0x61E70E`, `0x61E73B`) |
+| `0x517750` | sets `+0x6950` only |
+| `0x517250` | `setAimDir(u32)`, `ret 4` |
+| `0x50E010` | weapon class |
+| think state 1 | aiming and shooting (`cPlayerThinkWeapon.inl` asserts in `0x505900`) |
+
+### Think objects
+
+Both think classes share one state machine: `+0x08` state, `+0x0C` sub state, `+0x10` step. `0x4FB2A0` `changeState(state, sub, step)` (`ret 0xC`) runs the leave (`0x4FA7F0`) and transition (`0x4FA5B0`) code. The table at **`0xD8A6F0`** has one pointer per state, to rows of `{fn0, fn1}` per sub state: vtable `+0x14` calls `fn0`, `+0x18` calls `fn1` (`0x5077E0`, `0x5077C0`).
+
+| State | Rows | What |
+|-------|------|------|
+| 0 | `0xD8AC18`, 16 | Move: idle, walk, run, turn, pick up, events |
+| 1 | `0xD8AC98`, 9 | Weapon: aim, fire, reload |
+| 2 | `0xD8ACE0`, 20 | Damage. Sub = reaction kind from the damage table. Subs 17..19 run `0x4F82C7` = `think->vtable[+0x70]()` (die) |
+| 3 | `0xD8AD80`, 5 | Death: `0x5036F0`, `0x503840`, `0x503A90`, `0x5036A0`. They start the game over |
+
+Vtables (`cPlayerThink` `0xCCBBE8`, `cPlayerSubThink` `0xCC99B8`):
+
+| Slot | `cPlayerThink` | `cPlayerSubThink` | What |
+|------|----------------|-------------------|------|
+| `+0x00` | `0x4F82D0` | `0x4F37F0` | Destructor |
+| `+0x10` | `0x4F9C20` | `0x4F4690` | `getDTI` |
+| **`+0x14`** | `0x5077E0` (state `fn0`) | **`0x4F7E30`** (AI routine) | Per-frame, first. Only caller: `0x513541`. The sub think runs `SubThinkTable[+0xD0]` (`0xD89988`, 21 routines) unless the state is 2 or 3 |
+| **`+0x18`** | `0x5077C0` (state `fn1`) | `0x5077C0` | Per-frame, the state machine. Callers: `0x51356D` (update), `0x51218D` (`0x512080`, room enter), `0x512A8A` (damage) |
+| `+0x1C`, `+0x20` | return 0 / return 1 | `0x4F41D0`, `0x4F43E0` | Partner checks (target, distance) |
+| `+0x24` | none | `0x4F5610` | Reset the AI (from `0x516440`, the reset-to-idle) |
+| `+0x2C` | `0x4FAA70` | `0x4F54D0` | Attach to owner |
+| `+0x40` | none | `0x4F44A0` | After the move, at the end of `0x513190` |
+| `+0x48` | `0x4F9A20` | `0x4F4550` | Event and command (motions `0x71`, `0x73`, `0x78` / AI types `0xC`, `0xE`, `0x12`) |
+| `+0x4C` | none | `0x4F52D0` | Damaged (from `0x512570`) |
+| **`+0x50`** | `0x4F9F10` | `0x4F4BE0` | Input: `sGamePad::getPlayerInput(0)` / `(1)` |
+| `+0x54` | `0x4FA420` | `0x4F5280` | Alternate control (input `+0x24 == 1`) |
+| `+0x58`, `+0x5C` | `0x4FC690`, `0x4FC730` | none, `0x4FC730` | Aim turn |
+| `+0x64`..`+0x6C` | `0x5028B0`, `0x505900`, `0x5050C0` | `0x4F7CA0`, `0x4F7DC0`, `0x4F7D90` | Weapon steps |
+| **`+0x70`** | `0x4FCEA0` | `0x4F7BB0` | Die: state 3 (`0x4FD010` instead for an instant kill: life 0, state 3 sub 4) |
+
+Layout:
+
+```c
+struct cPlayerThink {               // 0xD0; alloc 0x4F81E0(0xD0, 0x10), ctor 0x4F8010
+    /*+0x00*/ void* vtable;         // 0xCCBBE8
+    /*+0x04*/ uPlayerBase* mOwner;  // 0x4FB290
+    /*+0x08*/ i32   state;          // 0x8FBD10
+    /*+0x0C*/ i32   sub;            // 0x4F9BE0
+    /*+0x10*/ i32   step;
+    /*+0x1C*/ float timer;          // damage and death timers
+    /*+0x9C*/ float timer2;         // weapon
+};
+struct cPlayerSubThink : cPlayerThink { // 0x1A0; alloc 0x4F3760(0x1A0, 0x10), ctor 0x4F3540
+    /*+0xD0*/ i32   aiType;         // SubThinkTable index (0..20)
+    /*+0xD4*/ i32   aiStep;
+    /*+0xE0*/ u32   aiFlags;        // 0x4, 0x20 ...
+    /*+0xE4*/ i32   aiMode;
+    /*+0xE8*/ u8    follow;         // copy of sPlayer team mode
+    /*+0x164*/ float cooldown;
+};
+```
+
+`sPlayer::setControlled(unit)` `0x4ECDA0` creates a new `cPlayerThink`; `sPlayer::setPartner(unit)` `0x4ECE00` a new `cPlayerSubThink`. Both use `uPlayerBase::setThink` `0x50F980` (deletes the old one). The `uPlayerBase` ctor (`0x508780`) starts with a `cPlayerSubThink`.
+
+**Stopping the partner AI for one unit:** hook vtable `+0xA4` as above. That skips `+0x14`, `+0x18` and `+0x40` in one place, and the model still updates. Stubbing the think's `+0x14` alone isn't enough: `+0x18` runs the player state machine, which moves and animates the unit itself.
+
+### Pad input object
+
+`sGamePad::getPlayerInput(channel)` (`0x600630`, `ret 4`) returns the pointer stored at `sGamePad+0xC24 + channel*8`. The object it points to is **an interface, not a struct of bits**: vtable `0xCE55E0`, `+0x04` pad scheme, `+0x08` keyboard keymap (ctor `0x5FE3E0`). Each slot asks the pad scheme (vtable `0xCE52F8` channel 0, `0xCE5388` channel 1) and the keymap (vtable `0xCE54C0`) and ORs the answers. The movement slots pick one source (`0x5FE490`, `sPad+0xBCD`). The dummy at `+0xC34` (vtable `0xCE58B8`) answers false for almost every slot. The slot names below are inferred from the keys and the callers.
+
+Sources: `sPad` (`*0xE2D7C8`) slot `n` at `+n*0x2CC`: `+0x198` held, `+0x1A0` pressed this frame, `+0x1A4` released, stick ints `+0x1B8`/`+0x1BC`, dead zone `+0x52` (short). Per-control-type button masks at `0xDD10E8 + type*0x2C` (BSS, filled at run time). Keyboard (`*0xE2E148`): `+0x120` held, `+0x160` pressed, `+0x180` released, 256-bit sets by virtual-key. Mouse (`*0xE2E16C`): `+0x38` held, `+0x40` pressed. The keymap holds 21 virtual keys at `+0x04`; defaults at `0xCE5468`: `W S A D Space Space Shift W S Space F ↑ ↓ ← → E V R Q Q C` (keys 0..20).
+
+| Slot | Returns | Keyboard (key index) | Read by |
+|------|---------|----------------------|---------|
+| `+0x14` | any input held | all keys | |
+| `+0x18` | any input pressed | all keys | think `+0x34` |
+| `+0x1C` | has move input | `+0x28..+0x34` or `|+0x38| > 1` | |
+| `+0x20` | analog stick in use *(inferred)* | false | think `+0x3C` |
+| `+0x24` | Alternate control type (`*0xDCC06C + 0x38 == 0`) | same | think `+0x54` |
+| `+0x28`..`+0x34` | tank up, down, left, right (only in Original) | W, S, A, D | |
+| `+0x38` | `vec4* (vec4* out)`: camera-relative move vector (zero in Original) | WASD | `0x513190` |
+| `+0x3C` | run held (inverted in Alternate) | 4 Space / mouse 4 | |
+| `+0x40` | quick turn (Original): back held + 5 pressed | S + Space | |
+| `+0x44` / `+0x48` | action held / pressed | 10 F / mouse 1 | |
+| `+0x4C` | **change character** pressed | 16 V | `cRoomPhaseMain` `0x60935B` |
+| `+0x50` | **partner command** pressed | 15 E | `cRoomPhaseMain` `0x609523` |
+| `+0x54` / `+0x58` | 4 held / pressed | Space | |
+| `+0x5C` | **aim** held | 6 Shift / mouse 2 | weapon think |
+| `+0x60`, `+0x64` | aim up, aim down held | 7 W, 8 S | |
+| `+0x68`, `+0x6C` | turn left, right held | 2 A, 3 D | think `+0x58` |
+| `+0x70` / `+0x74` | fire pressed / held | 9 Space / mouse 1 | |
+| `+0x78`, `+0x7C` | pressed | 18 Q, 17 R | |
+| `+0x80`, `+0x84` | C held, released while aiming | 20 C | |
+| `+0x88` | **map** pressed | 19 Q | `cRoomPhaseMain` (phase `0xB`) |
+| `+0x8C` | **inventory** pressed (not aiming) | 20 C | `cRoomPhaseMain` (phase 5) |
+
+For an input puppet anyway: build a 0x90-byte vtable (copy `0xCE55E0`, replace the slots) whose functions answer from network state, and return it from a think `+0x50`. The `+0x38` vector must be sent in world space, because it is camera-relative.
+
+### Remote character in another room
+
+| Address | What |
+|---------|------|
+| `0x5294E0` | `setSceneRaw(cScene*)`: `+0xFF4` only |
+| `0x5175F0` | vtable `+0xD4` `setScene(cScene*)`: also the attached units (7 slots of `0x20` at `+0x67D8`) |
+| `0x619E30` | `sSceneInfo::addChara(cScene*, unit)`, `ret 8`: when the unit's scene changes: vtable `+0x9C` (leave), `+0xD4(0)`, `+0xD4(scene)`, `+0x98` (room-enter reset `0x512080`: think to state 0, velocity zero, ground check *(inferred)*). Then `+0xA0(1)` (show) if `scene` is current and the controlled character is in it |
+| `0x61ED50` | `cScene::placeAtEntry(unit, u32 entry, u32 slot)`, `ret 0xC`, `this` = scene: `pos` and `setYaw(-yaw)` from `scene+0x9AA4 + (entry*3 + slot)*0x18` (`entry < 16`). Slot 0 = alone, 1 = controlled when both move, 2 = partner. Then `0x529120` clears `+0x1040..+0x105C` |
+| `0x61E920` | `sSceneInfo::placePartner(scene, entry)`: both at the entry when they arrive together and the partner AI is idle |
+| `0x6534F0` | `uGameModel::setHideReason(u32 bit, bool visible)`, `ret 8`. Bits seen: 1 (`0x517AC0`, game over `0x65DD58`), 2 (`setCurrentScene` `0x61D7F0` for every chara of the old/new scene) |
+| `0x4EC100` | `sPlayer::together`: both in the same scene |
+
+The door transition (`0x61E2C0`, see [Two loaded rooms](#two-loaded-rooms)): the controlled character always moves (`+0x9C`, `+0xD4(0)`, `addChara`, `placeAtEntry`). The partner moves along only when `(flags & 3) == 2`, or `(flags & 3) == 1` with the partner in the same scene and team mode on. A partner that stays keeps its scene, and that scene isn't torn down. `setCurrentScene` hides it (hide reason 2) and it keeps updating every frame. Both players are exempt from the frozen-room rule. `TraceOff` (`0x569E80`) only sets team mode 0 (`TraceOn` `0x569F00`: 1).
+
+Vanilla never leaves the partner in an unloaded room: its scene stays in one of the 4 slots. A unit with `scene == NULL` is skipped entirely by `0x526B30`. The transition and `addChara` both null-check the partner's scene *(inferred: NULL is an expected state)*.
+
+For co-op *(inferred, to test)*: when the remote player is in a room this PC doesn't show, **park** the puppet: `vtable[+0x9C]()`, `vtable[+0xD4](NULL)`, plus a hide reason of our own (`0x6534F0(unit, 8, false)`). Then:
+* nothing updates it;
+* enemies that check the scene don't target it;
+* the old room is torn down normally on the next door, because the partner isn't in it.
+
+To un-park, use `0x619E30(sSceneInfo, currentScene, unit)`, write `pos`/`quat`, and clear the hide reason. A door with `(flags & 3) == 2` moves both characters and un-parks the puppet, so park it again after the transition.
+
+### Zapping and partner commands
+
+The change-character and partner-command keys are read in `cRoomPhaseMain::update` (`0x608AD0`) from channel 0:
+
+| What | Site | Block *(patch, inferred)* |
+|------|------|------------------|
+| Change character (V / pad) | `0x609347`: input `+0x4C`. If flag `0x36` is clear → `push 9` / `call 0x60A340` at **`0x6093DA`** (phase 9 `cRoomPhaseChange`, pause modes 7, 8). Otherwise message `0x1C`, phase 3 | **`0x60935F`** `0F 84 C3 00 00 00` → `E9 C4 00 00 00 90` |
+| Partner command (E) | `0x60950F`: partner present, input `+0x50`, flag `0x36` clear → **`0x609587`** `call 0x4EBD50` (`sPlayer::toggleTeamMode`: flips `sPlayer+0x40` directly, tells the partner AI `0x4F5460(0x20)`) | **`0x609527`** `74 63` → `EB 63` |
+| `cRoomPhaseChange` | vtable `0xCE6854` (DTI `0xDD1534`), update `0x607100`: `swapPlayer(0)` at **`0x607304`**. Also requested by the `CharChange` opcode `0x7E` (`0x5696F7`, `0x56977C`) | block the requests above |
+| `CharChange2` (opcode `0x80`) | `0x5697D0`, `swapPlayer(0)` at `0x569869` | needs a co-op version |
+| Inventory: switch character | `0x5E6000` (`__thiscall(uGUISubMenu*, bool)`, `ret 4`): `swapPlayer(0)` at `0x5E6162` and toggles `+0x2C7`. Called from `0x5DCF86`, `0x5DCF9C`, `0x5E1C33`, `0x5E2F35` | `0x5E6000` → `C2 04 00` |
+| Inventory: Stay/Follow buttons | `0x5E17E0` (`setTeamMode` at `0x5E1BB3`) and `0x5E9000` (`0x5E9255`) | hook `setTeamMode` |
+| `setTeamMode` | `0x4ECDF0` (`sPlayer+0x40 = u8`, `ret 4`). Other callers: `TraceOn`/`TraceOff`, the transition (`0x61E43B`), the player death path (`0x512BFB`), new game (`0x59D084`), room init (`0x60FCCB`), `OmakeStart` (`0x5737DA`) | hook it to always write 0 while connected, so the partner never follows |
+| Other `swapPlayer` callers | `0x60F115`, `0x60FC71` (room init: by the arrange record type), `0x58242B`.. `0x5840CD` (room objects, swap and swap back in the same call) | leave them |
+
+`0x5FB240` is `sPlayer::getTeamMode` (returns `sPlayer+0x40`).
+
+### Damage, grabs and death
+
+* **HP** is changed by the attacker, not by the damage handler: `setLife` `0x529310`, `subLife` `0x526880`.
+* **Damage entry**: vtable `+0x88` **`0x512570`** `uPlayerBase::damage(uUnit* attacker, float* hitPos, u32 group, u32 index, u32)`, `ret 0x14`. Vtable `+0x8C` `0x528EF0` is the `uCharaBase` wrapper `(a, b, HitInfo*)` that calls `+0x88`. It ignores the hit when game-state flags bit 1 is set. Otherwise: tells the partner AI, stores `attacker` (`+0x68FC`), `dmgGroup` and `dmgIndex`, faces the hit, calls `think+0x4C`, then **`changeState(2, reaction.kind, 0)`**, `think+0x18`, and `setMotion` with the row's front or back motion (by the side of the hit, `0x50CF00`) and an interp from the table at `0xD8B330` *(inferred)*.
+* Reaction table **`0xD8D6F8`**: `{row* begin, row* end}` per group (4 groups). Row = `{i32 kind, i32 motionFront, i32 motionBack (-1 none), float speed}`. Kinds 1, 2, 5..9 are reactions and grabs. **Kinds 17..19 are fatal** (damage sub 17..19 → die). Kinds 4 and `0x10..0x13` skip the status `0x100` check; for other kinds, status `0x100` set means `0x50FB30` handles the hit instead and nothing else happens.
+* **Grabs** *(inferred from the damage states 6..14, `0x4FD160`..`0x4FFBB0`)*: the enemy calls `damage` with a grab row, then drives the paired animation by writing **`grabPhase`** with `0x517340(u32)` (`ret 4`, about 40 callers in enemy code `0x419FD5`..`0x478B05`). It also removes HP itself. The player's damage state picks motions from `grabPhase`, the attacker (`+0x68FC`) and its HP (`0x50E410`).
+* **Death**: `think->die()` (vtable `+0x70`) → state 3 → `0x5036F0`/`0x503840`/`0x503A90` → **`0x5ADCA0`** `startGameOver(uUnit*, u32 reason)` (`ret 8`, `this = *0xDCE11C`) → `requestPhase(0xE)` (`cRoomPhaseDead`). Reasons: 0 the unit died, 2 stores the partner, 5 plays motion `0xD3`; 1, 3 and 6 are not identified. Other callers: `GameOver` opcode `0x56F264`, `0x57FD50`, `0x48278E`, `0x65DD58` (a timer reaching 0, reason 1).
+
+For co-op *(inferred)*:
+* The PC that runs an enemy owns its attacks. When it hits the remote player's puppet, it should not run the reaction locally. It should send `(attacker id, group, index, hp after)` to the owner of that player, who calls `0x512570` on its own unit.
+* Grabs need `grabPhase` updates every frame. Either the grab plays on the owner PC (enemy puppeted there for the grab), or the host keeps the puppet in a damage state and sends the result.
+* Block `0x5ADCA0` for a puppet unit. Only a player's own PC should start its game over.
+
+### Open questions for the puppet (need the game)
+
+1. Does the `+0xA4` puppet update keep the partner drawn and animated correctly (weapon model, shadow, lights) while its think never runs?
+2. Do enemies still target or collide with a puppet that has `scene == NULL`, and does anything dereference the NULL scene?
+3. Do `0x509730` and `0x521AC0` give the same packed motion on both PCs for the same character and costume?
+4. Which enemy calls set `grabPhase`, and in which order, during a zombie bite? (Set a breakpoint on `0x517340`.)
+5. Is game-state flags bit 1 (the vanilla early-out path in `0x513190`) set during event demos? If it is, that's a ready-made puppet mode.
 
 ## Snapshots (save record)
 

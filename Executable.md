@@ -320,3 +320,24 @@ Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, ta
 | `0x521AC0`, `0x521B00` | `uCharaBase` motion setters *(inferred)* |
 | `0x571890`, `0x56E180`, `0x5714C0`, `0x56F180` | Opcodes `Demo_Start`, `PlayMovie`, `EventExec`, `GameOver` |
 | `0xCE5100` / `0xD1E7B8` | `sGameNetwork` / `sNetwork` vtables (MT network layer, no P2P transport in this exe) |
+| `0xCCFDB4` / `0xCCF644` | Rebecca / Billy vtable slot `+0xA4` (per-type update `0x513190` / `0x51B680`), reached from `jmp [eax+0xA4]` at `0x526D4E`; the puppet hook site ([[Co-op#puppeting-the-player-static]]) |
+| `0x513190` | `uPlayerBase::update`: think `+0x14` at `0x513541`, `+0x18` at `0x51356D`, then move, collision `0x526DB0`, think `+0x40`; early-out path (motion and model only) when game-state flags bit 1 is set |
+| `0x509730` | `uPlayerBase::setMotion(u32 motion, u32 flags, float interp, float startFrame)`, `ret 0x10`; bank search `0x509CD0` over `+0xEF4[16]`; `0x500 \| n` forces bank 5 |
+| `0x521AC0` / `0x521B00` | Play packed motion on layer 0 `(packed, flags, interp, start)` `ret 0x10` / on layer n `(layer, packed, flags, interp, start)` `ret 0x14`; both `this += 0xFF8` → `0x4144D0` → model vtable `+0x6C` → `uModel::setMotion` `0x73EC00` |
+| unit `+0x4A0 + n*0x140` | Motion layer n: `+0x04` u16 packed motion (layer 0: unit `+0x4A4`), `+0x44` interp left (`+0x4E4`), `+0x4C` frame (`+0x4EC`), `+0x54` last frame (`+0x4F4`), `+0x5C` speed (`+0x4FC`) |
+| `0x5286C0` / `0x73E990` | vtable `+0x7C` motion advance / `uModel::updateMotion`; `0x71ACE0` local matrix from `+0x40` pos and `+0x50` quat |
+| `0x50D870` / `0x517250` | `setWeapon(itemId)` (`+0x6950`, loads the weapon model) / `setAimDir` (`+0x6954`), both `ret 4` |
+| `0x50A810` | Condition `+0x68BC`: 0 Fine, 1 Caution, 2 Danger |
+| `0x4FB2A0` | `cPlayerThink::changeState(state, sub, step)`, `ret 0xC`; state `+0x08` (0 move, 1 weapon, 2 damage, 3 death), sub `+0x0C`, step `+0x10`; table `0xD8A6F0` (`{fn0 = vtable +0x14, fn1 = vtable +0x18}` per sub) |
+| `0x4ECDA0` / `0x4ECE00` / `0x50F980` | `sPlayer::setControlled` (new `cPlayerThink`, ctor `0x4F8010`) / `setPartner` (new `cPlayerSubThink`, ctor `0x4F3540`) / `uPlayerBase::setThink` |
+| `0xCE55E0` | Composed pad input vtable (`+0x04` pad scheme `0xCE52F8`/`0xCE5388`, `+0x08` keymap `0xCE54C0`); slots `+0x4C` change character, `+0x50` partner command, `+0x5C` aim, `+0x88` map, `+0x8C` inventory, `+0x38` camera-relative move vector; default keys `0xCE5468` |
+| `0x60935F` / `0x609527` | `cRoomPhaseMain` change-character / partner-command branches (`je` to skip); phase push `0x60A340(9)` at `0x6093DA`, team toggle `0x4EBD50` at `0x609587` |
+| `0xCE6854` / `0x607100` | `cRoomPhaseChange` vtable / update (`swapPlayer(0)` at `0x607304`) |
+| `0x5E6000` | Inventory switch character (`swapPlayer` at `0x5E6162`), `ret 4`; team buttons `0x5E1BB3`, `0x5E9255` |
+| `0x5FB240` | `sPlayer::getTeamMode` (`+0x40`) |
+| `0x619E30` / `0x61ED50` / `0x61E920` | `sSceneInfo::addChara(scene, unit)` `ret 8` / `cScene::placeAtEntry(unit, entry, slot)` `ret 0xC` (table `scene+0x9AA4`, `0x18` per slot) / `placePartner` |
+| `0x5294E0` / `0x5175F0` | Unit scene `+0xFF4` raw set / vtable `+0xD4` set (with attached units) |
+| `0x512570` | `uPlayerBase::damage(attacker, hitPos, group, index, u32)` vtable `+0x88`, `ret 0x14`; reaction table `0xD8D6F8` (`{kind, motionFront, motionBack, speed}`, kinds 17..19 fatal); `0x528EF0` `+0x8C` wrapper |
+| `0x517340` | `setGrabPhase` (`+0x69CC`), called by enemy code during grabs; attacker `+0x68FC` (`0x5176F0`) |
+| `0x4F82C7` / `0x4FD010` | `think->die()` thunk (damage subs 17..19) / instant kill (life 0, state 3 sub 4) |
+| `0x5ADCA0` | `startGameOver(uUnit*, reason)` `ret 8`, `this = *0xDCE11C` → phase `0xE` |
