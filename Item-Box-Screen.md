@@ -56,6 +56,8 @@ A param's value is often an offset into a pool, not the value itself. Type 2 (`P
 1. Version `0x21F13` → `0x22013`.
 2. A font table. bhd.exe gives its messages their fonts, so RE1HD's file has none (count `+0x74` = 0), and in RE0 its messages draw nothing. The generator appends `ui\00_font\font_eng` (the only font in RE0's `ui\20_sub\sub`) to the end of the file. Then, 16-byte aligned, it appends a one-entry table `{0, 0, path offset}`, with the path offset relative to the string section. The header gets the table's offset (section 18), a count of 1 and the new size. The loader (`0x886AE8`) loads the font (rFont DTI `0xE2EB5C`) into the entry's `+4`.
 
+`font_eng` is the only font in every language's `ui\20_sub\sub`, and it draws the other languages' names too. Checked in game with the list in Japanese (ハンドガン, 調合したハーブ, 列車のカギ) and Simplified Chinese (手枪, 冲锋枪子弹, 绿色药草): names, counts and the message bar draw as in English. The game's text language is Options → Language (English, Français, Español, Deutsch, Italiano, Trad. Chinese, Simp. Chinese, Japanese). It is saved in `data0.bin`, not taken from Steam's language.
+
 A message object's `+0xFC` is a font **id**, not a pointer. At draw time `0x892500` looks it up in the unit's rGUI font table (`0x885B50` compares the entry's `+0`). With no rGUI, it uses the system fonts `[0xE2DAA4]+0x34`. Writing an rFont pointer there breaks the lookup.
 
 ### RE1HD's files
