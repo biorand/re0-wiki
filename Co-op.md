@@ -397,6 +397,116 @@ For co-op *(inferred)*:
 4. Which enemy calls set `grabPhase`, and in which order, during a zombie bite? (Set a breakpoint on `0x517340`.)
 5. Does the early-out path of `0x513190` (game-state flags bit 1, set by `PlayerPause` and event opcodes) look right on the partner during an event? It is the model for `PuppetUpdate`.
 
+## Puppet weapons (static)
+
+How the weapon code works and how to make the puppet aim, fire, reload, swing the knife and throw without hitting anything locally. **Static analysis only** (Jan 28 2025 `re0hd.exe`); nothing here was run in game. *(inferred)* marks reasoning from the code. "Weapon id" is unit `+0x6950` (`getWeapon` `0x50F740`), as the code uses it. `sWeapon` methods are `__thiscall` with `this = *0xDCE0A4`.
+
+### Weapon state (think state 1)
+
+All rows are shared by `cPlayerThink` and `cPlayerSubThink` (table `0xD8AC98`, `{fn0, fn1}` per sub; fn0 runs from think `+0x14` only on `cPlayerThink`, fn1 from `+0x18` on both). The state machine reads its buttons from think `+0x50` (`cPlayerSubThink`: `0x4F4BE0` = `getPlayerInput(1)`; `0x600630` returns the all-false dummy `sGamePad+0xC34` while game-state flags `& 0x102`).
+
+| Sub | fn0 | fn1 | What |
+|-----|-----|-----|------|
+| 0, 2 | `0x506C50` | `0x503C60` | **Raise and hold.** fn1 step 0: motion `0xA0` (raise, interp 8), `setAimDir(0)`, scene noise bit 8; step 1 at motion end: `0xAB` (aim pose); step 2: `0xAB + aimDir`. fn0: aim released → state 0; aim up/down (input `+0x60`/`+0x64`) → `setAimDir` `0x517250`, changed → (1, 1, 0); fire/reload → `0x4F8300` |
+| 1 | `0x507600` | `0x5057A0` | **Aim direction changed:** motion `0xAB + aimDir` (interp 20), blend `0x521B40(3.0)`, then back to (1, 0, 2) |
+| 3, 4 | `0x506C50` | `0x503C60` | Turning while aiming: motion `0xA5 + aimDir` (left) / `0xA8 + aimDir` (right) |
+| 5 | `0x507230` | `0x504250` | **Fire**, by weapon category (next table). fn0 at the end: fire still held and ammo → (1, 5, 0) again; else (1, 0, 2); melee with no weapon → state 0 |
+| 6 | `0x507740` | think `+0x68` (thunk `0xA57E93`) = `0x505900` | **Reload.** fn0 waits for step 6 and the motion end → (1, 0, 2) |
+| 7, 8 | `0x506F80` | `0x503E70` | Wesker mode charge (think `+0xA8` = 1; `0x50FA80`: Billy with `+0x6A4C == 0xA5`). Motion `0x96`/`0x97+aimDir`, SE `0xA5A`, charge levels `0x4F9120` (effects `0x11`, `0x12`, `2`), release → (1, 5) → `0x505440` |
+
+`0x4F8300` (try to fire, `__thiscall(think, unit)`): fire pressed (input `+0x70`) with ammo in the weapon (`0x4DB380`) → `changeState(1, 5, 0)`. Empty: reload (1, 6, 0) when the bag has ammo for it (`0x4DB1D0`), else the dry-fire SE (`0x1F02` handguns, `0x2004` 4/5, `0x2102` launchers, `0x2204` 9, `0x2302` 10, `0x2704` 0x16, `0x2801` 0x17). The reload key (input `+0x7C`) also reloads. The partner AI skips all that and calls `changeState(1, 5, 0)` itself (routine 5 `0x4EF350`, at `0x4EFDE0`).
+
+Aim direction (`+0x6954`): 0 level, 1 up, 2 down; the fire motions are `0xA1`/`0xA2`/`0xA3`, the aim poses `0xAB`/`0xAC`/`0xAD`. Some fire code picks it from the vertical aim angle `0x50F750` against `±*0xD8ADBC`.
+
+### Fire by weapon category
+
+Category = `WeaponDataTable[id] + 0` (`0x531CF0`, table `0xD90B38 + id*0x20`). `0x504250` dispatches:
+
+| Cat | Ids | Fire (`__thiscall(think, unit)`) | Hit test |
+|-----|-----|----------------------------------|----------|
+| 1 one-handed | `2`, `3`, `9`, `0x11`, `0x13`, `0x16` | `0x504770` | `0x52F520(unit, skip)` |
+| 2 two-handed | `4`, `5` | `0x504770` | `0x52FD10(unit, id, skip)` (spread) |
+| 3 automatic | `0xA`, `0xB` | think `+0x6C` = `0x5050C0`: a shot each time `frame / 6` changes | `0x52F520(unit, 0)` |
+| 4 melee | `1` (also `0xC`, `0x18`) | `0x504E50` | `0x52EF90(unit, 0)`: calls the target's `+0x88` directly |
+| 5 launched / thrown | `6`, `7`, `8` grenade launcher, `0xE` molotov, `0x17` rocket | `0x504320` | none: a projectile unit (below) |
+| Wesker (think `+0xA8`) | `0x1B` | `0x505440` | `0x530A50(unit)` → `0x5313B0(..., 0x1B, 0)` |
+
+The ids don't match [[Item IDs]] for the low numbers. Category 4 (power 8) is row 1, the melee SE `0x1E00` is `SFXwe02_00`, and rows 2/3 are handguns (SE `0x1F00` with `0x11`, `0x1F05` with `0x13`). Item IDs lists 2 as the Knife and 3/4 as the handguns. The M1 test read `+0x6950 = 3` on Billy with his handgun. To check: log `+0x6950` for each weapon.
+
+**`0x504770`** (categories 1, 2), step 0 = the shot:
+
+| # | Call | What |
+|---|------|------|
+| 1 | `setAimDir` `0x517250` from `0x50F750`, `setMotion` `0x509730(0xA1 + dir, 2, 12.0f, 0)` | Fire motion. Ids `0x11`/`0x13`: motion speed 1.5 (`vtable +0xCC`) |
+| 2 | `unit->vtable[+0xC4](3, n, flags, 0, 0)` = **`0x509B30`** `playAttachedMotion(slot, index, flags, interp, start)`, `ret 0x14` | **The gun's own animation.** Slot 3 = the weapon model (attached units `+0x67D8 + slot*0x20`); slot 3 takes a bank-0 index, other slots go through the bank search. Handguns and `9`: `n = 0`; shotgun `5`: `n = 3 + (dir 0→1, 1→0, 2→2) + (0 Rebecca / 3 Billy)`; `4`, `0x16`: none |
+| 3 | `0x52F520(unit, 0)` / `0x52FD10(unit, id, 0)` | **Hit test** (gameplay) |
+| 4 | think `+0x60(unit, id)` | Shots-fired statistic (`0x4FA790`, counter `+0x14` of `0x59CF40`, max 9999). `cPlayerSubThink`: `0x415550` = `ret 8` |
+| 5 | `0x532BB0(unit, fxId, 1.0f)` `ret 0xC` | **Weapon SE.** `2`/`0x11` `0x1F00`, `3`/`0x13` `0x1F05`, `4` `0x2000`, `5` `0x2006`, `9` `0x2200`, `0x16` `0x2700`. Plays at the unit (`0x643D60`) only when the unit's scene is the current scene; SEs flagged in the SE table (`0x531C50`) also set the scene's **noise bit** `scene+0xB480 \|= 4`, which enemies test (`0x4C8100`; bits 1/2 = steps, `0x4C8140`) |
+| 6 | think `+0x3C(n)` | Pad rumble (`0x4FAC40`); `cPlayerSubThink`: `0x727270` = `ret 4` |
+| 7 | **`0x50CB40(unit, 0, 1.0f)`** `__thiscall`, `ret 8` | **Muzzle flash**: effect at the muzzle (`0x531800(id, 0)`), only when the unit is in the controlled player's scene |
+| 8 | `4`, `5`, `0x16`: `0x55A6D0(..., effect 0xB, ...)` at the muzzle; others: **`0x530EC0(unit, mtx, 1)`** with `mtx = 0x50E490(buf, 1)` | Smoke / **shell casing** (chara `0x72`, kind `0x10`/`0x11`, plus effect `0xC`; skipped outside the current scene) |
+| 9 | `0x50DC70(unit)` → bag, `0x4DB9C0(bag, unit, 1)` `ret 8` | **Ammo −1** (0 left of a throwable: unequips) |
+
+Steps 1 and 2: shotgun `5` pump SE `0x2008` (frame ≥ `*0xCCBE60`) and its shell `0x530EC0(…, 1)` (frame ≥ `*0xCBDF70`); handguns with an empty weapon: slide lock `+0xC4(3, 0, 1, 0, 2.0f)`.
+
+**`0x5050C0`** (automatic): motion `0xA1 + dir` (interp 20; when the fire continues, from the current frame), then each 6 frames: `0x52F520`, think `+0x60`, SE `0x2300`, rumble 7, muzzle effect (`0x531800` → `0x55A6D0`), shell `0x530EC0(…, 1)`, ammo −1.
+
+**`0x504E50`** (melee): step 0 motion `0xA1 + dir` (interp 12). Step 1 until frame ≥ `0x50DFE0()[0x48 + dir*8]`: `0x5172A0(&bladePos)`, then SE `0x1E00` (swing). Step 2 until frame ≥ `[0x4C + dir*8]`: `0x52EF90(unit, 0)` each frame; on a hit SE `0x1E01` and `0x516760(8)`.
+
+**`0x504320`** (launched/thrown): step 0 motion `0xA1 + dir` (interp 12). Step 1 (molotov waits for frame ≥ `0x50DFE0()[+4]`): muzzle flash (not the molotov), **`0x530EC0(unit, 0x50E490(buf, 0), 0)` = the projectile** (chara `0x72`, kind `0x532A70(id, 0)`: launcher 0/1/2 for `6`/`7`/`8`, molotov 4, `0xF` 5, rocket 6; `0x535070` stores the shooter at `+0x67B4`, the id at `+0x67B8`). Then think `+0x60`, molotov `0x50F8B0` + `0x50D6C0`, SE `0x2100` / `0x2501` / `0x2800`, rumble, launcher gun motion `+0xC4(3, 0, …)`, ammo −1. Step 2 (molotov): motion `0xA4` at `[+8]`, a new bottle in the hand `0x50D6E0` at `[+0xC]` (`setWeapon(0xE)` also calls it).
+
+**Reload `0x505900`** (state (1, 6)): step 0 motion `0xA4` (interp 8), bag `0x4DB6B0` (moves rounds from the bag into the weapon), gun motion `+0xC4(3, 1 Rebecca / 2 Billy, …)`. Steps 1..4: SEs at fixed frames per weapon (`0x2001`, `0x2002`, `0x2003`, `0x2007`, `0x2008`, `0x2301`, `0x2305`, `0x1F01`) and `0x530EC0(…, 1 | 2)` (casings, magazine). Step 5: aim held → (1, 1, 0), else state 0.
+
+**Items** (herbs, sprays): used from the inventory (`0x5E329F` → `0x4DBBE0(unit, item)`: items `0x2A..0x35` heal by `0xCC697C`, cure poison by `0xCC69AC` (`0x517560(0)`), `0x88` cures poison). No world motion or SE, so the puppet only needs HP and status from `PlayerState`.
+
+### Cosmetic or gameplay
+
+| Call | Kind | On the puppet |
+|------|------|---------------|
+| `0x509730` motions, `0x509B30` gun motion | cosmetic | yes (layer 0 also comes through the M1 motion copy) |
+| `0x532BB0` SE | cosmetic + the noise bit | yes; the bit lets the room owner's enemies hear the remote player's shots |
+| `0x50CB40` flash, `0x55A6D0` smoke, `0x530EC0` mode 1/2 (casings) | cosmetic | yes |
+| `0x52F520`, `0x52FD10` | gameplay: hits through `sWeapon::hit` `0x5313B0`, which **does nothing when `skip != 0`** (the fire code passes 0). With no unit hit: wall impact (`0x543850` ray, effect `0xD`, decal `0x55DE00`, ricochet `0x532880`) | drop the hits (below) |
+| `0x52EF90` (knife), `0x530A50` (Wesker), `0x530EC0` mode 0 (projectile) | gameplay | drop the hits |
+| `0x4DB9C0`, `0x4DB6B0` | gameplay: bag | block for the puppet's bag |
+| think `+0x60`, `+0x3C` | statistics, rumble | already no-ops on `cPlayerSubThink` |
+
+### Recommendation
+
+**Drive the puppet's own weapon state machine, as the partner AI does, and drop its hits.** That gives every weapon (knife, launcher, molotov, SMG bursts, reload sounds and casings at the right frames, Wesker charge) from the game's own code.
+
+1. Keep the M1 think-slot puppet: the state machine (think `+0x18`) keeps running.
+2. **Puppet input**: replace `cPlayerSubThink` vtable slot `+0x50` (**`0xCC9A08`**, holds `0x4F4BE0`) with `think == puppetThink ? &puppetInput : original()`. `puppetInput` is an object whose vtable is a copy of `0xCE55E0` (0x90 bytes, `__thiscall`, `bool` in `al`) with: `+0x5C` aim held = remote think state 1; `+0x60`/`+0x64` = remote `aimDir` 1/2; `+0x74` fire held (new `PlayerState` flag, for the SMG); `+0x80`/`+0x84` for Wesker mode; every other slot false; `+0x38(vec4* out)` writes zero and returns `out`. With aim held, state 0 (`0x506230`) enters (1, 0, 0) by itself; when it's released, `0x506C50` goes back to state 0.
+3. **Shots and reloads as counters** in `PlayerState` (`shots`, `reloads`, u8 each, +1 per (1, 5) / (1, 6) entry on the owner), so the 30 Hz sampling can't lose one. When a counter goes up: `changeState` **`0x4FB2A0(think, 1, 5, 0)`** / `(1, 6, 0)` (`__thiscall`, `ret 0xC`). The ammo check in `0x4F8300` is skipped that way, as for the AI.
+4. **Drop the puppet's hits.** In the enemy `+0x8C` hook (M5) and the player `+0x88` hook, return 0 when the attacker is the puppet. The hit-scans pass `attacker = unit`. The knife calls `+0x88`, which is `0x528F50` → `+0x8C` for every enemy class. Projectiles carry the shooter at `+0x67B4` *(inferred: passed on as the attacker)*. Hooking `0x5313B0` alone isn't enough (knife, projectiles).
+5. **Bag**: hook `0x4DB9C0` and `0x4DB6B0` to do nothing for the puppet's bag (`0x50DC70(puppet)`), so only `BagState` changes it.
+6. The M1 motion copy keeps running. It plays the same motions, so it only corrects drift.
+
+Without the state machine (the alternative): on each shot event call steps 1, 2, 5, 7, 8 of the `0x504770` table (or the category's equivalents) on the puppet, and skip 3, 4, 6 and 9. That fires without any hit test, but each weapon's frame timings (pump, molotov release, reload SEs) have to be copied by hand.
+
+### Puppet collision and enemy targets
+
+**Chara-vs-chara push-out: `0x528760`** (`bool __thiscall(unit, vec4* move)`), called at `0x527A53` from the collision move `0x526DB0` before the stage collision. For each of the unit's 20 hit shapes (`+0x10A0`, `0x50` each: `+0x00` owner, `+0x14`/`+0x24` height range, `+0x30` radius, `+0x44` weight) against every shape in the collision list (`0x5216E0`, count `0x528D10`): overlap → it adds a push to `move`. The two shapes' `+0x44` values decide how much of the overlap this unit takes *(inferred)*; with equal values it takes part of it, except the partner against the controlled player, which takes all of it (the partner gives way). Pushed by two units → `move = 0`. `0x521D20` (`__thiscall(unit, shape)`) is the overlap test that, after the stage collision, puts `pos` back when a shape still overlaps (`0x528569` loop).
+
+Unit `+0x16EC` (get `0x522B30`, `|=` `0x528EE0`, `&= ~` `0x528EC0`, all `__thiscall` `ret 4`; `=` `0x529260`):
+
+| Bit | Effect |
+|-----|--------|
+| `0x1` | **Not solid**: every other unit's push-out skips it, its own push-out is off, `0x521D20` returns 0. Set by every enemy death routine (corpses), and on players by the record load (`0x512E02`, record `+0x10 & 0x400`) |
+| `0x8`, `0x200` | Own push-out off (`& 0x209`) |
+| `0x100`, `0x200` | Zombies don't start an attack or grab on a target with these (`0x41A14D`, `0x41B1A3`, `0x41BA4C`, `0x41BD46`, `0x422369`, timer `0x41F19F`). The player's damage and grab states set them (`0x4FD022`, `0x4FD07A`, ...) |
+
+**Non-solid puppet**: `0x528EE0(puppet, 1)` while it's driven, `0x528EC0(puppet, 1)` before the AI gets it back. *(inferred)* The floor doesn't depend on it (the stage calls `0x53DA60`, `0x53EDB0`, `0x53B200`, `0x539820`, `0x5395A0` don't read the bit), and the puppet's `pos` is written every frame anyway. Enemies still target and hit it: no target choice or attack seen tests bit 0. The bit is part of the player's record (`0x512CF0` reads it). Clear it before a save or snapshot is written *(inferred: `+0x94` `0x512EC0` writes it back)*.
+
+**Enemy targets**: there is no per-unit "not a target" flag. Zombie **`0x421B20`** (every frame) takes the controlled player (`sPlayer+0x2C`, `0x4EC780`) and the partner (`sPlayer+0x3C`, read through `0x96CD30`). The distance to each counts only when its `scene->room` (`+8`) equals the zombie's, otherwise it's `FLT_MAX`, and the nearer one wins (`+0x6B80`). Forced target (`0x4CB4D0(6)`): `attrC & 2` → Billy's unit, else Rebecca's, chosen by character, with no NULL check (`+0x6B84` reads `target+0x44`). The other classes have their own copies (Cerberus `0x4D9010`, crow `0x439E90`, Plague Crawler `0x444470`, Hunter `0x44C8C0`, Eliminator `0x47FC00`, leech `0x49FE90`, Marcus `0x4B15F0`).
+
+| Situation | What to do *(inferred)* |
+|-----------|--------------------------|
+| Room owned here, remote player in it | Nothing: enemies chase the nearer player, puppet included (seen in game). Their hits on the puppet go out through the `+0x88` hook |
+| Room owned here, remote player elsewhere (puppet hidden below the floor in this scene) | Nearest-wins never picks it (100000 units away), but a forced-target enemy can. While the owned enemies update (the routine wrapper in [Enemy puppets](#enemy-puppets-static), or vtable `+0xA4`), set `sPlayer+0x3C = sPlayer+0x2C` and restore it afterwards. Every class's target code then sees only the local player. Don't set it to NULL: `0x421B20`'s forced-target branch would then read `NULL+0x44`. Don't hook `0x96CD30`: it's an identical-code-folded `mov eax,[ecx+0x3C]; ret` with 215 callers |
+| Room owned remotely | Enemies are puppets (no routine). The target helper still runs before the routine and writes `+0x6B80` for the look-at; copy the owner's target over it if the head turn looks wrong |
+| Puppet must not be grabbed (e.g. during a door) | `0x528EE0(puppet, 0x100)`: zombies keep chasing but don't attack |
+
 ## Snapshots (save record)
 
 `cSaveManager` (`sSaveManager+0x20`; DTI `0xDD1B18`, size `0x474EC0`) holds 20 slot records of `0x1C850` bytes at `+0xC8`, and a file mirror of them at `+0x23A7C8`.
@@ -759,6 +869,149 @@ Children are created with `sGameChara::create` (`0x51FA40(type, id, flags = *0xD
 | any | via flags | Enemy flags `0x312+n` spawn every record with `flagA == n` (registered, slots) |
 
 Net ids *(inferred)*: give children `(parentId, kind, n-th creation)`. Hooking `0x51FA40`/`0x51FA20` with the return address tells which parent code made the unit. Under the room-owner rule only the owner runs those creates; the other PC creates puppets of the same types when told.
+
+## Enemy puppets (static)
+
+Static analysis for M5: a puppet update for every enemy class, the state to send, spawning on the PC that doesn't own the room, and handing a room to a new owner. Nothing here was run in game. Extends [Enemies (static)](#enemies-static). *(inferred)* marks reasoning from the code. Calling conventions: `__thiscall` = unit in `ecx`, callee pops the stack arguments.
+
+### One hook for every enemy's AI: the five routine thunks
+
+Every enemy update (vtable `+0xA4`) calls its AI routine through a per-update table `table[unit+0x67A4]` (5 entries, the index is the routine). There are 17 such tables (`0xD7AB60` zombies, `0xD7BFCC` crow, `0xD7C6F8` Plague Crawler, `0xD7CEF0` Hunter, `0xD80248` Eliminator, `0xD82408` leech, `0xD82BD0` Marcus, `0xD8607C` Cerberus, plus `0xD7D588`, `0xD7DAD0`, `0xD7EA08`, `0xD7F608`, `0xD7FBF8`, `0xD80B30`, `0xD817A8`, `0xD843FC`, `0xD8531C`). **All 17 point to the same five thunks**, and nothing else references them (data refs only):
+
+| Routine | Thunk | Body |
+|---------|-------|------|
+| 0 init | `0x4A01CD` | `mov eax,[ecx]; jmp [eax+0x104]` |
+| 1 normal AI | `0x4449A9` | `jmp [eax+0x108]` |
+| 2 damage / dying | `0x4CCC28` | `jmp [eax+0x10C]` |
+| 3 pose / special | `0x4BFFAD` | `jmp [eax+0x110]` |
+| 4 death / corpse | `0x4A01D5` | `jmp [eax+0x114]` |
+
+Exception: the Lurker table `0xD7D588` (update `0x453B70`, read at `0x453E63`) has its own routine 3 and 4 entries (`0x44D890`, `0x44D8F0`) instead of the last two thunks.
+
+So **patching the five thunks** (each is 8 bytes, room for a `jmp rel32`) to `PuppetRoutine(unit, r)` skips the AI of every enemy class in one place, and everything else in each update (hit shapes, look-at, motion advance, model, sounds, effects, floor clamp) keeps running. That is the recommended generic wrapper. Routines are the only place the enemies attack, set actions or spawn children, with the exceptions in the table below.
+
+```c
+// ecx = unit; r = 0..4 (one entry stub per thunk pushes r)
+void PuppetRoutine(uEnemyBase* e, int r) {
+    if (!IsPuppet(e) || e->life <= 0 && PuppetDying(e))     // dying puppets run their own death (below)
+        return vtbl(e)[(0x104 + r*4)/4](e);                  // original routine
+    if (!PuppetInitDone(e) && r == 0)                       // first frame after spawn: run the type's init once
+        { vtbl(e)[0x104/4](e); MarkInitDone(e); }            //   (sets pose motion, attr words, setAction(3|1,...))
+    ApplyNetState(e);                                       // pos, yaw, motion, speed, life, attr, state, meshBits
+    e->vel = {0,0,0,0};                                     // +0x6810: the physics helpers then don't move it
+}
+```
+
+### Per-type update (vtable `+0xA4`)
+
+Order in every update: base `0x4CBFD0` (room light; **death report `0x4C81B0` once when `state & 8` or `state & 0x100000`**), the reposition request (`state & 0x40000`: `pos = homePos + scene offset`), *pre-routine helpers*, **routine**, `+0x7C` motion advance, *post helpers*, `pos -= rootDelta` (`+0xED0`), `+0x48`, `+0x4C`, `+0x118(1)`, *more post helpers*.
+
+| Type | Update | Pre-routine helpers | Post-routine helpers | Acts outside the routine? |
+|------|--------|--------------------|---------------------|---------------------------|
+| `0x10` zombies (and `11..1a`, `50..6b`) | `0x420F70` | `0x421B20` target (nearer player → `+0x6B80`), `0x418710` hit/push shapes (`0x5294F0`, `0x5293A0`), `0x421590` look-at IK (`0x4C9AD0`/`0x4C8FA0`), `0x41F110` timers | `0x41F590` neck turn to the target (`+0x6A10`/`+0x6A14`), `0x418A10` joint fix-up, `0x41F240` physics (velocity `+0x6810` through `0x526DB0`, ground `0x5394B0`), `0x4212A0` footsteps by motion frame (`0x4C73D0` → SE `0x4213F0`), `0x41CC70` motion-frame effects, `0x41CB10` burning (bits `+0x6A60`, SE `0x1327` every 60 frames), `0x419E90` light, `0x561240`, floor clamp | no |
+| `0x2A` Cerberus | `0x4D7A90` | `0x4D9010` target, `0x4D21A0` shapes, `0x4D7DB0` look-at, `0x4D6740` | `0x4D6820` physics (jumps: velocity + gravity), `0x4D7C00` footsteps, `0x4D5AD0` breath/drool effects (RNG) | no |
+| `0x2B` crow | `0x4392A0` | `0x439E90` target, `0x435AE0` shapes, `0x439990` take-off decision (RNG, sets `attrB 0x10` and the flight target `+0x67E0`), `0x437C80` | `0x4386D0`, `0x438900` wing/body turn, `0x437D20` physics (flight, landing, ground, writes `pos`), `0x439E00`, `0x439460`/`0x437040` wing sounds (RNG) | flags only (`0x439990`); harmless when the routine is skipped and the attr words are copied |
+| `0x2C` Plague Crawler | `0x443610` | `0x444470` target, `0x440790` shapes, `0x444390` look-at | `0x4425A0`, `0x4428A0` body tilt to the floor, `0x442680` physics, `0x443F20` footsteps | no |
+| `0x2F` Hunter | `0x44D740` | `0x44C8C0` target, `0x4489A0` look-at / flags | `0x4487F0`, `0x526DB0(+0x6810)` collision move, `0x5264E0`/`0x5394B0` ground, fall timer `+0x6A44`, `0x44AC90` sounds by motion frame | no |
+| `0x39` Eliminator | `0x480B10` | `0x47FC00` target, `0x47C010` look-at / flags | `0x480C80`, then `+0x7C`/`+0x48`/`+0x4C` (no root-delta step), `0x47C700`, `0x47BE60`, `0x526DB0(+0x6810)`, ground, `0x47E0E0` sounds | no |
+| `0x40` leech (`41`, `42`) | `0x49F780` | `0x498E00` shapes, `0x49FE90` target, `0x4997C0`, `0x49FC60` | `0x49A870` per-player "near" bits (`state 0x40`/`0x80`), **`0x49A6D0` grab release**, `+0x7C`, `0x49E730` physics | **yes**: `0x49A6D0` writes `grabPhase` (`0x517340(1)`) on any player whose attacker (`+0x68FC`) is this leech. Keep it: on the victim's PC the attacker is the puppet leech *(inferred)* |
+| `0x43` Marcus | `0x4B0C40` | **creates children**: one `0x45` at `+0x728C` and up to 17 `0x45` at `+0x729C` (stride `0x10`) through `0x4A6E80` → `0x51FA40(0x45, ...)` when the controlled player is in its room; `0x4B15F0` target, `0x4A4060` shapes, look-at | `0x4B1550`, `+0x7C`/`+0x48`/`+0x64(2)` on itself and the body child `+0x6B0C`, `0x4B18D0` turn, `0x4AED90` physics, **`0x4AE760` body-part visibility** (copies `attrA` bits `0x8`/`0x10`..`0x80` into the child's mesh bits `+0x110`, hide reason 1), `0x4B1140` sounds | **yes**: child creation in the update. Puppet Marcus would create its own `0x45` pieces locally *(inferred: cosmetic, life `-1`)*; the `0x41` leeches it spawns (`0x4A7110` from routine code) are owner-only |
+
+Helpers that read the routine number (`0x418710` checks routine 0 and `(1, 0xD|0xF)`) see the owner's values when `routine/sub` are copied every frame.
+
+### What a puppet needs besides position and motion
+
+| Field | Offset | Why |
+|-------|--------|-----|
+| attr words | `+0x6840`, `+0x6844`, `+0x6848`, `+0x684C` | Posture and death kind. `attrA` (`+0x6840`) is written whole by `0x4CC220`/`0x421F70(a, c, d)`: zombie `0x2000`/`0x4000` lying face down/up, `0x100` crawling, `0x40`, `0x8000`, `0x1000` (picked by routine 0 from the spawn pose, and by the damage code). Marcus: which body parts are present (`0x4AE760`). Cosmetic helpers read them |
+| state | `+0x6A0C` | Copy except `0x40000` (reposition: teleports to the home position), `0x80000` (death reported), `0x1000000` (crit roll), `0x2000000` (hit this frame). Death sets `8 \| 3 \| 0xC0` (`DAT_00DCE4E0 = 3`, `DAT_00DCE4E4 = 0xC0`, written at `0xC88950`/`0xC888C0`) |
+| mesh bits | `+0x110` (u32; part `n` = bit `n` of `+0x110 + (n>>5)*4`) | Model part visibility. `0x4C8730(hide, show)` swaps two parts: zombie head blown off = `(2, 3)`, body burst = `(4, 5)` (`0x4256A0`); bit 3 also mutes the zombie voice (`0x4213F0`). Hunter decapitation not traced *(inferred: same mechanism)* |
+| pose | `+0x67C8` | Spawn pose (record `+0x1C`); bit `0x80` = head gone (set by `0x4CBD50(0x80)`), saved to the record on leave |
+| motion speed | `+0x1004` (`cMotionCtrl+0x0C`, vtable `+0xCC` = `0x521B90`) | Zombie death freezes the animation with speed 0, twitches with 1 |
+| layer 1 | motion `+0x5E4`, frame `+0x62C` | Only types that use a second layer *(inferred: copy when `!= 0xFFFF`)* |
+| collision off | `+0x16EC` bit 0 (`0x528EE0(1)`) | Set by every death routine: the corpse no longer pushes charas (see [Puppet collision and enemy targets](#puppet-collision-and-enemy-targets)) |
+| variant | `+0x6AB0` (zombie, `u8`) | Random 0..2 at the first spawn (`0x420CE0`); picks the walk motions (`0x421B00`). Only needed for a takeover |
+| voice set | `+0x6AB8` (zombie) | From the class at start (`0x420AB0`), the same on both PCs |
+
+```c
+struct EnemyNetState {          // owner → other PC, per live enemy, at the PlayerState rate
+    u16   netId;                // arrange slot 0..1255, or a child id (below)
+    u8    routine, sub;         // +0x67A4, +0x67A8
+    u16   step, arg;            // +0x67AC, +0x67B0 (only used for a takeover)
+    float pos[3];               // +0x40
+    float yaw;                  // from the quaternion +0x50; setYaw 0x71AC90
+    u16   motion0;  float frame0;   // +0x4A4, +0x4EC  → 0x521AC0(unit, packed, 0, interp, frame)
+    u16   motion1;  float frame1;   // +0x5E4, +0x62C  → 0x521B00(unit, 1, ...) when != 0xFFFF
+    float motionSpeed;          // +0x1004         → vtable +0xCC
+    i16   life;                 // +0x1030         → setLife 0x529310
+    u32   attr[4];              // +0x6840..+0x684C
+    u32   state;                // +0x6A0C (masked as above)
+    u32   meshBits;             // +0x110
+    u8    target;               // +0x6B80: 0 none, 1 Rebecca, 2 Billy (look-at only)
+};
+// Events (reliable): Hit{netId, hitPos, part, weapon}, Gore{netId, kind}, Died{netId, routine, sub, attrA}, Spawned/Removed{netId}
+```
+
+### Damage reactions on a puppet
+
+The reaction is chosen in the owner's damage entry (`+0x8C`, zombie `0x4200C0`): damage, then `setAction(2, kind, part)` or `(1, 5 | 0x14 | 0x15, ...)`, and the reaction motion is played by the routine. On the puppet it arrives as a motion change, so it plays with no extra code. What the puppet misses is what `+0x8C` does itself:
+
+| Effect | Call | On the puppet |
+|--------|------|---------------|
+| Blood at the hit | **`0x4C8B80`** `void __thiscall(enemy, vec4* hitPos, int part, u32 weapon)`, `ret 0xC`: by weapon id picks the effect, then `0x4C7490` (spawns it on the nearest joint, `0x55A800`). Used by 12 classes (`0x4203D6` zombie, `0x438D83` crow, `0x44D49F` Hunter, `0x480840` Eliminator, `0x4D7387` Cerberus, ...) | Call it on the `Hit` event (or at once on the shooter's PC when it drops the hit at `+0x8C`) |
+| Hit voice | zombie `0x41CA40` (random) / `0x41CAC0(weapon)` | Call on `Hit` *(inferred)* |
+| Head blown off, body burst | zombie `0x4256A0` `void __thiscall(enemy, int kind /*2 head, 4 body*/, int)`: SE `0x1331`, stats `0x403FE0`, gore effects (`0x55A6D0`), mesh swap `0x4C8730`, and the death report if life ≤ 0 | Call it on the `Gore` event |
+| Life, crit, stats | `setLife`, `0x4CBDB0` (`+0x130`: `lastAttacker +0x6860`, `lastWeapon +0x6864`, crit roll) | From the net state; not run on the puppet |
+
+### Death on a puppet
+
+Every death routine starts the same way: `setLife(-1)`, `0x528EE0(1)` (no chara collision), `attrB |= 1`, `state |= 3 | 0xC0 | 8`, velocity zero. The rest is cosmetic: death motion, blood pool or dissolve effect (`0x55A6D0`/`0x55A4D0`), and twitches with `MtRandom` timers.
+
+| Type | Dying | Dead / corpse |
+|------|-------|---------------|
+| zombie | routine 2, dead branch: by `attrA` (`0x8000`, `0xA000`, `0x4000`, `0x100`, `0x40`, `0x1000`) or crit (`0x4240C0`), plays the death motion, then `setAction(4, 0\|1, 0, 0)` | routine 4 `0x41DCA0`: sub 0 motion `0x16`/`0x15`/`0x1E` + blood pool (effect 9), sub 1 effect 2, subs 2..3 freeze and twitch |
+| Cerberus | routine 2 `0x4D5FF0` | routine 4 `0x4D6070`: effect 5, `state 8` |
+| crow | **routine 2 `0x4370D0` is the fall** (27 subs at `0xD7C090`) | routine 4 `0x4371B0` (lying, follows a moving floor `+0x6B70`) |
+| Plague Crawler | | routine 4 `0x441EB0`: effect 8 |
+| Hunter / Eliminator | routine 2 (subs `0xD7CF7C` / `0xD80260`) | routine 4 `0x44CE00` / `0x480010`: one effect (3 / 5), `state 8` |
+| leech | **routine 2 `0x49C1F0` is the death** (death report, `0x49AED0`) | routine 4 `0x49C240` |
+| Marcus | | routine 4 `0x4A8280`: also walks its leech children (`+0x73AC`, 5 slots) |
+
+The death report (`0x4CBFD0` → `0x4C81B0` → `0x417BF0`) only does statistics: `sEnemy+0x48` deaths, boss bits and achievements (`0x403DA0`, `0x403C80`, `0x520510`), and the kill count (`sGameState+0x12`) only when `lastAttacker` is the controlled player. It doesn't touch flags or the arrange record (the record is marked removed when the room is left, by `+0x94`).
+
+**Recommended** *(inferred)*: when the owner reports `life <= 0`, copy `routine/sub/attr/state/meshBits` once (sub step 0), then let the original routines run on the puppet (the `PuppetDying` branch above) and stop applying network motion. The local routine then plays the same death branch with its own effects, freezes the corpse and sets `state |= 8`. Before that, on the shooter's PC write `lastAttacker` (`+0x6860` = the local player), `lastWeapon` (`+0x6864`) and `state |= 0x800000`, so the kill counts there. On the owner the attacker was the puppet of the shooter, which isn't the controlled player, so the owner doesn't count it. Setting motion and flags only (no routine) also works, but the blood pool and the twitch timers are lost.
+
+### Spawning on the non-owner
+
+Room build: `0x4109D0` → `sArrange::spawnUnit` **`0x410BB0`** (`int __thiscall(sArrange*, cScene*, u16 slot, u32 flags)`) for each record of the room; `SetEnemyFlag` goes through `0x4109F0` → the same function.
+
+| Step in `0x410BB0` | Same on both PCs? |
+|--------------------|-------------------|
+| Skips `type == 0` (removed), `type == 0x78`, and `removed` (record byte `+0x69`) | Only if the records are synced first |
+| `0x51FED0(slot)`: a live unit with this slot already exists → returns it (no duplicate) | yes |
+| `flagA` (`+0x3C`): flag `0x312 + n` must be set | Only if flags are synced |
+| `sGameChara::create` `0x51FA40(type, id, flags, scene)`, `0x5295C0(slot)` → `arrangeSlot +0xFF0`, pos/rot/scale from the record | yes |
+| Hide reason 1 from the display flag (`+0x44` → flag `0x712 + n`) | Only if flags are synced |
+| vtable `+0x90(record)` (zombie `0x420CE0`): pose `+0x67C8` = record `+0x1C`, `+0x67C4` = record `+0x10`, `homePos`. **First spawn** (record `+0x40 != 0xFF`): `life = calcEnemyHP` (`0x4CA860`: `rng() & 0xF` row, difficulty factor), zombie variant `= rng() % 3`, then record `+0x40 = 0xFF`. Later spawns: `life` = record `+0x3C`, variant = record `+0x50` | **No**: HP and variant are rolled with the shared RNG on each PC |
+| On leave, `+0x94` (zombie `0x420DB0`) saves HP and **re-rolls the pose** (`rng() % 3` for poses 0, 1, 4..11, 15, 16) | **No** |
+
+So the non-owner can create the room's units the normal way (nothing in the creation depends on who owns the room), as long as the room's records and the enemy/display flags are synced from the owner before the room is built ([Room state](#room-state-sarrange)). HP, variant and pose then still differ: take them from the owner's first `EnemyNetState` (HP and attr every frame anyway; variant only matters for a takeover). Let routine 0 run once on the puppet: it sets the posture motion and attr words from the (synced) pose, so the puppet looks right before the first network state.
+
+**Net ids**: `arrangeSlot` (`+0xFF0`, `0..1255`) for every unit made by `0x410BB0`; the same table and save give the same slots on both PCs. Children (`arrangeSlot -1`): `(parent slot, child type, index)`, where the index is the parent's array slot: Marcus `0x44` body `+0x6B0C`, `0x45` `+0x728C` (index 0) and `+0x729C + i*0x10` (`i` 0..16), `0x41` leeches at `+0x73AC + i*4`; Centurion `0x3A` → `0x3B` at `+0x6C98`; Infected Bat `0x3C` → `0x35` bats (`0x490FEC`). Hooking `0x51FA40`/`0x51FA20` with the return address tells which parent made the unit.
+
+### Owner change in a room
+
+A sub state is two functions, `tableA[sub]` (transition checks: attacks, decisions) and `tableB[sub]` (the body); the body starts with **step 0 = init** (`+0x67AC == 0`: plays its motion, rolls its timers, sets `attrA`) and then sets step 1. Zombie routine 1 (`0x41EA80`) uses `0xD7AB78`/`0xD7ABD8` (23 subs: 0 idle `0x42AD10`, 1 walk/chase `0x42AEC0`, ...), Cerberus `0xD86254`/`0xD86290`, crow `0xD7BFE0`/`0xD7C038`, Plague Crawler `0xD7C730`/`0xD7C768`, Hunter `0xD7CF04`/`0xD7CF40`, Eliminator `0xD80260`/`0xD802A8`, leech `0xD82420`/`0xD82460`, Marcus `0xD82BE4`/`0xD82C1C`. `0x4CC6A0` copies the action to `+0x67B4..+0x67C0` (previous action) at the end of routine 1.
+
+The target (`+0x6B80`) is chosen again every frame by the pre-routine helper, and the timers are rolled by the step-0 init. So *(inferred)* the new owner:
+
+1. writes the last net state into the unit (it is already there if the puppet copied `routine/sub/attr/state/life/variant` every frame);
+2. routine 1 or 3: `setAction(routine, sub, 0, arg)` (vtable `+0xFC`, `0x4CC670` for most classes; `ret 0x10`). Step 0 re-inits the current sub from scratch (motion with blend, timers);
+3. routine 2 (a reaction in progress) or an attack/grab sub: `setAction(1, 0, 0, 0)`. Sub 0 of routine 1 is the idle/decide state for the zombie, Plague Crawler, leech and Cerberus *(inferred from their sub 0 bodies)*; its transition checks pick the next action at once. Not for the crow (sub 0 = perched, `0x42E2B0` turns collision off): keep its sub;
+4. routine 4 / dead: nothing;
+5. clears the puppet flag, so the next frame runs the original routine. Setting `+0x67A4..+0x67B0` alone, with a non-zero step, resumes in the middle of a sub whose locals were never set on this PC.
+
+Collision (`+0x16EC` bit 0) and target choice: [Puppet collision and enemy targets](#puppet-collision-and-enemy-targets).
 
 ## Story hooks (static)
 

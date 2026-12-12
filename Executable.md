@@ -421,3 +421,64 @@ Used by the networked puppet (`src/loader/src/coop/coop.cpp`, `partner=network`)
 | `0x521B00` | Play a packed motion on any layer `__thiscall(unit, layer, packed, flags, float interp, float start)` `ret 0x14`: layer 1 of the puppet |
 | unit `+0x5E4` / `+0x62C` / `+0x4F4` / `+0x4FC` | Layer 1 packed motion / layer 1 frame / layer 0 last frame / layer 0 speed (sent in `PlayerState`) |
 | `0x50D870` | `setWeapon(item)` `ret 4`: called on the puppet when the remote weapon changes (not triggered in the tests). Unit `+0x6950` read 3 (`we03`, Billy's handgun) for B's Billy and its puppet on A. Changing the bag's equipped slot (`0x4DB2F0`) and going through a door did not change `+0x6950`: the room-change `setWeapon` at `0x61E70E` re-applies the unit's own weapon (`0x50F740`), so a weapon change needs the inventory's Equip |
+
+### Puppet weapons, collision and enemy puppets (static)
+
+Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-static]].
+
+| Address / Offset | What |
+|---|---|
+| `0xD8AC98` | Think state 1 (weapon) rows `{fn0, fn1}`: sub 0/2 `0x506C50`/`0x503C60` raise and hold, 1 `0x507600`/`0x5057A0` aim direction, 3/4 turning, 5 `0x507230`/`0x504250` fire, 6 `0x507740`/think `+0x68` reload, 7/8 `0x506F80`/`0x503E70` Wesker charge |
+| `0x4F8300` | Try to fire: fire pressed and ammo → `changeState(1, 5, 0)`; empty → reload (1, 6) or the dry-fire SE |
+| `0x504250` | Fire dispatch by weapon category (`0x531CF0` = `WeaponDataTable[id]+0`): 0/5 `0x504320` launched/thrown, 1/2 `0x504770` guns, 3 think `+0x6C` `0x5050C0` automatic, 4 `0x504E50` melee; think `+0xA8` set: `0x505440` (Wesker) |
+| `0x505900` | Reload (think `+0x68`): motion `0xA4`, bag `0x4DB6B0`, gun motion, SEs and casings at fixed frames |
+| `0x509B30` | Unit vtable `+0xC4` `playAttachedMotion(slot, index, flags, float interp, float start)` `ret 0x14`; slot 3 = the weapon model (`+0x67D8 + slot*0x20`): the gun's own animation |
+| `0x532BB0` | `sWeapon` SE `__thiscall(sWeapon* = *0xDCE0A4, unit, fxId 0x1E00..0x290C, float vol)` `ret 0xC`; flagged SEs set the scene noise bit `+0xB480 \|= 4` |
+| `0x50CB40` | Muzzle flash `__thiscall(unit, u32 kind, float)` `ret 8`, only in the controlled player's scene |
+| `0x530EC0` | `sWeapon` spawn `__thiscall(sWeapon*, unit, mtx*, mode)` `ret 0xC`: mode 0 projectile (chara `0x72`, kind `0x532A70(id, 0)`, shooter at `+0x67B4`), 1/2 casing / magazine (cosmetic, current scene only) |
+| `0x50E490` | `__thiscall(unit, out, which)` `ret 8`: weapon matrix (0 muzzle, 1 ejection port) |
+| `0x52F520` / `0x52FD10` | Gun hit-scan `__thiscall(sWeapon*, unit, skip)` `ret 8` / spread `(sWeapon*, unit, id, skip)` `ret 0xC`; `skip` goes to `0x5313B0` (no hit when set); no unit hit → wall impact effect, decal `0x55DE00`, ricochet `0x532880` |
+| `0x52EF90` | Knife hit test `__thiscall(sWeapon*, unit, int)` `ret 8`: calls the target's `+0x88` directly |
+| `0x530A50` | Wesker glare hit `__thiscall(sWeapon*, unit)` `ret 4` → `0x5313B0(..., 0x1B, 0)` |
+| `0x4FA790` | `cPlayerThink` `+0x60`: shots-fired statistic (`cPlayerSubThink`: `0x415550` `ret 8`) |
+| `0x4FAC40` | `cPlayerThink` `+0x3C`: pad rumble (`cPlayerSubThink`: `0x727270` `ret 4`) |
+| `0x4DB9C0` | Bag: subtract ammo `__thiscall(bag, unit, n)` `ret 8`; bag = `0x50DC70(unit)` |
+| `0x4DB6B0` | Bag: reload (rounds from the bag into the weapon) |
+| `0x4DBBE0` | Recovery item use `(unit, item)` from the inventory (`0x5E329F`): heal table `0xCC697C`, poison table `0xCC69AC` |
+| `0xCC9A08` | `cPlayerSubThink` vtable slot `+0x50` (`0x4F4BE0` = `getPlayerInput(1)`): puppet input hook point |
+| `0x600630` | `getPlayerInput(ch)`: returns the dummy `+0xC34` while game-state flags `& 0x102` |
+| `0x528760` | Chara-vs-chara push-out `bool __thiscall(unit, vec4* move)`, called at `0x527A53` in `0x526DB0`; skips units with `+0x16EC & 1`, off for `& 0x209` |
+| `0x521D20` | Hit-shape overlap test (`0x526DB0` puts `pos` back on overlap); 0 for `+0x16EC & 1` |
+| `+0x16EC` | Unit collision word: `1` not solid, `0x100`/`0x200` zombies don't attack, `0x8`/`0x200` own push-out off. Get `0x522B30`, `\|=` `0x528EE0`, `&= ~` `0x528EC0`, `=` `0x529260` |
+| `scene+0xB480` | Per-frame noise bits: 4 gunshot (`0x4C8100`), 1/2 steps (`0x4C8140`), 8 weapon raised |
+| `0x421B20` | Zombie target: nearer of `sPlayer+0x2C` / `+0x3C` in the same room; forced target `attrC & 6` has no NULL check |
+| `0x96CD30` | `mov eax,[ecx+0x3C]; ret`: identical-code-folded getter (215 callers, also `sPlayer::getPartner`); don't hook |
+| `0x4A01CD`, `0x4449A9`, `0x4CCC28`, `0x4BFFAD`, `0x4A01D5` | Enemy AI routine thunks 0..4 (`jmp [vtbl+0x104+r*4]`), shared by all 17 routine tables; hook point for enemy puppets |
+| `0xD7AB60` `0xD7BFCC` `0xD7C6F8` `0xD7CEF0` `0xD80248` `0xD82408` `0xD82BD0` `0xD8607C` | Routine tables: zombie, crow, Plague Crawler, Hunter, Eliminator, leech, Marcus, Cerberus |
+| `0xD7D588` | Lurker routine table (own routine 3/4: `0x44D890`, `0x44D8F0`) |
+| `0x4C8B80` | `__thiscall(enemy, vec4* hitPos, int part, u32 weapon)`, `ret 0xC`: hit blood effect by weapon (12 classes) |
+| `0x4C7490` | Enemy hit effect on the nearest joint (`0x55A800`) |
+| `0x4256A0` | Zombie gore: `__thiscall(enemy, kind, int)`, 2 = head, 4 = body |
+| `0x4C8730` | `__thiscall(unit, partHide, partShow)`: swap model parts in the mesh bits `unit+0x110` |
+| `0x4CC220` / `0x421F70` | `attrA = x` / `attrA, attrC, attrD = a, c, d` |
+| `0x4CBD90` / `0x4CBD20` | `state (+0x6A0C) \|=` / `&= ~` |
+| `0x4CBDA0` / `0x4CBD40` / `0x4CB990` | `attrB (+0x6844) \|=` / `&= ~` / test |
+| `0x4CB930` / `0x4CB4D0` / `0x4CB940` | test `attrA` / `attrC` / `attrD` |
+| `0x4CBD50` | pose `+0x67C8 \|=` (`0x80` = zombie head gone) |
+| `0x4CC370` / `0x4CC280` | Enemy setMotion (`0x521AC0` + speed reset) / the same, only if not already playing |
+| `0x4CC6A0` | Copy the action `+0x67A4..+0x67B0` to `+0x67B4..+0x67C0` |
+| `0x4C81B0` | Enemy death report (once, `state \|= 0x80000`) → `0x417BF0` stats |
+| `0x403DA0`, `0x403C80`, `0x403FE0` | `sEnemy` death statistics, boss bits, kill-type stats (achievements through `0x520510`) |
+| `0x41DCA0` | Zombie routine 4 (death) |
+| `0x41EA80` | Zombie routine 1; sub tables `0xD7AB78` (checks) / `0xD7ABD8` (bodies) |
+| `0x42AD10`, `0x42AEC0` | Zombie routine 1 sub 0 (idle), sub 1 (walk/chase) |
+| `0x421B00` | Zombie walk motion from the variant `+0x6AB0` |
+| `0x420CE0` / `0x420DB0` | Zombie `+0x90` load (HP and variant rolled on first spawn) / `+0x94` save (re-rolls the pose) |
+| `0x410BB0` | `sArrange::spawnUnit(cScene*, u16 slot, u32 flags)` |
+| `0x51FED0` | Live unit with an arrange slot, or 0 |
+| `0x5295C0` | `setArrangeSlot` (`+0xFF0`) |
+| `0x4A6E80`, `0x4A7110` | Marcus: create a `0x45` piece / a `0x41` leech |
+| `+0x6810` | Enemy velocity (vec4), used by the collision move |
+| `+0x1004` | Motion speed (`cMotionCtrl` at `+0xFF8`, `+0x0C`) |
+| `+0x110` | Model part visibility bits |
+| `DAT_00DCE4E0 = 3`, `DAT_00DCE4E4 = 0xC0` | State bits set on death (initialised at `0xC88950`, `0xC888C0`) |
