@@ -83,6 +83,8 @@ The box then renders with RE0's standard shading. Without a material whose name 
 
 The seed has to be generated with an RE1HD install: the files are Capcom's and are not in the repository. BioRand reads them from the folder in the **`RE1HD_GAME_DIR`** environment variable (`Re0RandomizerOptions.Re1hdGamePath`). Without it, generating a `Box` seed fails with a user error that says to pick the `Typewriter` or `None` item box. `Box` is local-only. A `Box` seed carries a model and textures built from RE1HD's files, which must not reach players who don't own that game. The cloud agent (`biorand-re0 agent`) builds its randomizer with `OfferBox = false`. The configuration then offers only `None` and `Typewriter`, the agent refuses a `Box` request with a user error, and it ignores `RE1HD_GAME_DIR`. A player makes `Box` seeds with `biorand-re0 generate` and their own RE1HD install. A missing RE0 `na02.arc` (the source of the materials) is also a user error.
 
+An archive that is there but not as expected is a user error too, naming both archives and what was wrong. That covers something that isn't an ARC, an ARC of another version, an archive without one of the files (the message names it, e.g. `motion\ido\ido012`), and one that can't be read. The generator checks every table it reads or rewrites against the file's size before it touches it. That covers the material file's textures (which must end before its first material), its materials and command list, the size of the material file it builds (at most 16 MiB), and the model's bones, group and mesh records.
+
 ### Half size
 
 At full size the box (140 × 91 × 85) is bigger than a typewriter desk. BioRand halves it (`ItemBoxModel.DefaultScale = 0.5`, `ScaleModel`); the vertices stay as they are:
