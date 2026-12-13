@@ -21,7 +21,15 @@ transport=udp        ; udp (default) | steam
 peer_steamid=7656119xxxxxxxxxx ; steam: the other player's SteamID64 (guest: required; host: optional)
 steam_api=auto       ; steam: auto | messages | p2p
 steam_channel=0      ; steam: channel number, the same on both PCs
+
+[debug]              ; testing only, off unless set: a bad network on what THIS game sends (impair.h)
+net_delay=75         ; ms one way (the same on both games: round trip = 2 x net_delay)
+net_jitter=25        ; +- ms
+net_loss=2           ; percent, 0.01 steps
+net_reorder=0        ; 1: jitter may reorder datagrams
 ```
+
+The `[debug]` keys and the bot's `CoopTest` 2–4 (simulate, cut the link, reset) are in [[Co-op#simulated-bad-network-impairh-debug-only]].
 
 * **`bind` defaults to `127.0.0.1`** for now, so only games on the same PC can connect. A socket bound to every interface makes Windows Firewall show an "allow access" prompt, which takes the focus from the game windows during automated testing. For LAN or internet play, set `bind=0.0.0.0` (on both PCs) and allow the prompt.
 * Keys and section names are case-insensitive. `;` and `#` start comments, also after a value (after a space).
@@ -46,7 +54,7 @@ All integers are little-endian. Structs are written field by field, so there is 
 
 ### Packet header (24 bytes)
 
-**Protocol 4** (M8, `t3/coop-m8-shared-timers`): the header is unchanged; it adds `TimerState` `0x209` and `TimerOp` `0x20A`. **Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
+**Protocol 5** (M13, `coop-m13-robustness`): the header is unchanged; `TimerState` `0x209` grows to 20 bytes (`u32 hostMs` at `0x10`). **Protocol 4** (M8, `t3/coop-m8-shared-timers`): the header is unchanged; it adds `TimerState` `0x209` and `TimerOp` `0x20A`. **Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
 
 ```c
 struct PacketHeader {      // every datagram

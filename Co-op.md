@@ -53,6 +53,8 @@ name=Rebecca                bind=127.0.0.1
 
 **What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies, and the leech-form Marcus since [M7](#m7-leech-form-marcus-visible-game-over-split-4)), a game over for both when either player dies (M7), script choices answered once, the story splits 1, 2, 3, 4, 8, 9 and 10, and the countdown timers (the brake's 3:30, the basement's 5:00), which are the host's and show the same time on both PCs ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)). The roles can be swapped (`character=billy` on the host, `character=rebecca` on the guest): the same key points, the Queen Leech and the ending were played that way in [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks). Only the host writes the save file: on the guest every save op is refused (M11).
 
+**Bad networks** ([M13](#m13-robustness-under-a-bad-network-partly-done)): a debug `[debug]` section in `biorand-coop.ini` simulates delay, jitter and loss; at 400 ms and 10% loss the join, cutscene barriers, skip votes, a choice, the shared timer and a fight were played.
+
 **Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 5–7 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), lobbies and invites.
 
 ## Summary
@@ -2191,6 +2193,79 @@ The skip needs no room-phase check. Only a save screen reaches page 3 (the title
 * The Queen Leech's spit replay picks its own spread for globs 3 and 4 (`rand`); the targets are the same characters.
 * A guest PC without a save file wasn't tried (both instances share `data0.bin`).
 * The results' counts are still each PC's own.
+
+### M13: robustness under a bad network (partly done)
+
+Checked in game on the Jan 28 2025 `re0hd.exe`, two instances on one PC (`F:\re0-coop\A` host, `F:\re0-coop\B` guest, `127.0.0.1`, bot on both), branch `coop-m13-robustness` on `coop` `eb5250d`, protocol 5. Harness: `M:\re0-scratch\coop-m13.ps1` (dot-sources `coop-m12.ps1`; adds `Sim`, `SimBoth`, `Cut`, `NetReset`, `EnemyTrack`, `SlotTrace`, `Rt`, `Hashes`, `Health`, `Mem`). All runs start from the Hall save (slot 5, loaded only).
+
+#### Simulated bad network (`impair.h`, debug only)
+
+`ImpairedLink` wraps the datagram link (UDP or Steam) under the endpoint. It delays, jitters and drops **what this game sends**, and can cut the link both ways for a while. With nothing set a datagram goes straight through. Same values on both games = a symmetric link: round trip = 2 × delay, each direction loses `net_loss`. Jitter keeps the datagrams in order unless `net_reorder=1`.
+
+```ini
+[debug]            ; in biorand-coop.ini, after [coop]; off unless set
+net_delay=200      ; ms, one way
+net_jitter=20      ; +- ms
+net_loss=10        ; percent, 0.01 steps
+net_reorder=0
+```
+
+At run time (bot, `biorand-debug.ini bot=1`): `CoopTest` i0 = 2 sets delay i1 / jitter i2 / loss i3 (1/100 %), flags & 1 reorder; 3 cuts the link both ways for i1 ms (a timeout after 10 s, as if a cable was pulled); 4 ends the connection now; 5 is the F5 drop test (item 38 on the floor at the player). The F5 menu has **Co-op: cut the network for 15 s**. The log says `coop: net: DEBUG: simulated network now 200+-20ms 10.00%`, and the status line marks the round trip with `*` (`co-op host | 403ms* | ...`). Tests: `coop_link_test` (delay, order, reorder, 10% loss over 20000 datagrams, the cut; two endpoints over 200 ± 50 ms and 10% loss each way deliver 300 reliable messages whole and in order, RTT 300–600 ms, and a 3 s cut times both out and they reconnect), `coop_net_test` (the `[debug]` keys), `bot_format_test` (CoopTest 1–5).
+
+**Health line** (both PCs, once a minute): `coop: health: frames 3599 avg 16.7 ms max 18 ms >50ms 0 | private 1069 MB handles 864 | net in 0 (peak 6, drops 0/0/0) out 0 (peak 4) | sync inbox ... | enemy inbox ... | story inbox ... | sim 75+-25ms 2.00% (sent 10569 lost 120 cut 0 queued 5 peak 12)`: frame time, the process's private bytes and handles, every co-op queue and container that could grow, and the simulator's counters.
+
+#### Results at 150 ms (75 ± 25 ms each way, 2% loss)
+
+Set at run time (`SimBoth 75 25 200`), measured RTT 159–161 ms.
+
+* **Fight in sh14** (4 zombies, A owns the room, both players shoot; `EnemyTrack` samples both PCs): owner–puppet distance per zombie mean 4–11 units, max 41; no freezes, no backward steps; HP equal on both PCs in every sample; flag hashes equal, 0 mismatches. Same distances with the simulator off (mean 3–4, max 41–47).
+
+#### Results at 400 ms (200 ± 20 ms each way, 10% loss)
+
+Measured RTT 398–424 ms; set at run time once, then from the `[debug]` keys (the join from the title worked through it: `story: on`, hashes equal).
+
+| Stretch | Result |
+|---|---|
+| Join from the title | Works: the record arrives, flags `927C2D7E466A0C83` on both |
+| Fight in sh14 | Live zombies: mean 10–60 units, max 87 (the puppet runs ~400 ms behind). **Bug found and fixed** (below): dead zombies went their own way on the puppet PC |
+| Cutscene barrier (tr00 Demo 29, Demo 13) | Start held 401–617 ms, end barrier 307–450 ms, both PCs play together |
+| Skip vote | The guest's vote reached the host (`the other player votes for skipping event 2`). The host's vote alone passed after 5 s and the guest pressed Esc itself (`event 2 skipped by vote; pressing Esc here`), Demo 13 and the Brake Operation Manual |
+| Choice (*Who will stay behind?*) | The host answered, the guest showed `the other player chooses` and took the answer (`waited 19895 ms`: the time until the host pressed it). ![](images/coop/m13-choice-400ms.jpg) |
+| Shared timer (brake 3:30) | **Bug found and fixed** (below): 83 snaps in 3.5 min, gaps up to 1.08 s. After the fix: 1 correction (the start), 87 stale frames ridden through, gap ≤ 0.015 s over 8 reads |
+| Timer runs out | Game over on both: the host's T0 `GameOver`, the guest's `GameOver from the other player` |
+
+#### Fixed: dying puppets left the owner's death (`adbcfd8`, `236ccc2`)
+
+A puppet copies the owner's death state once and then runs its own routines ([Death on a puppet](#death-on-a-puppet)). At 400 ms, with `Rt` (routine / sub / life of a chara slot):
+
+* **A zombie got back up on the puppet PC only**: routine 1 sub 10, life 10 on B; routine 4 sub 3, life −1 on A. Its own death routine rolled the "get back up", which on the owner's PC didn't happen.
+* **A death copied too early**: the first dead sample was routine 1 sub 5, life −7 (the owner's routine changes the frame after the damage). The puppet stayed standing in routine 1; the owner's went on to routine 4 from code the puppet doesn't run.
+* **Corpses at rest elsewhere**: 87 and 260 units from the owner's.
+
+Fix (`CheckDyingPuppet`, `enemy_sync.h`; `EnemySync::Newest` gives the owner's newest state and whether its last two samples have the same position): every frame after the copy, if the owner's newest state is dead and the puppet has life > 0, or its routine has differed from the owner's for 1.5 s while the owner's is at rest, the owner's state is written again (routine step 0). A corpse in the owner's routine and sub, more than 24 units from the owner's at rest, is moved there **once** (a first build moved it every time: one corpse kept drifting 60–90 units away, 32 moves in 10 s, cause not found). Log: `puppet slot 201 got back up here (...); the owner's is dead (...): its death state again`, `puppet slot 199's corpse rests at ..., the owner's at ...: moved there`; the enemy line counts `dying 3 (again 2, corpses moved 3)`. Re-test: all four dead on both PCs in the owner's routine; the once-only limit was built after the last run and wasn't run in game.
+
+#### Fixed: the guest's timer snapped under loss (`ae6647b`, `e2faf83`)
+
+`TimerState` goes on the reliable channel. At 10% loss a lost packet holds the later states behind its resend (head of line), so states arrive in bursts up to 1–2 s late. The guest aged each state from its arrival, and extrapolated at most 1 s, so its guess first ran ahead and then froze, and it snapped (beyond 4.5 ticks) up and down.
+
+* **Protocol 5**: `TimerState` gets `u32 hostMs` at `0x10` (20 bytes), the host's clock when it read the timer. The least-delayed state of the last 8 s sets the reference, and a state that came later than that is aged by the extra delay (up to 2 s). Log: `late` states.
+* **No state for 600 ms** while the host's timer ticks: the guest's own countdown runs on, no snap and no slew (`stale frames` in the log).
+* Tests (`coop_story_test`): 200 ms + 0–20 ms jitter with one state in 10 held 450 ms, and one in 25 held 1.5 s: gap < 0.1 s over 30 s, no snap.
+
+#### Not done
+
+The user ended the session before these:
+
+* **Doors by each player, item pickups by each player** (and two players taking the same item) under the simulator. Bot `CoopTest 5` was added for the pickups.
+* **Goal 2, disconnects at bad moments** (a cutscene barrier, a choice wait, a valve turn, mid-door, the guest's load from the title), with `Cut` / `NetReset` / killing a game, and the resync check afterwards.
+* **Goal 3, a 20-minute run**. The health lines of the ~10-minute sessions showed flat memory (private 1037–1069 MB), no queue growth (net inbox peak 6–39), 0 inbox drops, frames 16.7 ms average.
+* The skip vote with both players voting inside a long event under the simulator (in these runs the host's Esc came after the demo's end, or the guest's injected Esc wasn't seen once).
+* The new rules were run at 400 ms only; 150 ms and no simulator weren't re-run after them.
+
+#### Known bugs / open
+
+* A corpse on the puppet PC can drift 60–90 units from the owner's after its death (seen once, cause not found; now moved back only once).
+* Story messages and `TimerState` share one reliable stream: a resend stalls every story message behind it (1–2 s at 10% loss). Cutscene barriers and choices only wait longer; the timer now rides through it.
 
 ## Open questions (need the game)
 
