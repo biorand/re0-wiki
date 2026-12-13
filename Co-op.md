@@ -1180,7 +1180,7 @@ role=host                   role=guest
 | `park=0` | `1` | Don't hide the puppet while the remote player is in another room |
 | `interp_delay=<ms>` | `100` | How far behind the remote clock the puppet plays (0..1000) |
 | `send_hz=<n>` | `30` | `PlayerState` rate (1..60) |
-| `inventory_pause=0` | `1` | Non-pausing inventory (question 3) |
+| `inventory_pause=0\|1` | unset | Unset: the inventory and the map pause only while no other player is in this player's room ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). `1` always pauses (single-player), `0` never (question 3) |
 | `background=1` | `1` | Keep running while unfocused |
 | `overlay=0` | `1` | No co-op status line |
 | `net_log=0` | `1` | No `coop: net ...` line every 5 s |
@@ -2398,6 +2398,77 @@ Open:
 * While the guest was in the inventory, its enemy inbox reached 1023 (sync inbox 28). The inboxes aren't drained in a menu (seen with the M15 loader; not investigated).
 * With `Warp A 15 0` (tr0f entry 0 lies inside zone 4), T6 started before the guest followed, and the guest asserted at the end of Demo 26 (`array.h:50` from `0x618C94`, stack `0x61DB59` `0x53F900` `0x60859B`). `0x618C94` is the snapshot load that asserts from inside the game ([M2](#m2-shared-state)). Not checked on the old loader; entry 2 avoids it.
 * Once, tr0f T6 ran with flag 98 set by hand before Demo 2, and both games crashed at `0x57F61F` in `EventProc 13`. Playing Demo 2 first avoids it.
+
+### M16: the inventory and the map in co-op (pause only when alone, no backlog, death in a menu)
+
+Checked in game on the Jan 28 2025 `re0hd.exe` with the [M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight) setup (two instances, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, no `biorand-coop.ini`, New Game from the title, bots on both). Branch `t3/coop-inventory-pause` on `coop` `116aa8b`, **protocol 6** (no new messages). Fights in tr1e (the post-join variant of tr06, six zombies), reached with `WarpRoom 6`.
+
+#### Causes
+
+* The inventory (room phase 5, `cRoomPhaseSubScreen`) and the map (phase 11, `cRoomPhaseMap`) turn `sGameUnit` pause modes 7 and 8 on in their enter (`0x60BF20`, `0x60A530`; `cRoomPhaseMain`'s update already did before it requested the phase). That stops every chara's move line on **that PC** ([Pausing](#pausing-inventory-map-messages)).
+* The host runs a shared room's AI, so the host's inventory froze the enemies for both players. The guest's inventory froze only the guest's puppets: the host's enemies went on attacking the guest's character there.
+* Enemy messages were only taken in on playable frames and event frames, never in a menu. **Before** (measured with the old behaviour forced, `inventory_pause=1` / bot `CoopTest 7 1`): the guest's enemy inbox grew by ~20 messages a second (41, 82, 123, 163 after 2, 4, 6, 8 s), the puppets stood still, and the queued hit and grab applied in the frame the menu closed. Right after that close, Billy stood frozen in phase 1 with modes 7 and 8 still on (a bug in the first version of this fix, see below).
+
+#### Fixes (`menu_pause.h`, `coop.cpp`, `sync_glue.cpp`)
+
+* **The rule** (`menu::MenuPause`, pure, `coop_game_test`): an inventory or map opened over the main phase pauses this PC only while no other *playing* player is in this player's room (connected, recent `PlayerState`, same room, not spectating). It is checked every late frame and sets modes 7 and 8 to the answer: the other player coming in unpauses the menu, leaving pauses it again. Both players in menus in one room: each sees the other in the room, so neither pauses. `inventory_pause=1` / `=0` (or bot `CoopTest 7`) force always / never.
+  * A menu of the rule: phase 5 or 11 with phase 1 under it on the phase stack (`sRoomControl +0xD4`, depth `+0xF4`; main shows `[0,15]`, the inventory `[0,15,1]`), so a sub-screen pushed over an event keeps the event's pause.
+  * **Only while the sub-menu is open** (`sSubMenu +0x2C` ≠ 13). The inventory's phase closes over several frames: its update turns modes 7 and 8 off when the sub-menu closes, then fades out and pops the phase. The first version set the pause again in those frames when the rule said "pause", and nothing turned it off: phase 1 with mask `0x180`, every chara frozen. A pause this code turned on that is still set two main-phase frames later is now turned off and logged (safety net; never seen after the fix).
+  * The inventory's own map (sub-menu mode 8) and its second command's screen (mode 9) run inside phase 5, so they follow the same rule. The Q map is phase 11 (sub-menu mode 8): same rule.
+* **No backlog**: a running menu's late frame runs the synced step of a playable frame (`SyncOnLiveMenu`: shared state, rooms, items, `EnemyOnPlayable` with its states, hits and grabs) and reconciles the puppet. The story's replays still wait for a playable frame, and the shared-state inbox waits behind a pending replay as before (seen once: 1 → 3 while Movie 2 waited, then the event closed the menu).
+* **Interrupts** (in a running menu): the player's life at 0 or its think dying (state 3), a hold (think state 2 with damage type 6, the zombie's bite, or 4 / 0x10..0x13), or the other player's game over waiting here. The menu is paused at once and closed with the story's Esc injection, again every 300 ms until it is closed. Then the death, the grab or the game over play in the main phase. The other player's game over also closes a paused menu (before, it waited until the player closed it).
+* **Logs** (`coop: menu:`): opened (phase, what was under it, paused or running, inbox sizes), every change of the rule, interrupts, the inbox sizes every 2 s, and a summary when it closes (paused / running time, running frames, inbox maximum). `BiorandDebugState +0x38` is the menu state (0 none, 1 paused, 2 running, 3 closing), `+0x3C` the enemy inbox; `re0-inspect coop` shows both, and `phase` shows the phase stack and the pause mask.
+
+#### Results
+
+| Case | Seen |
+|---|---|
+| Guest's inventory, host in the room (before → after) | Enemy inbox 163 after 8 s (paused) → **max 1** (running, 475 frames); puppets moved; mask `0x0` |
+| Host's inventory, guest in the room | Runs on: the enemies move on both PCs (host = AI owner); host's enemy inbox 0 |
+| Both in their inventories, one room | Both phase 5, mask `0x0`, every second for 4 s |
+| Q map on the guest, host in the room | Runs on (phase 11, mask `0x0`), inbox ≤ 1 for 19 s; the injected Esc closes it (Backspace through the bot didn't) |
+| Dynamic | Guest in the inventory; host warps to tr21: `the other player left this room: paused` (mask `0x180`); back: `came into this room: the game runs on`; leaves again: paused; then the paused inventory closed with mask `0x0` (no freeze) |
+| Alone | Inventory paused (`0x180`), closed cleanly |
+| Hits on the guest in a running inventory | Two plain hits (debug `CoopTest 8`, group 3 index 0) applied ~15 ms after the host sent them: HP 139 → 121 → 103, the inventory stayed open and running |
+| Grab, guest (debug bite, group 0 index 0) | `an enemy grabbed our player (life 176, think 2/6): paused, closing it`, closed after 6 presses (2.8 s, 500 ms apart then); the bite played after |
+| Grab and death, host (a real zombie bite at 1 HP) | `an enemy grabbed our player (life 1, think 2/6)`, paused, closed in 1.6 s; the bite played in phase 1, life 1 → 0, think 3/0; on the guest the puppet's motion went `0xC0` → `0xC4` (death); 4 s later the normal game over (`0x5037F1`), `Rebecca died: game over for both`, the guest `game over started (the other player died)` |
+| Death, guest (life written to 0 in a running inventory) | `our player died in it (life 0, think 0/0): paused, closing it`, closed in 1.8 s. Life 0 alone doesn't start a death (that starts in the damage path), so no game over followed |
+| Menu keys | Holding Up, W and Left in the running inventory didn't move Billy |
+
+**Closing by Esc**: the inventory ignores an Esc while it is still in its main mode (sub-menu mode 6) for a moment, and the exit then fades out for ~1 s (modes 7 → 0xB → 0xC → 0xD). Measured: 2–4 injected presses, 2.0–2.4 s whatever the spacing; the retry is 300 ms now.
+
+**Hit types and the last HP point**: plain hits (types 1 and 2 of the hit table) left Billy at 1 HP (`hp 1 -> 1`), and so does poison (`0x517C20`). The killing damage of a zombie attack comes with its grab. So a killing hit on the guest couldn't be made with the debug action, and the zombies here never went for the guest's character while the host stood elsewhere in the room (55 s with the guest at 1 HP next to them). The guest's death in a menu was only checked with the life write above.
+
+#### Testing (harness, cycle times)
+
+Harness `M:\re0-scratch\coop-m16.ps1` (dot-sources `coop-m15.ps1`): `Setup-Tr07b`, `Join-Fast2`, `Skip-Event`, `Inv`, `Hp`/`SetHp` (inspector), `Think`, `SetPolicy`, `TestHit`. New loader bot actions (debug code only):
+
+| `CoopTest` | What |
+|---|---|
+| 6 | Skip the current event, movie or the opening here: this player's skip vote during a synced event, else Esc through the story's injection; `i1=1` always the injection |
+| 7 | The menu pause policy (`i1`: 0 the rule, 1 always, 2 never), to measure before/after in one session |
+| 8 | The nearest live enemy hits our player (`i1=1`) or the other player's puppet (`i1=0`) through the player's damage entry (vtable `+0x88`, so the co-op routing runs), hit group `i2`, index `i3` |
+
+* **Skips**: `Skip-Event` asks both PCs (`CoopTest 6`), checks the phase and event every 150 ms, and if either is still in the same event (phase 10, 12 or 13) 1.5 s later it logs, retries once with the injection forced, then throws. Movies passed by vote in 0.42–0.51 s; demos (phase 10) didn't pass by vote within 1.5 s and took 2.6–3.1 s with the injection.
+* **Why the bot's Esc didn't skip** *(from the code)*: the bot injects the DirectInput keyboard *state* (and during a synced event the story filters Esc as a vote, which the host's alone passes only after 5 s); the story's injection also feeds the buffered `GetDeviceData` path that movies and the inventory read. `CoopTest 6` uses the story's path.
+* **Join-Fast**: setting flag 85 instead of playing Demo 2 crashed both games at `0x57F61F` (EventProc 13 in tr0f T6), as in M15: tr08 T11's script (PlayerEquip, the partner's unit) must run. Demo 2 is now played by the warp and skipped at once.
+* M15's `Join-Fast` broke on this branch: its end check matched `state 0x0$`, and `re0-inspect phase` now prints the stack and mask after the state.
+
+| Step | Before | M16 |
+|---|---|---|
+| Launch → both in tr07 | 36.2 s | 36.4–36.5 s (`Goto-NewGame` 22.5–24.2 s of it) |
+| Billy's join (`Join-Fast`) | 182.5 s (cutscenes played in full; M15: 62.8–66.5 s) | 20.1–21.9 s (`Join-Fast2`: Demo 2 8.0 s, Movie 4 0.4 s, Demo 26 3.0 s) |
+| Launch → both in the fight room | – | 60.4 s, 61.7 s, 62.3 s |
+| One menu case (open, act, read, close) | – | 3.5–14 s |
+
+Cycle notes: cycle 1 (old `Join-Fast`, 182.5 s) ended with Rebecca dead at the tr1e warp (six zombies); cycle 2 crashed with the flag-85 shortcut; cycles 2b–4 ran every case from one joined session each (only the deaths end a session). Cycle 2 → 3: join 182.5 s → 20.1 s (skips by `CoopTest 6` instead of bot Esc). Cycle 3 → 4: demos skipped by the injection at once (the vote never passed them): no gain, demos need ~2.6 s. The slowest step left is `Goto-NewGame` (22–24 s of title navigation by keys).
+
+#### Open
+
+* **The pause menu**: game-state flag 0x8000 (written with `re0-inspect`) turns pause mode 3 on (mask `0x8`) and froze everything, puppets included, but no pause menu showed: that flag is the system-error freeze (`0x4021E0`), not the menu. The real pause menu (gamepad only) wasn't opened and isn't covered by the rule.
+* The guest's death in a menu from a real killing bite (see above).
+* The shared-state messages of the other player's bag apply while the inventory shows it (not seen to break anything; not looked at closely).
+* A spectating guest (before Billy's join) wasn't tried in game; the unit test covers it (the host pauses as in single-player).
 
 ## Open questions (need the game)
 

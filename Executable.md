@@ -738,3 +738,22 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x618C94` | `array.h:50` assert (stack `0x61DB59` `0x53F900` `0x60859B`) on the guest at the end of Demo 26 when T6 started before the spectating guest followed into tr0f; the same address as the in-game snapshot load assert (M2) |
 | Room phases | 1 main, 2 message, 4 door, 5 sub-screen (inventory, item get), 7 up-cut, 11 map, 12 movie |
 | Keys (keyboard) | F action, C inventory (toggle), Q map (Q/E zoom inside), Backspace closes the map. Esc in DirectInput state closes neither; the buffered Esc does |
+
+### Co-op M16, checked in game (Jan 28 2025)
+
+| Address | What |
+|---|---|
+| `0x60BF20` | `cRoomPhaseSubScreen` enter: pause modes 7 and 8 on, `0x6264F0(1)`, `0x8925D0(0)` / `0x605910(0)` (room control `+0x30` object flag `0x400`), `0x5D9030` (sub-menu open), state `+8` = 0 |
+| `0x60C030` | `cRoomPhaseSubScreen` update: state 0 runs the sub-menu (vtable `+0x18`) until it is closed (`0x5D7E70`), then modes 7 and 8 off (`0x60C5B4`/`0x60C5C3`) and states 2/3 (fade, camera, pop): **the phase stays 5 for some frames after the sub-menu closed** |
+| `0x60A530` / `0x60A680` | `cRoomPhaseMap` enter (modes 7, 8 on) / update: when the sub-menu closes, modes 7 and 8 off (`0x60A6E9`/`0x60A6F8`) and the phase pops in the same frame |
+| `0x5D8040` | `sSubMenu` update (vtable `+0x18`), mode `+0x2C`: 0–5 opening, **6 the inventory** (waits for `0x5DC9A0`), **7** after a command (waits for the fade; result 1 → mode 8 its map, 2 → mode 9 its second command's screen, 3 → exit), 10 item get (`+0x30` = 6), **0xB → 0xC → 0xD (13) closed** |
+| `0x5D7E70` | `sSubMenu` closed: `+0x2C == 13` |
+| `0x5D9030` | `sSubMenu` open: mode 0 (mode 1 for an item get, `+0x30` = 6); loads `arc\ui\item_tex` |
+| `*0xDCBEB4 + 0xD4` / `+ 0xF4` | Room phase stack (u32 × 8) / depth. Main: `[0, 15]`; the inventory or the map over main: `[0, 15, 1]` |
+| `0xDAEEE0` | The room phase objects (one pointer per phase, `0xDD1658` …) |
+| `0xD8D6F8` | `pl_damage.inl` hit table: per group 8 bytes (begin, end), entries of 16 bytes (damage type, motion, motion 2 or −1, f32 multiplier). Group 0: types 6, 9, 2, 1, 19, 9, 19; group 1: 1, 7, 7, 8, 17, 19; group 2: 5, 19; group 3: 1, 1, 1, 1, 8, 1, 1, 17, 19. **Type 6 = the zombie's bite** (group 0 index 0; the victim's think is 2/6 while held). `uPlayerBase::damage` (`0x512570`) sets think state (2, type, 0); types 4 and 0x10–0x13 skip its guard check |
+| Types 1 and 2 | Don't take the last HP point (a hit at 1 HP left 1, in game) |
+| `0x517C20` | Poison tick: −1 HP while HP > 1 (poison never kills) |
+| `0x5037F1` | The `startGameOver` call when the player's death animation ends (in game: 4 s after the killing bite) |
+| sGameState `+0x50` bit `0x8000` | Written by hand: pause mode 3 on (mask `0x8`), everything frozen, no menu shown (it is the system-error state of `0x4021E0`, not the pause menu) |
+| `dinput8.dll` `BiorandDebugState` `+0x38` / `+0x3C` | M16: menu state (0 none, 1 paused, 2 running, 3 closing) / enemy inbox size |
