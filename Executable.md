@@ -667,3 +667,19 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x600630(*0xE2D7C8, 0)` vtable `+0x48` | Pad: Action pressed this frame (what the trigger scanner reads) |
 | `0x59C320` | Enemy flag set with resource load. Keeps one load state for all callers in `sFlag + 0x13C` (0 idle, 1 loading); in state 1, once loads finish it sets the flag of the id it is called with (`0x59C730`). Co-op serializes it with op `0x27` |
 | `0xCD57D8 + 0x27*12` → `0x577970` | Script op `0x27` `SetEnemyFlag` (calls `0x59C320`; returns 0 to run again next frame) |
+
+### Co-op M11, checked in game (Jan 28 2025)
+
+| Address | What |
+|---|---|
+| `*0xDCC018 + 0x20` (`cSaveManager`) `+0x04` / `+0x08` / `+0x0C` / `+0x10` / `+0xA0`,`+0xA4` / `+0x23A7C8` | Op (1..6) / step (1 begin, 2 wait, 0 done) / result (0 ok; 5 = not this Steam user's file) / slot (0..19, `0x15` whole file, `0x18` all slots) / the save header's owner SteamID (filled when the file is read; 0 on a PC that never read it) / file mirror |
+| `0x6133D0` | Op dispatch: calls op 1 `0x612AD0` at `0x6133E0`, op 2 `0x612C40` at `0x6133E8`, ops 3/4 `0x613080` at `0x6133F0`, op 5 `0x612E30` at `0x6133F8`, op 6 `0x612D20` at `0x613400`. Co-op hooks the first three on the guest (refused like the owner check: result 5, step 0) |
+| `0x612AD0` | Op 1: a new save file. All 20 slots are blanked and the mirror is copied, then the file is written (`0x8B3280` at `0x612C18`) |
+| `0x612C40` | Op 2: writes through `0x8B3170` |
+| `0x612600` | `opSave`'s owner check: `SteamUser()->GetSteamID()` == `+0xA0/+0xA4`. False → result 5, no write |
+| `0x613CB0` / `0x613CC0` | `requestSave` / `requestCopySave`: `mov ecx, [ecx+0x20]`, then `jmp 0x6134C0` / `0x613500`. Callers: `0x5C7E42` (options, slot `0x15`), `0x5D16C7` (start-up file creation), `0x5D1EE7`/`0x5D1F6A`/`0x5D1EB8` (the save list worker `0x5D1D00`) |
+| `0x5D1D00` | Save list worker: step 7 requests the slot (copy if `sGameState+0x5C == 1`), step 8 waits; a nonzero result shows *Failed to save game.* then *Cancel save?*; on success step 9 also writes `0x15` |
+| `0x5CF220` / `0x5CF4C0` | Results phase (room phase 17, after the staff roll's phase 16): screen setup / update (`__fastcall`, called only from `0x60B7C6`, returns 1 when done; the caller then increments the counter at `0x59CEC0()` and pops the phase with `0x60A330`, back to room phase 6, the Save Game list). Screens `+0x08` results (`0x5CFA60`), `+0x0C` mode unlocks (`0x5CF730`), `+0x10` weapon unlocks (`0x5D10D0`, vtable `0xCE0640`), `+0x14` clear save (`0x5D0360`, vtable `0xCE0500`). Step `+0x18`: 2/3/4 start the save screen (`0x5D0BA0`: screen `+0x264` = 1) and go to 5; 5 waits; 6 done |
+| `0xCB5C54` (`aResult`) | Same four screens (setup `0x407750` requests room phase `0x11`; update `0x4079C0`, step `+0x30`), but **not used** after the campaign's ending: its update didn't run (M11) |
+| `0xCB5CCC` `+0x1C` → `0x407C70` | The area active after the ending (labelled `aStaffRoll` above): its update just runs `sRoomControl` (vtable `+0x18`), so the staff roll, the results and the clear save are room phases 16, 17 and 6 |
+| `0xCBD01C` | `sPlayer` character slot (`+0x20`, `+0x30`: 0x10 bytes, unit at `+0x0C`) is a tracked reference: `swapSlots` `0x4EB980` unregisters / registers it through `0x771C80` (registry), `0x771BE0`, `0x771C40`. A deleted unit leaves the slot one frame after `0x51F460` (unit vtable `+0x3C`) |

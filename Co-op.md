@@ -51,7 +51,7 @@ name=Rebecca                bind=127.0.0.1
 | `... \| holding for Demo 2`, `skip voted`, `Esc: skip too`, `the other player chooses` | A cutscene waits for the other PC, a vote is in, or the other player answers a choice (the PC that ran the trigger; in an automatic trigger the room's owner, [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)) |
 | `co-op guest \| connecting \| partner: AI` | Not connected: single-player, with the AI partner |
 
-**What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies, and the leech-form Marcus since [M7](#m7-leech-form-marcus-visible-game-over-split-4)), a game over for both when either player dies (M7), script choices answered once, the story splits 1, 2, 3, 4, 8, 9 and 10, and the countdown timers (the brake's 3:30, the basement's 5:00), which are the host's and show the same time on both PCs ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
+**What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies, and the leech-form Marcus since [M7](#m7-leech-form-marcus-visible-game-over-split-4)), a game over for both when either player dies (M7), script choices answered once, the story splits 1, 2, 3, 4, 8, 9 and 10, and the countdown timers (the brake's 3:30, the basement's 5:00), which are the host's and show the same time on both PCs ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)). The roles can be swapped (`character=billy` on the host, `character=rebecca` on the guest): the same key points, the Queen Leech and the ending were played that way in [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks). Only the host writes the save file: on the guest every save op is refused (M11).
 
 **Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 5–7 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), lobbies and invites.
 
@@ -1992,6 +1992,93 @@ This wasn't triggered in game (it needs both at once).
 * The valve turn starts by Action near the stand point, with no facing check. If Rebecca dies or is hit, the turn can be redone. The Billy PC sees her puppet's motion. There is no camera cut to her on the Rebecca PC (she is the controlled unit, so the camera is already hers).
 * The ending was checked to the staff roll only. The results screen and the clear-data save weren't reached; only a confirmed empty slot may be written.
 * The pl18 owner was the host in every run. The guest owning pl18 wasn't tried (the code is symmetric).
+
+### M11: role swap, the results screen and the clear save, three risks
+
+Checked in game on the Jan 28 2025 `re0hd.exe`, with two instances on one PC, both on `127.0.0.1` with the bot. **The roles were swapped:** `F:\re0-coop\A` is the host and plays **Billy** (`character=billy`), `F:\re0-coop\B` is the guest and plays **Rebecca** (`character=rebecca`). Branch `t3/coop-role-swap-sweep`, on `coop` `ba60e20`. The harness is `M:\re0-scratch\coop-m11.ps1`. It dot-sources `coop-m10.ps1` and adds:
+
+* `$RebI` / `$BilI`: the instances of Rebecca (B) and Billy (A). PowerShell names aren't case-sensitive, so `$R` would clash with loop variables.
+* `Route-JoinR`, `Door-Tr08R`, `Solve-Dm02PanelR`, `Route-Split7R` and `Route-EndingR`: the earlier routes with Rebecca's steps on B.
+* `m11-ending-guard.ps1`: pl18, the valves, the ending, then the results on both PCs.
+
+#### Role swap sweep (works; no code change needed)
+
+| Point | What happened |
+|---|---|
+| New game → the join | B (Rebecca) plays and A (Billy) spectates: A shows `co-op host \| spectating until Billy joins \| Rebecca tr07 (here) \| AI:peer 3` and B shows `AI:me 3`, because a spectator's shared room goes to the playing player (M10). Demo 2, Movie 3, Movie 4 and Demo 26 were held for both or skipped by vote. `TraceOn` (tr0f T6) gave A its Billy back (`swapPlayer(2): controlled rebecca -> billy`). Once both had left the manual, the bags were Rebecca `4×15 32×60` and Billy `3×15 2×1 32×15` on both. The `item_get 32,30` ran on B, and A skipped it in its replay. Each PC's camera followed its own character. ![](images/coop/m11-newgame.jpg) ![](images/coop/m11-joined-move.jpg) |
+| tr00: the choice and the brake timer | Demo 29 was held for both. ***Who will stay behind?*** showed on A, the room's owner (it's an automatic trigger), and B showed `the other player chooses` and took A's answer (1) after 16.7 s. Then Demo 13 on both, and the roles became `Rebecca wait, Billy play (split 3)`. Both T3 runs started the 3:30 timer. B's timer stayed a steady **0.13 s behind** A's: that is inside the 4.5-tick snap band, so there were only 2 corrections (M8 measured 0.02 s). This is cosmetic. ![](images/coop/m11-brake-choice2.jpg) ![](images/coop/m11-brake-timer.jpg) |
+| Split 4 (tr00 T2) | Rebecca's PC, the guest, opened the panel and solved it (`upcut.ps1 B 1`). T2 ran on B, and its `TimeAttackEnd` stopped both timers (−1 on both). Demo 19 played from B's script and directly on A. Movie 7 was skipped by vote. sh1e T6's Demo 30 ran on B and directly on A. Both players are in sh1e with flag hash `3EA78F9F9174DC03` on both (the same as M8). A warped room (sh00) was resynced once. ![](images/coop/m11-split4-after.jpg) |
+| Split 7 (dm02 T5, the fall) | Rebecca (B) answered the 70 V panel in dm02, with Billy (A) in dm0b. Movie 17 was held for both, with A pulled into dm02. A logged `CharChange2 KeepOwn ... roles changed` and plays, and `EventProc 44` was skipped there. A's dm02 T1 started the 5:00 timer and opened its map. B replayed T1 without the map (`EventProcWait 31 ... skipped`). The timers were 0.03 to 0.05 s apart, and the flag hash was `3798C9720934F6F9` on both (as in M9). A shows `AI:me 2`, and B shows `spectating ... AI:peer 2`. B's own dm02 T1 also started once, when flag 10 arrived before Movie 17. It started no timer and opened no map. ![](images/coop/m11-split7-after.jpg) |
+| pl18: the Queen Leech, the valves, the ending | Both players are in pl18, so **A (the host, Billy) owns it**. Billy shot it on A, and B's puppet counted `Queen Leech puppet frames`. With the HP at 20, Billy's shots took it to 1, and **Demo 124 was held for both**. Rebecca's player on **B, the non-owner**, then turned the four valves: `valve n (flag 378+n): Rebecca turns it here (from 40 units; wheel object found)`, each one taking 13.9 s. After them came Movies 40 to 43, `TimeAttackEnd`, Movies 43 and 29, Demo 130 and **Movie 35, the ending**, each held for both. The staff roll then played on both. The flag hash was `13FB69B4D33EC408` on both (as in M10). ![](images/coop/m11-valve-turn1.jpg) ![](images/coop/m11-ending-t2.jpg) |
+| Splits 9 → 10 | A opened the ch03 door. A's own Billy was the one deleted at the cable car: `Billy is deleted here as in single-player (SubDelete; in ch14, respawn node 551)`. B played Rebecca and ran ch03 with the leech-form Marcus (`AI:me 1`). B was warped to pl0f, where Movie 31 was skipped by vote and `TraceOn` gave A its Billy back. There was no assert, and the flag hash was `7F1255E6781600FB` on both. ![](images/coop/m11-split9-after.jpg) ![](images/coop/m11-split10-after.jpg) |
+| The timer running out (by accident) | In one pl18 run the harness left the Gate Operation Manual open, and A's 5:00 timer ran out. pl18 T0's Movie 39 was held for both and played on both, then `GameOver` ran on both. |
+
+**The guest owning pl18 isn't possible with both players there.** `RoomOwnership` gives a shared room to the host. The M10 rule moves it to the other player only while the host spectates, and nobody spectates in pl18. What the role swap adds is the case M10 didn't have: the valves turned on the PC that doesn't own the Queen Leech. That works.
+
+#### After the staff roll: the results and the clear save
+
+The results come in **room phase 17**, after the staff roll (phase 16). It shows four screens in turn: the results (Rank, Kills, Shots, Recoveries, Saves, Time), the mode unlocks (*You can now play Leech Hunter!*, *... Wesker mode!*), the weapon unlocks (*Sub-Machinegun*, *Rocket Launcher*), and then **the Save Game list straight away** (room phase 6), with no Yes/No prompt.
+
+![](images/coop/m11-after-staffroll.jpg)
+
+* **The counts are each PC's own.** Shots were 209 on A and 206 on B, and the time was 3:20:39 against 3:20:38. These counters aren't synced.
+* **Host.** The list opened with its cursor on slot 5 (the save the game was loaded from), which holds a save. The cursor was moved down to slot 14, which showed **`14.No Data`** on screen, and the clear save was written there: the slot then read `14.Billy...`. That was the only write of the session, at 10:52:05, the time of the press. The game then went to the title. ![](images/coop/m11-host-save-list14.jpg)
+* **Guest, before the fix.** The same notices, then the same list, but **every slot read `No Data`**. The guest joins from the title screen, so it never reads the save file, and its file mirror (`cSaveManager +0x23A7C8`) is blank. Every save op writes the whole file from that mirror (below). On one PC both instances use the same Steam account's `data0.bin`, so a save here would have replaced every slot with a blank. Esc asked *Return to title screen without saving?*, and Yes went to the title with no write. ![](images/coop/m11-guest-save-list.jpg) ![](images/coop/m11-guest-back1.jpg)
+* **Why the game itself refused anyway.** `opSave` only writes while the save header's owner (`cSaveManager +0xA0/+0xA4`, filled when the file is read) is the current Steam user. `0x612600` checks this, and on a mismatch the op ends with result 5 and no write. The guest's owner was 0. A guest that had read its file (for example by opening Load Game) would have written its own mirror.
+
+**The fix** (`ce62b55`, then `aee39a9`, `sync_glue.cpp`, "save guard"): only the host writes the save file.
+
+* **Every write op is refused on the guest.** The save manager runs its ops from the dispatch `0x6133D0`. Op 1 (`0x612AD0`) makes a new, blank file. Op 2 (`0x612C40`) and ops 3/4 (`0x613080`, `opSave`: a slot, a copy, the options' whole file `0x15`, or all slots `0x18`) write too. All three calls (`0x6133E0`, `0x6133E8`, `0x6133F0`) are hooked. On the guest, at the op's first step (`+0x08` = 1), the hook sets result `+0x0C` = 5 and step 0, just as the owner check does, so the screen shows the game's own failure. Log: `coop: sync: save op 3 (slot 0) refused: only the host writes the save file in co-op`. The status line shows `only the host saves`.
+* **Start-up log:** `coop: save guard (guest: never writes): write ops 3/3`. The host's line says `host: saves as usual`.
+* **The list still opens on the guest. Tried and dropped: a skip.** The results are room phase 17. Its update `0x5CF4C0` is called only from `0x60B7C6`, and its screens are `+0x08`, `+0x0C`, `+0x10` and `+0x14`, with the step at `+0x18`. When the update returns 1, the caller bumps a game-state counter (`0x59CEC0`) and pops the phase (`0x60A330`). **The Save Game list is the room phase underneath (6)**, not one of phase 17's screens. `ce62b55` ended phase 17 early on the guest. That cut one screen (the guest reached the list in 4 presses, the host in 5), but the list still came up, so `aee39a9` removed it. Skipping the list itself needs the phase-6 save screen (dispatch `0x5D2A70`; its cancel result is `*screen = 2`), and that is still open.
+
+**Results:**
+
+* **The write guard (checked).** A first try hooked `aResult` (vtable `0xCB5C54`), which isn't the campaign's results, so the list still opened on the guest. Slot 1 was picked there. The log said `save op 3 (slot 0) refused`, the screen showed *Failed to save game.*, then *Cancel save?*, and Yes went to the title. `data0.bin` kept its 10:52:05 time. ![](images/coop/m11-guest-pick2.jpg)
+* **Final run** (`m11-ending-guard.ps1`: pl18, the valves, the ending and the results on both). Both PCs reached the Save Game list. On both, Esc brought up *Return to title screen without saving?*, and Yes went to the title. `data0.bin` was still at 10:52:05, so the host's clear save to slot 14 was the session's only write.
+* **Sanity run on `aee39a9`.** Both loaded the Hall save, the guest joined, the flag hash was `927C2D7E466A0C83` on both with mismatches 0, and both logged their `save guard` line.
+
+#### Risk (a): the partner pointer after a spectator's own delete (not real)
+
+M6c noted that `DeleteOwnCharacter` (`op_SubDelete(NULL)` on the spectator's own character) leaves `sPlayer +0x3C` pointing at the deleted unit until a door. It doesn't:
+
+* `sPlayer`'s two character slots (`+0x20` and `+0x30`, each 0x10 bytes, with the unit at `+0x2C` and `+0x3C`) are **tracked references**. Their vtable is `0xCBD01C`, and `swapSlots` (`0x4EB980`) unregisters and registers them through `0x771C80`, `0x771BE0` and `0x771C40`.
+* The delete (`0x51F460`, unit vtable `+0x3C`) only asks the unit to end. The slot lets go when the unit is really gone.
+* New log (`WatchDeletedPartner`, `coop.cpp`). At the cable car, with A's Billy deleted: `the deleted unit left sPlayer's partner slot after 1 frame(s) (partner now 00000000)`.
+
+#### Risk (b): the leech-form Marcus a few units off (cause found, partly fixed)
+
+**Measured** in ch03 after split 9, with B owning it and A showing the puppet:
+
+* The parent stood still at (258, 0, 723) on B and at (263, 0, 731) on A. An ~8-unit offset stayed while the owner didn't move.
+* Piece 0 was at (240, 151, 706) on B and (233, 141, 708) on A.
+* The body's motion `0x15` frames differed by more than 8.
+
+**Causes:**
+
+* **The pieces were ahead of the body.** The puppet's `EnemyState` is played 100 ms behind (interpolated), but `LeechPieces` (`0x1CC`) was applied from the newest message: about 6 frames ahead. M7's frames 284 and 290 fit this.
+* `PlayLayer0` corrects the body's frame only when it is more than 8 frames off.
+* The parent's offset during the grab isn't explained yet.
+
+**Fix** (`e45749d`): `LeechPieces` and the Queen Leech's `BossState` are now played back with the puppets' delay, by arrival time. `enemy::DelayedLatest` gives the newest message that arrived at least `interpDelayMs` ago, and `TestDelayedLatest` in `coop_enemy_test` covers it. Marcus is drawn and grabs on both PCs, but his pose at a given moment still differs: the owner's swipe against the puppet standing. The offset wasn't measurably smaller. ![](images/coop/m11-leech-grab.jpg)
+
+#### Risk (c): the Queen Leech's idle motions and spit (real, cosmetic, not fixed)
+
+This is seen in the valve frame above: the head and tentacles are posed differently on the two PCs. These are the sub-models' own random idle timers (`+0x6AAC + i*0x10`). The spit projectiles still aren't drawn on the non-owner, although their hits arrive as `PlayerHit`.
+
+#### Splits 1 to 3, 9 and 10
+
+All of them had already been run in game: splits 1 and 2 (the new game and the join) in M6, split 3 (the tr00 choice) and the brake timer in M8, and splits 9 and 10 in M6b/M6c. Here they ran again with the roles swapped (above), with no change needed.
+
+#### Known bugs / open
+
+* Risk (c) above: the Queen Leech's idle motions and spit aren't mirrored.
+* The leech-form Marcus is still a few units off (risk (b)), and the parent's offset during the grab is unexplained.
+* With the roles swapped, the guest's brake timer runs 0.13 s behind the host's: inside the snap band, so it isn't corrected.
+* The results' counts (shots, time) are each PC's own.
+* On the guest the Save Game list still opens after the ending. A slot fails, and Esc, then Yes, goes to the title. Skipping it needs the phase-6 save screen.
+* On the guest the options menu can't save its settings either (its whole-file write is refused). The settings still apply for the session.
+* No unit test covers the save guard (it's game glue), and no host clear save was loaded back.
 
 ## Open questions (need the game)
 
