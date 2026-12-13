@@ -1766,6 +1766,111 @@ pl0d wasn't checked in game; its rows are unit-tested only.
 * sh1e stays black after split 4 on the Hall save (flag 170, a harness effect: see M7's route).
 * The `TimeAttackEnd` read by `EndSkippedTimer` is still a straight-run read (M7).
 
+### M9: splits 5, 6, 7 and 11, timer edge cases, saving
+
+Checked in game on the Jan 28 2025 `re0hd.exe`, with two instances on one PC: `F:\re0-coop\A` is the host (Rebecca) and `F:\re0-coop\B` the guest (Billy). Both use `127.0.0.1`, with the bot on both. Branch `t3/coop-m9-splits-timer-saves`, on `coop` `ba82a6f`. The harness is `M:\re0-scratch\coop-m9.ps1`. It dot-sources `coop-m8.ps1` and adds:
+
+* routes: `Route-Split5`, `Route-Split7b` (with `Solve-Dm02Panel`) and `Route-Split11`
+* unit helpers: `UnitHp`, `UnitW`, `UnitR` and `Foes2`
+* `SetTimerT`, `Story` and `M9Log`
+
+`mem\threadjump.ps1` lists the script threads. Each split's items and flags were given with the bot. The puzzles weren't played, except the dm02 70 V panel, which was answered with the keys.
+
+#### Split 5 (sh1d T8 / T15, the winch)
+
+Billy's PC runs T8 (the winch), and Rebecca's player spectates while Billy is in sh2a. Two fixes (`0cf8a00`):
+
+* **A script that ends at a split op runs the resume ops of the rest of its script on this PC.** These are `scene_disp_on`, `PlayerContinue`, `FadeIn` and so on, with `CheckBgChange` pumped. Without them, the spectating Rebecca PC stayed black in sh1d.
+* **The rest of the other player's trigger after a direct playback.** While the script's controlled character isn't this PC's, it swaps the `0x20000`/`0x30000` subjects of the character ops and skips `PlayerEventStart`. Without this, sh1d T8 posed Rebecca at the winch on the Rebecca PC.
+
+Result: the flag hashes were equal, and each PC kept its role. ![](images/coop/m9-split5c-after51.jpg)
+
+#### Split 6 (sh1d T9, the Centurion's death)
+
+Three fixes (`d3c6c17`, `7483cb0`):
+
+* **A RoomAuto trigger of a room whose owner spectates runs on the playing PC** (`TriggerAuthority::SetPeerPassive`). The host spectated in sh2a and owned it, so neither PC ran the Centurion's death trigger.
+* **An enemy flag set in this room by the flag sync spawns the enemy through `0x59C320`**, as the script's `SetEnemyFlag` does. That call loads the chara resources first; it's multi-frame, so the glue calls it again each frame until it returns 1. `setFlag` (`0x59BD50`) had spawned the guest's Centurion from sh1d T15 with no model or motions (motion `0xFFFF`). If the room changes or 30 s pass, the flag is set raw.
+* **The Centurion's motion event lookup is guarded.** `0x4861C0`, called from `0x487F8E`, read past the 20-entry table `0xD809B8` for such a puppet, a crash at `0x4862DD`.
+
+Result: T9 ran on the guest and was replayed on the host. Demo 52 was held for both, and `TraceOn` (SpectateEnd) gave both players control. The flag hash was `D7075701B78F1969` on both. ![](images/coop/m9-split6-end.jpg)
+
+#### Split 7 (dm0b T5 / dm02 T5, the fall)
+
+**dm0b T5:** Rebecca goes to dm02. The Billy PC logs `CharChange2 KeepOwn, script ends here; ran PlayerContinue`, and Billy can move. The flag hash was `D3A339F40AAF721A` on both.
+
+**dm02 T5** (the 70 V panel answered Up Up Down Up Up): Movie 17, Demo 57 and Movie 18 played on both, each with its end barrier. Then Rebecca spectates and Billy plays. Fixes (`6a94b7f`, `bebb4f9`):
+
+* **The fall's T1** (type 11: flag 10 set and flag 284 clear; it opens Billy's map and starts his 5:00 TimeAttack) waits on the Billy PC until Rebecca's player spectates (`WaitsForRebeccaOut`). It's in every sh*/dm* room. Flag 10 arrives before Movie 17, so the timer started and the map opened before the movies, and the direct playbacks then never finished in the map phase.
+* **The Rebecca PC replays T1, but skips its `EventProcWait 31`** (`0x57D780`, which opens the map, phase 11). The replay is still needed: its `scene_disp_on`/`cineout2` turn the screen back on. Only the map is skipped, because a spectator's Esc is ignored and the map couldn't be closed.
+* **`EventProc 44` is skipped on the Billy PC.** `0x57FE40` moves Rebecca to dm05 (scene `0x5B`), unloads dm02 (`0x61DEE0(0x58)`) and makes Billy's scene current. Billy had been pulled into dm02 for Movie 17, so his scene was the one unloaded (crash at `0x61ECDC`).
+* **A tail's caller `gosub` is found by following jumps** (`jmp`, `je`/`jl`/`jg`, `loop`, `loopReg`). dm02 T5 reaches Movie 17 in its subroutine only through jumps. With no frame, its `ret` ran dm02 T0 (`Alone`, Demo 63, `GameOver`).
+* **`EventPhaseOut` in a tail or replay is skipped when no Event phase (13) is current, pending or stacked.** The tail of dm02 T5 skipped the `EventPhaseIn` and popped a phase it never pushed, so the room stayed in phase 13. The phase manager is `sRoomControl + 0xB8` (see [[Executable]]).
+
+Result: both PCs were in phase 1, and Billy could move. The timer was synced: the Billy PC's T1 sent it to the host as a `TimerOp`. Both screens showed Billy's camera, and the flag hash was `3798C9720934F6F9` on both. ![](images/coop/m9-split7k-play.jpg)
+
+#### Split 11 (pl20 T4 / pl18 T2, the Queen Leech): partly working
+
+**What works:**
+
+* **pl20 T4** (BothPresent): the choice *Activate the lift?*, then Demo 123, held for both, and the door to pl18.
+* **pl18 T2** (Local) runs on both PCs. Movie 34 played on both, and the host's 5:00 timer was shown on both.
+
+**Not working (known bug).** The Queen Leech (type `0x47`, vtable `0xCC3710`) isn't driven on the non-owner. Its update doesn't go through the five routine thunks, so `puppet frames` stays 0, and each PC runs its own Queen Leech.
+
+* **The guest's T2 waits forever** at `EventProcWait 23`: `0x583ED0` is true when the Queen Leech's HP is below 2, and the guest's copy keeps 500 HP.
+* **The host went on.** With the host's Queen Leech set to HP 1, its T2 ran `CharChange2` KeepOwn and Demo 124. The guest played Demo 124 directly, but not the tail, because its T2 was still running. Then `Sub_ReadyGet 177` (Gate Operation Manual) showed on the host.
+* **Not tried: the valve sequence.** It needs a co-op design: `PlayerEventStart 6` on the partner, `EventProcWait 24` (`0x583990`, partner motion `0x75`), then Movies 40 and 41.
+
+![](images/coop/m9-split11-after124.jpg)
+
+#### Timer edge cases
+
+**(a) Running out in a menu.** In single-player the timer can't run out in a menu: cond 18 runs only in `cRoomPhaseMain`, which waits in phases 2, 5 and 11. In co-op the host's timer goes on there (M8), down to a floor of 0.01 s (`kMenuFloorTicks`).
+
+* **The fix** (`fc29a30`): at the floor, in the inventory (5) or the map (11), the host's glue closes the menu with Esc, once a second until it's closed. The room's cond-18 T0 then fires on its own (`Demo 63` and `GameOver` in sh00/sh1e/dm02; `GameOver` in the train).
+* **What doesn't work:** calling startGameOver (`0x5ADCA0`, `__thiscall(*0xDCE11C, unit, type)`) from inside the inventory crashed the host's subscreen at `0x522AF0` (called from `0x4DC917`).
+* **A message (phase 2) is left alone.** It belongs to a script, and the timer runs out once the player closes it.
+
+**Result** (Hall save, host timer set to 15 s, host in the inventory):
+
+* At 0:00.01 the host logged `ran out while this player is in the inventory: closing it (Esc)`.
+* The inventory closed, and 2.3 s later sh00 T0's Demo 63 was held for both and played on both.
+* Then `GameOver` ran on the host, and the guest got `GameOver from the other player`. Both reached the game-over screen.
+
+![](images/coop/m9-timer-host-menu-closed.jpg)
+
+**(b) The guest in a menu.** The guest's cond 18 doesn't run in its menus either, so its timer fell behind the host's and was snapped back several times a second. Now the guest counts its timer in its menus too, to the 3-tick floor (`TimerSync::CountInMenu(ticks, step, kFloorTicks)`). This was 3 corrections in 15 s in the inventory, against several a second before. A host/guest unit test (guest 5 s in a menu, at most 1 snap) covers it.
+
+#### Saving in co-op
+
+**Static.** A typewriter's script runs `save_point` (op `0x51`, `0x57A9D0`): "There is a typewriter", the Ink Ribbon check, then *Record data?* and the save screen (room phase 6). `cSaveManager_opSave` (`0x613080`) does the rest:
+
+* It fills the slot from this PC's own state (`0x6136D0`): game state, flags, `sArrange`, items, and the player and partner units.
+* It copies the slot to the file mirror at `+0x23A7C8`, and writes the whole save file (`0x8B3280`).
+
+On the guest that state is the host's world as the guest mirrors it, with the other player's character as a puppet partner. A session always starts from the host's save anyway, because the guest's world becomes the host's when it joins.
+
+**Policy** (`1d54ebe`): only the host saves.
+
+* **On the guest the typewriter does nothing.** The op is skipped at its first call, so no Ink Ribbon is used. The status line shows `only the host saves` for 5 s, and the log says `typewriter in <room> T<n>: only the host saves in co-op; nothing saved here`.
+* **The Box mode's item box (`save_point id | 0x80`) is left alone.** It wasn't tried in co-op; each PC's box is its own.
+* **The host saves as in single-player.**
+
+**Results:**
+
+* **Guest:** Billy at the Hall typewriter (sh00 T13). The status line note showed, both players stayed in phase 1, and the host didn't replay the trigger (`an action: its effects come by state sync`). ![](images/coop/m9-save-guest-blocked.jpg)
+* **Host:** the host was given an Ink Ribbon and answered Yes to *Record data?*. The cursor started on slot 5, which holds a save. It was moved to **slot 12, which showed `No Data`**, and the game was saved there. The partner and sync were unaffected, and the mismatches were 0. ![](images/coop/m9-save-host-slot12.jpg)
+* **Load and join:** both games were restarted. The host loaded slot 12 (`12.Rebecca/10/Hall`) through the title menus (`boot-new-game.ps1 -LoadSlot 12`), and the guest joined. Both PCs had Rebecca at the typewriter and Billy where he stood when the game was saved. The flag hash was `927C2D7E466A0C83` on both, with mismatches 0. ![](images/coop/m9-load-slot12-coop.jpg)
+
+#### Known bugs / open
+
+* **Split 11:** the Queen Leech isn't puppeted, and the valve sequence has no co-op design (see above).
+* **A spectator owns the room's enemies** while the other player fights them. This works, but each hit takes a round trip.
+* **`kPreEventOps` has no `BgSeContinue`.** It runs `BgSePause` before a direct playback but not the op that undoes it; this hasn't caused a problem yet.
+* **A message open when the host's timer runs out** waits for the player to close it.
+* **The guest can't save**, even with a different save file.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).

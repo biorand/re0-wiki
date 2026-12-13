@@ -625,3 +625,20 @@ Countdown timer, room phases and the script ops of [[Co-op#m8-shared-countdown-t
 | `0x56C620` | Op `0x9E` `PlayerPause` (game-state bits `0x2` / `0x4000`; the event's end clears them) |
 | `0x572E70` / `0x572EF0` | Ops `0xF2` `BgSePause` (sets game-state bit `0x800`) / `0xF3` `BgSeContinue` (clears it) |
 | `0x571F60` | Op `0xE5` `UpCutEndDoff`: closes the up-cut (and sets the scene-display-off bit `0x40`) |
+
+### Co-op M9, checked in game (Jan 28 2025)
+
+Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-11-timer-edge-cases-saving]].
+
+| Address / Offset | What |
+|---|---|
+| `0x59C320` | `__thiscall(sFlag, id, value)` → `bool`, `ret 8`: the enemy-flag setter of the script's `SetEnemyFlag` (op `0x27`, `0x577970`). Multi-frame: it loads the enemy's chara resources first (state at `sFlag + 0x13C`) and returns 1 once the flag is set and the enemy spawned. `0x59C680` tells whether a load is needed; `0x59C730` sets the flag and spawns. `setFlag` (`0x59BD50`) spawns at once, without the resources |
+| `0x4861C0` (from `0x487F8E`) | Centurion motion event lookup: indexes the 20-entry table `0xD809B8` by the unit's motion (`+0x4A4`). It read past the table for motion `0xFFFF` (crash at `0x4862DD`) |
+| `0x583260` | `EventProc` dispatcher (ops `0x92` `EventProc` `0x56ACE0`, `0x93` `EventProcWait` `0x56AD80`). 23 → `0x583ED0` (true when the Queen Leech, type `0x47`, has HP < 2); 24 → `0x583990` (the partner's motion `0x75`, the pl18 valve); 31 → `0x57D780` (Billy's map: `requestPhase(11)`); 44 → `0x57FE40` (Rebecca into dm05 scene `0x5B`, dm02 unloaded with `0x61DEE0(0x58)`, Billy's scene made current) |
+| `*0xDCBEB4 + 0xB8` | `sRoomControl`'s phase manager: `+0xCC` current phase, `+0xD0` pending, `+0xD4 + 4n` stack, `+0xF4` depth. `requestPhase` `0x610E00` → `0x60A340` pushes; `0x610DF0` → `0x60A330` pops. Phases: 2 message, 4 door, 5 inventory, 6 save, 7 up-cut, 9 room change, 10 demo, 11 map, 12 movie, 13 event, 14 dead |
+| `0x56CBE0` / `0x56CD10` | Ops `0xA5` `EventPhaseIn` (push 13) / `0xA6` `EventPhaseOut` (pop) |
+| `0x5ADCA0` | startGameOver, `__thiscall(*0xDCE11C, unit, type)`, `ret 8` (the `GameOver` op `0x56F180` calls it; types 6 and 2 are the time-up fades). Called while the inventory was open, it crashed at `0x522AF0` (from `0x4DC917`, the subscreen) |
+| `0x618C10` / `0x61AB90` | Camera cut set (asserts when the cut is above 19) / scene reset (sets the cut to −1). A player teleported outside every camera zone at a demo's end hit the assert |
+| `0xCC3710` | Queen Leech (type `0x47`) vtable. Its update doesn't use the five routine thunks, so the enemy puppet doesn't drive it |
+| `0x57A9D0` | Op `0x51` `save_point id`: "There is a typewriter", the Ink Ribbon (`0x37`) check, *Record data?*, then `sSaveManager + 0x28` = id and `requestPhase(6)`. `id | 0x80` is the Box mode's item box |
+| `0x613080` / `0x6136D0` / `0x8B3280` | `cSaveManager_opSave` / fill slot n (`+n*0x1C850`) from this PC's state (game state `0x59D4A0`, flags `0x59BA30`, `sArrange`, items `0x4DDDD0`, player `0x4ECBB0`, then a copy to the file mirror at `+0x23A7C8`) / write the save file |
