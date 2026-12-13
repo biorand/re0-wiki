@@ -570,3 +570,27 @@ Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-sta
 | `+0x1004` | Motion speed (`cMotionCtrl` at `+0xFF8`, `+0x0C`) |
 | `+0x110` | Model part visibility bits |
 | `DAT_00DCE4E0 = 3`, `DAT_00DCE4E4 = 0xC0` | State bits set on death (initialised at `0xC88950`, `0xC888C0`) |
+
+### Co-op trigger audit: EventProc and scene display (static)
+
+Static only. Decisions: [[Co-op#unsure-triggers-decoded-static]].
+
+| Address / Offset | What |
+|---|---|
+| `0x56ACE0` → `0x583260` | `op_EventProc(id)`: `this` = `*0xDCBEBC`, jump table `0x5834D8` (ids 0..46; 17 and 18 unused) |
+| `0x585640` | `EventProc 19`: once per period of the script manager's `+0x2C` timer, SE `0xA2B` and `0xA08` (`0x644940`), then `0x50CA20` on the controlled unit |
+| `0x50CA20` | uPlayer: frees the effect handle at `+0x6A30` (`0x55D350`) and starts a short effect (`0x55ABA0`, update `0x50FAB0` blinks draw bit `0x800` of the effect and deletes it after a time) |
+| `0x582310` | `EventProc 33`: partner in room 65, flag `0xB2` clear and `0xB9` set, not motion `0x73` → `swapPlayer(0)`, `PlayerEventStart 4`, script manager `+0x698` = partner `+0x6950` (`0x50F740`), `swapPlayer(0)` |
+| `0x583F90` | `EventProc 34`: partner in room 10, flag `0x6F`, not motion `0x71` → swap, `PlayerEventStart 1`, swap; tr0a objects `0x28`/`0x29` to the end of motion 2 |
+| `0x582870` | `EventProc 35`: partner in room 164, flag `0x11D` or `0x11E`, not motion `0x78` → swap, `PlayerEventStart 8`, swap |
+| `0x57EDA0` → `0x57EC70(id, flag)` | `EventProc 39`: current room's object `(0x70, id)` for ids `0x92`/`0x93`, rotation `(0, 0, v·k)` (`0x719F20`), v = 4-bit flag value at `0x1A8`/`0x1AC` (`0x59B920(flag, 4)`, multi-bit read) |
+| `0x4F9A20` | `cPlayerThink` vtable `+0x48`: n = 1 / 4 / 8 → owner motion `0x71` / `0x73` / `0x78` (`0x509730`, uPlayer setMotion), think state 15 |
+| `0x526490` | uPlayer `+0xFF4`: its scene (scene `+8` = room id) |
+| `0x4ECCF0` | `sPlayer` refresh after a swap: both units' vtable `+0x104` |
+| `0x51FED0` | `sGameChara`: the unit of an arrange node (scans 90 slots for `0x526510() == node`) |
+| `0x581FE0` / `0x57EE10` | Script ops: save the subject's (`0x20000`/`0x30000`) `+0x6950` in script manager `+0x698` / r0 = 1.0 if it differs now |
+| `0x56FC90` / `0x56FBD0` | `scene_disp_on` / `scene_disp_off`: clear / set game-state bit `0x40` (`sGameState+0x50`); `_off` also `0x645070(0, 4)` in room 11 when thread `+0x34` = 6. `0x571F60` also sets it |
+| bit `0x40` of `sGameState+0x50` | Scene display off. Read by `0x566F70` (condition type 37: the tick timer at script manager `+0x30` doesn't count down), `0x63B620` (draw, vtable `0xCE9934`), `0x654D70`, `0x646E30` (rooms 156/164), `0x5BF1D0` (UI) and `0x608A70` (pointer at `0xCE6BB8`, next to `cRoomPhaseMain`) |
+| `0x5675C0` | Condition type 41: this PC's current scene's room ≠ script manager `+0xAC` (one character in the scene) or `+0xAE` (both) |
+| `0x564410` | Condition type 5: the subject is in this room and not in zone p1 (level-triggered, like type 4 `0x564200`) |
+| `0x577F50` | `SetLocalFlag n, v`: bit n of `*0xDCBEBC + 0x58` |

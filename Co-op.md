@@ -1429,7 +1429,7 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 * One sh00 resync right after the pl0f respawn (`46+19:00>04`, record `+0x11` of Billy's old node). Healed once, not repeated.
 * `DeleteOwnCharacter` leaves `sPlayer+0x3C` pointing at the deleted unit until the game clears it (logged `partner none` at the next door). Nothing uses it in between (the spectate code checks the character), but it is a dangling pointer for a few frames.
 * The choice is keyed by (room, trigger). If the host never reaches the choice (the host's player isn't in that room), the guest waits up to 120 s and then answers itself.
-* Only tr00 T4 is PartnerOnly. All triggers were surveyed statically in the [M6c trigger audit](#m6c-trigger-audit): it is the only one.
+* At M6c only tr00 T4 was PartnerOnly. All triggers were surveyed statically in the [M6c trigger audit](#m6c-trigger-audit). After the [EventProc decode](#unsure-triggers-decoded-static) there are 12 PartnerOnly triggers and 66 Local ones.
 * The sh1d split (5) can't be reached from the Hall save by flags alone. The Facility Key isn't placed.
 * An enemy puppet showed in T-pose on the spectating B in ch03 (M6b). Cause found in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet), not fixed.
 * Esc on a spectating guest outside events (M6b, `SubMenuMode` 13). Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet).
@@ -1478,7 +1478,7 @@ The condition's subject (`+0x0C`) and the op subject use the same codes (`0x2000
 
 The rule finds the same single trigger as the hand-written M6c rule, now with a stated reason. No trigger in the vanilla game is camera- or sound-only. The 25 triggers with partner ops and other effects are events (`Demo_Start`/`PlayMovie`, splits, lifts, item use) and keep their condition-type class: `pl01 T7`, `pl0d T2`/`T3`, `pl17 T4`–`T7`, `pl18 T2`, `sh00 T14`, `sh09 T7`/`T8`, `sh0b T10`, `sh0e T10`, `sh1a T6`/`T7`, `sh1d T15`/`T17`, `tr00 T3`, `tr08 T11`/`T13`, `tr09 T4`, `tr0a T3`, `tr0f T5`/`T6`/`T10`.
 
-**Unsure** (not reclassified; each needs a look in game or at its `EventProc`):
+**Unsure** (not reclassified at M6c; each needed a look in game or at its `EventProc`). They were decoded later, in [Unsure triggers decoded](#unsure-triggers-decoded-static):
 
 * **Partner-subject zone triggers that only set a local flag** (types 4/5, subject `0x30000`, only `SetLocalFlag`): `bt02 T16`–`T19`, `pl01 T8`–`T11`, `pl0b T9`–`T12`, `pl0c T6`/`T7`, `pl13 T12`–`T15`. They track whether the partner stands on a lift or platform zone. Local flags are per PC and not synced, and these are RoomAuto, so only the room owner's PC sets them (about the other player). The other PC's copy of the room never sees its own partner enter. Probably harmless while the lift scripts are run by the owner, but not checked.
 * **Partner-subject zone triggers that set a story flag**: `pl0d T7`/`T8` (`FlagSet 269`), `sh0e T12`/`T13` (`FlagSet 147`). Real effects, so RoomAuto is right. They fire for the *other* player on the owner's PC, and for nobody on a PC whose own character is the one in the zone but isn't the owner.
@@ -1487,6 +1487,67 @@ The rule finds the same single trigger as the hand-written M6c rule, now with a 
 * **`EventProc 19`** (`0x585640`, a float timer compare): the `T3` of every `sh`/`dm` room (`sh00 T3` …, type 11 on flag `0xC0`, 86 triggers with the `*b` scripts). It's their only effect op. Probably an ambient check. It wasn't decoded. `tr04 T4` (type 6) has only `EventProc 34`, also not decoded.
 * **`scene_disp_on` only** (type 41): `ch02 T3`, `ch0b T12`, `pl0c T10`, `pl0e T4`. Display of this PC's scene, probably presentation.
 * Op categories are from the opcode names and the subject operand, not from each handler. Only `PlayerEventStart` and `EventProc 37` were checked in the exe.
+
+#### Unsure triggers decoded (static)
+
+Static, from the unpacked Jan 28 2025 exe in Ghidra (no game run). Branch `t3/coop-eventproc`. The scanner has new rules and `kBuiltInTriggerClasses` was regenerated. The main game now has **12 PartnerOnly** triggers and **66 Local** triggers, 124 rows once the bgchange variant rooms are counted.
+
+**`EventProc` handlers.** `0x56ACE0` → `0x583260`, jump table `0x5834D8`, with `this` = the script manager `*0xDCBEBC`. The partner is `0x96CD30`. The unit's scene is at `+0xFF4` (`0x526490`), and the scene's room id is at `+8`.
+
+| Id | Handler | What it does | Touches | Scanner |
+|---|---|---|---|---|
+| 19 | `0x585640` | Once per period of the script manager's timer (`+0x2C`, period from `sMain+0x38`): SE `0xA2B` and `0xA08` (`0x644940`), then `0x50CA20` on the **controlled** unit. That frees the handle at `+0x6A30` and starts a short effect (`0x55ABA0`, variant 8 or 9 by `getCharId`). The effect's update (`0x50FAB0`) blinks draw bit `0x800` and deletes the effect after a time. *(inferred: the sh/dm thunder and lightning)* | this PC's sound, a visual on this PC's player | presentation |
+| 33 | `0x582310` | The partner is in room 65 (sh1d), its `getCharId` isn't 1–3, flag `0xB2` is clear and `0xB9` is set, and it doesn't play motion `0x73`. Then: `swapPlayer(0)`, `0x4ECCF0`, `PlayerEventStart 4`, script manager `+0x698` = the now-controlled partner's `+0x6950`, `swapPlayer(0)`, `0x4ECCF0` | the partner (pose); `+0x698` is a per-PC script slot (written by op `0x581FE0`, compared by `0x57EE10`) | partner |
+| 34 | `0x583F90` | The partner is in room 10 (tr0a), flag `0x6F` is set, and it doesn't play motion `0x71`. Then: swap, `PlayerEventStart 1`, swap. After that, tr0a's objects `0x28` and `0x29` (`0x40FFC0(10, 0x70, id)` → `0x51FED0`) are set to the end frame of their motion 2 (`0x521AC0`) | the partner, and two objects posed with it | partner |
+| 35 | `0x582870` | The partner is in room 164 (pl17), flag `0x11D` or `0x11E` is set, and it doesn't play motion `0x78`. Then: swap, `PlayerEventStart 8`, swap | the partner (pose) | partner |
+| 39 | `0x57EDA0` | `0x57EC70(0x92, 0x1A8)` and `0x57EC70(0x93, 0x1AC)`. Each finds the current room's object `0x40FFC0(room, 0x70, id)` and sets its rotation to `(0, 0, v·k)` (`0x719F20`), where v is the 4-bit story flag value at `0x1A8` / `0x1AC` (`0x59B920`) | this PC's copy of two room objects, computed from synced flags | derived |
+
+`cPlayerThink`'s `PlayerEventStart n` (`0x4F9A20`) sets the owner's motion (`0x509730`) to `0x71`, `0x73` or `0x78` for n = 1, 4 or 8, and sets think state 15 (`+0x0C`). So 33, 34 and 35 hand the partner a cPlayerThink for one call. That puts a partner left at a puzzle in another room into its waiting pose. The motion check means "not posed yet".
+
+**In co-op**, `zap=0` is the default for a session. It blocks `swapPlayer(0)` at these handlers' call sites (`0x58242B`, `0x5824E8`, `0x582964`, `0x5829E6`, `0x58404B`, `0x5840CD`; `kSwapPlayerCallSites`). So `PlayerEventStart` would reach the cPlayerThink of this PC's **own** player, which would freeze in the partner's pose. That makes them partner ops: the other player poses their own character.
+
+**`scene_disp_on`** (op `0xCC`, `0x56FC90`) clears bit `0x40` of the game-state flags (`sGameState+0x50`, `0xA885B0`). `scene_disp_off` (`0xCB`, `0x56FBD0`) sets the bit, and in tr0b with thread `+0x34` = 6 it also calls `0x645070(0, 4)`. `0x571F60` also sets the bit. The bit belongs to this PC and isn't synced. Its seven readers (the `shr 6` after the getter):
+
+* `0x566F70`: the type-37 tick countdown (the script manager's `+0x30`). It pauses while the bit is set.
+* `0x63B620`: a large draw function (vtable `0xCE9934`).
+* `0x654D70`: a drawn object; while the bit is set, its draw bit `0x800` is cleared and its vtable `+0x68(0)` is called.
+* `0x646E30`: a check for rooms 156 and 164, called by `0x646CD0`.
+* `0x5BF1D0`: a UI update that skips `0x5BF070` while the bit is set *(inferred: the menu key)*.
+* `0x608A70`: a pointer at `0xCE6BB8`, next to the `cRoomPhaseMain` name.
+
+All of these are display, sound, UI and this PC's script timer, so `scene_disp_on` counts as presentation.
+
+**Condition type 41** (`0x5675C0`) is true when this PC's current scene differs from the room that the script manager remembered (`+0xAC`, or `+0xAE` when both characters are in the scene). It's this PC's "just came into the room" check.
+
+**Type 5** (`0x564410`) is level-triggered. It's true every frame while the subject is in this room and outside zone p1.
+
+**Decisions**
+
+| Triggers | Class | Why |
+|---|---|---|
+| Camera cuts with `EventProc 35` (`bt04 T11`/`T12`, `ch05 T19`, `ch0d T10`, `ch0f T4`, `pl01 T17`, `pl07 T10`), with `EventProc 33` + `35` (`dm03 T7`, `sh00 T28`, `sh0b T26`), and `tr04 T4` (`EventProc 34`) | **PartnerOnly** (was PlayerAuto; `pl01 T17` was Local) | They only pose a partner left behind. Their `SetLocalFlag n, 1` is a once-per-load guard (`if !lf[n]`) that no trigger with other code reads. bt04 T11 and T12 share one code block. With `zap=0` they would pose the local player |
+| `T3` of every sh/dm room (43 main-game triggers, `EventProc 19`) | **Local** (was RoomAuto) | Thunder: a sound and a blink on this PC's player, so each PC plays its own. Before, only the room owner had it |
+| Type 41 triggers whose only op is `scene_disp_on`: `ch02 T3`, `ch0b T12`, `pl0c T10`, `pl0e T4` | **Local** (was RoomAuto) | They turn this PC's scene back on after the door's `scene_disp_off`, so the PC that came through the door must run them. As RoomAuto, a guest who entered a room the host owns would have kept a hidden scene |
+| `sh0e T28` (type 11 on flag 180, a guard + `EventProc 39`) | **Local** (was RoomAuto) | Sets the room's statues from synced flags. The value is absolute, so it's safe on both PCs, and a PC that enters later needs it too |
+| Partner zones that only set a local flag: `bt02 T16`–`T19`, `pl01 T8`–`T11`, `pl0b T9`–`T12`, `pl0c T6`/`T7`, `pl13 T12`–`T15` (18) | **Local** (was RoomAuto): **both PCs** | Room local flags (`*0xDCBEBC + 0x58`, `0x577F50`) aren't synced. The presser's Action trigger reads them (`bt02 T6`, `pl01 T7`, …). On each PC the partner is the other player, whose puppet position is synced, so each PC must compute its own copy. They can't conflict: nothing synced is written |
+| Partner zones that set a story flag: `pl0d T7`/`T8` (flag 269, read by `pl0d T6`), `sh0e T12`/`T13` (flag 147, read by `sh0e T10`) | **RoomAuto** (unchanged): **the owner, then sync** | Each pair is level-triggered: type 4 inside the zone, type 5 outside. On both PCs, each would write "my partner is in the zone" into one host-synced flag. When only one player stands there, the two PCs would write 1 and 0 every frame. The subject's own PC can't be the writer either: there the character is the controlled one, so type 5 fires and writes 0. That leaves one writer, the owner |
+
+The scanner's guard rule: a local flag is a guard when the trigger reads it, only ever sets it to 1, and no trigger with other code touches it. With the guard rule and the new categories (presentation adds `EventProc 19` and `scene_disp_on`/`scene_disp_off`; partner adds `EventProc 33`/`34`/`35`; derived is `EventProc 39`; localflag is `SetLocalFlag`), the verdicts are:
+
+| Verdict | Count (all scripts) |
+|---|---|
+| PartnerOnly | 12 |
+| Local, presentation | 91 (43 of them in Leech Hunter scripts, which have no rows) |
+| Local, partner-zone local flags | 18 |
+| effect / effect + partner / neutral | 1199 / 26 / 137 |
+
+**Still open**
+
+* Story-flag partner zones (pl0d 269, sh0e 147): because the owner writes the flag, it says whether the **non-owner's** character is in the zone. So the examine works when the owner presses and the other player stands in the zone. When both are in the room and the guest presses, the flag describes the guest and the event doesn't start. Fixing that needs a condition change, not a class: on the owner, evaluate the pair for either character (as types 14/15 do) instead of only the partner. Not done. It needs a game check of `pl0d T6` and `sh0e T10`.
+* `sh06 T11` (`PlayerDamage 0x30000`) stays RoomAuto.
+* Other triggers whose only writes are room local flags (not partner zones; for example `bt02 T14`/`T15` on enemy conditions) keep their class. On the non-owner their condition reads puppets. Not checked.
+* Type 41 triggers with more ops keep RoomAuto: `ch05 T15`, `ch0a T9`, `pl0b T8` and `pl13 T11` run `scene_disp_on` together with object moves or BGM flags taken from flags. They look like per-PC room setup too.
+* Nothing here was run in game.
 
 ### M6d: plain-user run, spectator Esc, leech puppet
 
