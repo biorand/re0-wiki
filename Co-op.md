@@ -1871,6 +1871,128 @@ On the guest that state is the host's world as the guest mirrors it, with the ot
 * **A message open when the host's timer runs out** waits for the player to close it.
 * **The guest can't save**, even with a different save file.
 
+### M10: the Queen Leech, the pl18 valves and the ending, spectator hand-off
+
+Checked in game on the Jan 28 2025 `re0hd.exe`, with two instances on one PC: `F:\re0-coop\A` is the host (Rebecca) and `F:\re0-coop\B` the guest (Billy). Both use `127.0.0.1`, with the bot on both. Branch `t3/coop-queen-leech-sync`, on `coop` `630c4b3`. The harness is `M:\re0-scratch\coop-m10.ps1`. It dot-sources `coop-m9.ps1` and adds:
+
+* `Route-Pl18`: the Hall save, both players warped into pl18 (room 165), Movie 34 skipped. pl18 T2 runs on entry (cond 36), so the pl20 lift isn't needed.
+* `Route-Valves`: `Route-Pl18`, then the Queen Leech set to 20 HP on the host and shot by Billy on the guest, Demo 124, and the manual closed.
+* `ToValve`, `Act`, `QL` and `M10Log`.
+
+The full route through pl20 T4 (the lift choice, Demo 123) was played once with the M10 build as well.
+
+#### The Queen Leech is one shared enemy (`c09fe6d`)
+
+**Why it wasn't puppeted.** Its update (vtable `0xCC3710` `+0xA4`, `0x4C21E0`) runs its AI itself: while routine (`+0x67A4`) is 1, it calls `0x4C43B0` (picks the target) and the sub table `0xD85338` (16 subs) in a loop. The five routine thunks are never called. Each PC ran its own AI.
+
+**The fix.** The update's vtable slot is hooked (`Hook_QueenLeechUpdate`). On the non-owner:
+
+* The owner's `EnemyState` is written before the update: position, yaw, layer-0 motion (body), layer-1 motion (head), HP, attr and state words.
+* The routine is set to 0 for the call, so the update skips the AI and then puts it back. The rest of the update runs: timers, effects, sounds by frame and the motion advance.
+* Its players (`+0x6A10` Billy, `+0x6A14` Rebecca) are kept null. Only the AI fills them (`0x4C1540`). While they are null, the spit attack (`0x4C2D20`, below) and the effects that need both players stay off on the puppet. The owner's spit hits come as `PlayerHit`.
+* Its own words come in a new message, `BossState` (`0x1CD`, unreliable, ~30 Hz while the peer is in the room): flags `+0x6A18`, motion index `+0x6A24` and target `+0x6A1C` (as a character). Flag bits 0x1, 0x10 and 0x200 stay local. When the motion index changes, the sound index `+0x6A48` is set past the sound events up to the current frame, as `0x4C56F0` does, so the puppet doesn't replay sounds the owner already played.
+
+Hits already went the right way: its damage entry (`0x4C17B0`) is in the hooked vtables, so the guest's hits go to the owner as `EnemyHit`.
+
+**The threshold.** The damage entry never takes the HP below 1. With flags bit 0x40 set (the sunlight phase), hits only add to `+0x6A5C`. pl18 T2's `EventProcWait 23` (`0x583ED0`) waits for HP < 2. The guest's copy now has the owner's HP, so both T2s go on together.
+
+**Results** (host owns pl18):
+
+* The guest's status line showed `AI:peer 1`, and `Queen Leech puppet frames` counted up. Position and HP matched on both PCs.
+* Billy's shots on B were applied on A: `applied Billy's hit #3 on slot 578 (weapon 3 level 1): hp 486 -> 479`. The HP was 448 on both after A shot too. B's replays of A's shots on its puppet were dropped (`dropped 3`).
+* The Queen Leech's spit hit Billy's puppet on A: `slot 578 (type 0x47) hit the remote player (group 25 index 5)`. It was sent to B and applied to Billy there, and Billy's HP went 210 → 182. ![](images/coop/m10-ql-attack.jpg)
+* The flags, motion index and target matched on both (`0x3A`, 4, Rebecca).
+* With the host's copy at 20 HP and Billy shooting from B, the HP was 1 on both PCs at once. `CharChange2` (KeepOwn) on A, then **Demo 124 was held for both and played on both**, then the Gate Operation Manual on both.
+
+![](images/coop/m10-fight2.jpg) ![](images/coop/m10-demo124.jpg)
+
+**Not synced (cosmetic):** the five sub-models' idle motions (`+0xC4` with a layer index, random timers at `+0x6AAC + i*0x10`), so the head and tentacles can be posed differently on the two PCs. The spit projectiles aren't drawn on the non-owner either; their hits arrive as `PlayerHit`.
+
+#### The valves (`8089489`, `ac0cd18`)
+
+**What pl18 T2 does after Demo 124.** It sets flag 377 and calls `PlayerEventStart 6`. That puts the partner AI (`cPlayerSubThink`, `0x4F1520`) into its valve job, mode `0x12`.
+
+In single-player AI Rebecca turns four roof shutter valves in order. For each valve n:
+
+1. She walks to its stand point (table below, plus the scene's offset `(0, 2700, -7350)`).
+2. She holds the wheel object: the n-th `(0x70, 0x5D)` record, with n = 0, 3, 1, 2. The object goes in `+0x6A00` (`0x5175C0`).
+3. She enters think state `(0, 0xE)`. Both of its handlers in the shared state table `0xD8A6F0` are null.
+4. She turns the wheel with motion `0x75`: frames 0–280, then 100–280 three more times. SE `0xF524` plays at frame 40, and the wheel plays its motion 1 when her frame is in 35–90 or past 215.
+5. She sets flag 378 + n.
+
+T2 waits for each valve in turn:
+
+* `EventProcWait 24` (`0x583990`): waits until the partner plays motion `0x75`, then cuts the camera to her.
+* `ResFlag 378 + n`: waits for the flag.
+* The shutter's movie: 40, 41, 42 and 43.
+
+After the fourth valve come `TimeAttackEnd`, Movies 43 and 29, Demo 130, Movie 35 (the ending) and `EventProcWait 29` (`0x57F1A0`: the end of the game, then the staff roll).
+
+| Valve | Flag | Stand point (room x, z) | Facing a (dir `(cos a, 0, −sin a)`) | Wheel `(0x70, 0x5D)` # |
+|---|---|---|---|---|
+| 1 | 378 | 421.6, 1956.5 | π | 0 |
+| 2 | 379 | 217.7, 571.8 | −π/2 | 3 |
+| 3 | 380 | 2279.1, 1946.2 | π/2 | 1 |
+| 4 | 381 | 123.7, 1323.8 | −π/2 | 2 |
+
+**Co-op design.** Both characters are players. `CharChange2` is KeepOwn, so Billy's player fights the Queen Leech, as the player does in single-player, and **Rebecca's player turns the valves**:
+
+* On the Rebecca PC, **Action** within 110 units (xz) of the next valve's stand point starts the turn. The action button is read as the trigger scanner does: `0x600630(*0xE2D7C8, 0)` vtable `+0x48`.
+* The turn is the AI's: think `(0, 0xE)` with `0x4FB2A0`, the wheel held at `+0x6A00`, solid bit `0x200` off, `setYaw` toward the valve, a 0.3 s move onto the stand point, and motion `0x75` through `0x509730` four times. Then flag 378 + n is set with `setFlag` (`0x59BD50`), and the flag sync brings it to the Billy PC. Then she is released into think `(0, 0, 0)`.
+* If her think leaves `(0, 0xE)` mid-turn (a hit), or she leaves the room or spectates, the turn ends without the flag. Action at the valve starts it again.
+* The status line on the Rebecca PC says `valve n/4: Action at it` while a valve waits.
+* **`EventProcWait 24` looks at Rebecca's unit on both PCs.** The partner getter's call at `0x5839D5` is patched. On the Rebecca PC it returns the controlled unit, and on the Billy PC the partner, which is her puppet, whose motion comes with her `PlayerState`. Motion ids are compared without their bank (`0x50E0A0`: `+0x4A4 & 0xFF`; the field holds `0x175`).
+* **The wheel and its SE play on both PCs** while Rebecca's unit (local or puppet) plays `0x75` at a valve.
+* **The 5:00 timer** is the host's (M8). `TimeAttackEnd` runs in both T2s.
+* **Why not run the AI on Rebecca?** Her player would only watch. The valves are her part of the fight, and in single-player the Queen Leech goes for her once Billy has hurt it (`+0x6A5C > 100`) and back to Billy when a valve flag is set (`0x4C43B0`). That still happens on the owner.
+
+**Results** (A = Rebecca):
+
+* After the manual, both T2s waited at `0x12D` (`EventProcWait 24`). A's status line said `valve 1/4: Action at it`. ![](images/coop/m10-valve-hint.jpg)
+* A was teleported next to valve 1 and pressed Action. Log: `valve 1 (flag 378): Rebecca turns it here (from 59 units; wheel object found)`. Rebecca turned the wheel on both screens, facing it. ![](images/coop/m10-valve-turn1.jpg)
+* 13.9 s later: `valve 1 turned: flag 378 set`. Movie 40 was held for both and played on both, and both T2s went on to the next `EventProcWait 24` (`0x2B1`).
+* Valves 2, 3 and 4 went the same way, with Movies 41, 42 and 43. On B, valve 1's lamp had turned green. ![](images/coop/m10-valve-turn2.jpg)
+* After valve 4: `TimeAttackEnd` on both (the timer stopped at about 0:46), then Movies 43 and 29, Demo 130 and **Movie 35, the ending, each held for both and played on both**. Then the staff roll on both (area 8, phase 16). The flag hash was `13FB69B4D33EC408` on both, with mismatches 0. ![](images/coop/m10-ending-movie35.jpg) ![](images/coop/m10-after-ending2.jpg)
+* The games were closed during the staff roll. The results screen and any clear-save prompt were not reached, and nothing was saved.
+* The first try had a bug: the turn ended at once with `motion 0x175`, because the bank wasn't masked. Fixed in `ac0cd18`.
+
+#### Enemies go to the playing player while the other one spectates (`05a71a1`)
+
+**The problem.** `RoomOwnership` gives a shared room to the host. When the host's player spectates, its PC follows the guest's character into the same room, so the host ran the room's enemies while only the guest fought them, and each hit was a round trip.
+
+**The fix.** `EnemySync::OwnerOf(room)` is the room owner, except that **a shared room goes to the player who plays in it while the other one spectates**:
+
+* Each frame, `SetSpectating` is called for both players, before `SetRoom`. This PC's value comes from `StorySpectating()`, and the peer's from its `PlayerState` `kStateSpectating` flag (new `RemotePlayerSpectating()`).
+* When the owner changes, the old owner sends its hand-off and becomes the puppet. The new owner waits for the hand-off and takes the units over, as on a room change.
+* Room node sync (`RoomOwnership` itself) is unchanged.
+* Unit test `TestSpectatorHandsOver`: the room moves and comes back, the hits route locally, and the puppets follow.
+
+**Result** (split 5, `Route-Split5b`: Billy at the sh1d winch, then sh2a with the Centurion):
+
+* A: `this player spectates, the other player plays: the shared room's AI peer`.
+* B: `took over sh1d: 0/1 units (from the hand-off)`, then `took over sh2a: 1/1 units (from the hand-off), 1 setAction`.
+* The status lines showed `spectating … AI:peer 1` on A and `AI:me 1` on B.
+* Billy shot the Centurion on B: 600 → 558 HP on both, with no `sent to the room owner` lines on B.
+
+![](images/coop/m10-spectator-handover2.jpg)
+
+#### Review: 0x59C320's load state (`05a71a1`)
+
+`0x59C320` keeps one load state for every caller (`sFlag + 0x13C`: 0 idle, 1 loading). In state 1, once the loads it asked for are done, it sets **the flag of whichever call comes next** (`0x59C730(id)`) and returns 1. So M9's `PumpSpawns` (a synced enemy flag) and a script's `SetEnemyFlag` (op `0x27`, `0x577970`) could finish each other's flag with the other's resources. They are serialized now:
+
+* Our spawn waits while the state is 1 and not ours.
+* Op `0x27` yields (returns 0, so it runs again next frame) while the state is ours (`Hook_SetEnemyFlagOp`, op table `0xCD57D8 + 0x27*12`).
+* A spawn we drop resets the state to 0.
+
+This wasn't triggered in game (it needs both at once).
+
+#### Known bugs / open
+
+* The Queen Leech's head and tentacle idle motions and the spit projectiles aren't mirrored (cosmetic, see above).
+* The valve turn starts by Action near the stand point, with no facing check. If Rebecca dies or is hit, the turn can be redone. The Billy PC sees her puppet's motion. There is no camera cut to her on the Rebecca PC (she is the controlled unit, so the camera is already hers).
+* The ending was checked to the staff roll only. The results screen and the clear-data save weren't reached; only a confirmed empty slot may be written.
+* The pl18 owner was the host in every run. The guest owning pl18 wasn't tried (the code is symmetric).
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).

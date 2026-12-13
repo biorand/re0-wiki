@@ -639,6 +639,31 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x56CBE0` / `0x56CD10` | Ops `0xA5` `EventPhaseIn` (push 13) / `0xA6` `EventPhaseOut` (pop) |
 | `0x5ADCA0` | startGameOver, `__thiscall(*0xDCE11C, unit, type)`, `ret 8` (the `GameOver` op `0x56F180` calls it; types 6 and 2 are the time-up fades). Called while the inventory was open, it crashed at `0x522AF0` (from `0x4DC917`, the subscreen) |
 | `0x618C10` / `0x61AB90` | Camera cut set (asserts when the cut is above 19) / scene reset (sets the cut to −1). A player teleported outside every camera zone at a demo's end hit the assert |
-| `0xCC3710` | Queen Leech (type `0x47`) vtable. Its update doesn't use the five routine thunks, so the enemy puppet doesn't drive it |
+| `0xCC3710` | Queen Leech (type `0x47`) vtable. Its update doesn't use the five routine thunks, so the enemy puppet doesn't drive it. M10 hooks the update slot instead; see [Co-op M10](#co-op-m10-checked-in-game-jan-28-2025) |
 | `0x57A9D0` | Op `0x51` `save_point id`: "There is a typewriter", the Ink Ribbon (`0x37`) check, *Record data?*, then `sSaveManager + 0x28` = id and `requestPhase(6)`. `id | 0x80` is the Box mode's item box |
 | `0x613080` / `0x6136D0` / `0x8B3280` | `cSaveManager_opSave` / fill slot n (`+n*0x1C850`) from this PC's state (game state `0x59D4A0`, flags `0x59BA30`, `sArrange`, items `0x4DDDD0`, player `0x4ECBB0`, then a copy to the file mirror at `+0x23A7C8`) / write the save file |
+
+### Co-op M10, checked in game (Jan 28 2025)
+
+| Address | What |
+|---|---|
+| `0xCC3710` `+0xA4` → `0x4C21E0` | Queen Leech (type `0x47`) update. While routine `+0x67A4` is 1 it calls `0x4C43B0` and then the sub table `0xD85338` (16 subs); with routine 0 it only runs timers, effects, sounds and the motion. Co-op hooks this vtable slot |
+| `0x4C43B0` | Queen Leech target pick. It reads valve flags `0x17A`..`0x17D` into flags bits `0x8000`..`0x40000`, goes for Rebecca while `+0x6A5C > 100` (Billy's damage) and back to Billy when a valve flag is set |
+| `0x4C1540` | Fills `+0x6A10` (Billy's unit) and `+0x6A14` (Rebecca's unit) |
+| `0x4C17B0` | Queen Leech damage entry. Never takes HP below 1; with flags bit `0x40` hits only add to `+0x6A5C` |
+| `0x4C2D20` | Spit attack machine: mode `+0x6AA0`, step `+0x6AA4`, timer `+0x6A78`, layer-1 motions `0x11`..`0x16`. Returns early while `+0x6A10`/`+0x6A14` are null. Projectiles hit a player through its `+0x88` (group `0x19`), then `0x516760(0x77)` (think `+0x3C`, rumble only) |
+| `0x4C56F0` | Queen Leech motion set `__thiscall(?, index, frame, …)`: motion index `+0x6A24`, frame `+0x6A20`, then the sound event index `+0x6A48` is moved past the events before that frame (tables `0xCC36A0` index → `0xD84C58` 8-byte entries, frame first) |
+| Queen Leech `+0x6A18` / `+0x6A1C` / `+0x6A24` / `+0x6A48` / `+0x6A5C` / `+0x6AAC + i*0x10` | Flags / target unit / motion index / sound event index / damage taken from Billy / sub-model idle timers (random, 6 sub-models) |
+| `0x583ED0` | EventProc 23: waits for the Queen Leech's HP < 2 (pl18 T2) |
+| `0x583990` | EventProc 24: waits for the partner to play motion `0x75`, then cuts the camera to her (`0x582E60` sets bit `0x4000` through `0x512E90`). The partner getter call at `0x5839D5` (→ `0x96CD30`) is patched in co-op to return Rebecca's unit on either PC |
+| `0x57F1A0` | EventProc 29: the end of the game (after Movie 35), then the staff roll (area 8 phase 16) |
+| `0x4F1520` | `cPlayerSubThink` valve job (mode `0x12`, set by `PlayerEventStart 6`). Stand points (room x, z, facing a, wheel #): (421.615, 1956.454, π, 0), (217.712, 571.806, −π/2, 3), (2279.074, 1946.187, π/2, 1), (123.692, 1323.769, −π/2, 2); scene offset `(0, 2700, −7350)`. Wheel = n-th arrange record `(0x70, 0x5D)` in room `0xA5`, found with `0x410070` then `0x51FED0`. Flags 377 (started) and 378 + n (valve n done) |
+| `0xD8A6F0` | Player think state table (8-byte entries); state `(0, 0xE)` has both handlers null (the valve turn) |
+| `0x4FB2A0` | Player think `changeState(state, sub, ?, ?)` |
+| `0x509730` | Player motion set `(motion, interp, …)`; the valve turn is `0x75` (frames 0–280, repeat from 100), SE `0xF524` at frame 40 through `0x644740` (`ecx = *0xDD20A0`), the wheel plays its motion 1 (`0x41EFD0`) in frames 35–90 and from 215 |
+| `0x50E0A0` | Player motion id compare: `+0x4A4 & 0xFF` (the field holds the bank in its high byte, e.g. `0x175`) |
+| `0x5175C0` / `0x516600` | Set / clear the held object at player `+0x6A00` |
+| `0x528EE0` / `0x528EC0` | Set / clear unit bits (`0x200` = solid) |
+| `0x600630(*0xE2D7C8, 0)` vtable `+0x48` | Pad: Action pressed this frame (what the trigger scanner reads) |
+| `0x59C320` | Enemy flag set with resource load. Keeps one load state for all callers in `sFlag + 0x13C` (0 idle, 1 loading); in state 1, once loads finish it sets the flag of the id it is called with (`0x59C730`). Co-op serializes it with op `0x27` |
+| `0xCD57D8 + 0x27*12` → `0x577970` | Script op `0x27` `SetEnemyFlag` (calls `0x59C320`; returns 0 to run again next frame) |
