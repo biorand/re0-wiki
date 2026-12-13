@@ -2028,7 +2028,7 @@ The results come in **room phase 17**, after the staff roll (phase 16). It shows
 
 **The fix** (`ce62b55`, then `aee39a9`, `sync_glue.cpp`, "save guard"): only the host writes the save file.
 
-* **Every write op is refused on the guest.** The save manager runs its ops from the dispatch `0x6133D0`. Op 1 (`0x612AD0`) makes a new, blank file. Op 2 (`0x612C40`) and ops 3/4 (`0x613080`, `opSave`: a slot, a copy, the options' whole file `0x15`, or all slots `0x18`) write too. All three calls (`0x6133E0`, `0x6133E8`, `0x6133F0`) are hooked. On the guest, at the op's first step (`+0x08` = 1), the hook sets result `+0x0C` = 5 and step 0, just as the owner check does, so the screen shows the game's own failure. Log: `coop: sync: save op 3 (slot 0) refused: only the host writes the save file in co-op`. The status line shows `only the host saves`.
+* **Every write op is refused on the guest.** The save manager runs its ops from the dispatch `0x6133D0`. Op 1 (`0x612AD0`) makes a new, blank file. Ops 3/4 (`0x613080`, `opSave`: a slot, a copy, the options' whole file `0x15`, or all slots `0x18`) write too, and op 2 (`0x612C40`) deletes the file (corrected in [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)). All three calls (`0x6133E0`, `0x6133E8`, `0x6133F0`) are hooked. On the guest, at the op's first step (`+0x08` = 1), the hook sets result `+0x0C` = 5 and step 0, just as the owner check does, so the screen shows the game's own failure. Log: `coop: sync: save op 3 (slot 0) refused: only the host writes the save file in co-op`. The status line shows `only the host saves`.
 * **Start-up log:** `coop: save guard (guest: never writes): write ops 3/3`. The host's line says `host: saves as usual`.
 * **The list still opens on the guest. Tried and dropped: a skip.** The results are room phase 17. Its update `0x5CF4C0` is called only from `0x60B7C6`, and its screens are `+0x08`, `+0x0C`, `+0x10` and `+0x14`, with the step at `+0x18`. When the update returns 1, the caller bumps a game-state counter (`0x59CEC0`) and pops the phase (`0x60A330`). **The Save Game list is the room phase underneath (6)**, not one of phase 17's screens. `ce62b55` ended phase 17 early on the guest. That cut one screen (the guest reached the list in 4 presses, the host in 5), but the list still came up, so `aee39a9` removed it. Skipping the list itself needs the phase-6 save screen (dispatch `0x5D2A70`; its cancel result is `*screen = 2`), and that is still open.
 
@@ -2079,6 +2079,118 @@ All of them had already been run in game: splits 1 and 2 (the new game and the j
 * On the guest the Save Game list still opens after the ending. A slot fails, and Esc, then Yes, goes to the title. Skipping it needs the phase-6 save screen.
 * On the guest the options menu can't save its settings either (its whole-file write is refused). The settings still apply for the session.
 * No unit test covers the save guard (it's game glue), and no host clear save was loaded back.
+
+### M12: polish (timer slew, Marcus push, Queen Leech idles and spit, the guest's clear save)
+
+Checked in game on the Jan 28 2025 `re0hd.exe`, with two instances on one PC (`F:\re0-coop\A` host, `F:\re0-coop\B` guest, both `127.0.0.1`, bot on both). Branch `coop-m12` (head `eb5250d`), on `coop` `aee39a9`. The harness is `M:\re0-scratch\coop-m12.ps1`: it dot-sources `coop-m11.ps1` and adds `TLog`, `MLog`, `QLog`, `SaveTime` (`data0.bin`'s write time), `Ending1` (pl18, the fight, Demo 124, the manual; the host's timer topped up) and `Ending2` (the four valves on the PC that plays Rebecca, `RebeccaPc`). Memory tools: `mem\m12-marcus.ps1` (Marcus and the players on both PCs), `mem\m12-qlsub.ps1` (the Queen Leech's sub-model motions on both), `mem\m12-ql.ps1 -Globs` (its spit state and glob records). Which character each PC plays came from the save and the join, not the ini: in some runs A played Billy, in others Rebecca (each log's `story: on (host|guest, <character>)` line says which; the status line's name doesn't).
+
+#### The guest's timer converges (`00871a7`)
+
+**Cause.** M11's steady 0.13 s came from the start: the guest's own replay of `TimeAttack` started 4 ticks after the host's. That is inside the 4.5-tick snap band, so `TimerSync` never corrected it. (On localhost the half round trip reads as 0 ms, so latency wasn't it.)
+
+**Fix.** Inside the snap band, the guest now slews to the host's timer:
+
+* Each new `TimerState` gives a sample: where the host's timer should be now, minus the guest's own.
+* The estimate is the smallest sample of the last 1.2 s. A state that waited longer before this PC read it makes the host's timer look higher, never lower, so the smallest sample is the least delayed.
+* The guest's timer moves toward the estimate by at most 0.25 s per second (`kSlewRate`), and only when it is more than 10 ms off (`kSlewDeadTicks` 0.3).
+* The samples are dropped while the host's timer stands still (only the snap applies then), at a snap, and while the guest waits for its own op's ack.
+* The guest's log line now shows the estimate and the slew so far: `timer 2:40.1 here, the host's 2:40.1 (252 states, 2 corrections, offset -0.008 s, slewed 0.13 s, latency 0.0 ms)`.
+
+Tests (`coop_story_test`): from +4 ticks and from −3 ticks, both with 20 ms latency and 0–30 ms jitter, the gap is under 0.03 s within 3 s with no snap, and under 0.05 s for the 10 s after. The guest-in-a-menu test now counts snaps from the stats (a slew step is also a write) and checks the guest stays within the dead band.
+
+**In game** (brake timer, tr00 T3; `timer2.ps1` reads the two timers back to back, so one read is ±1 frame):
+
+| Case | Gap (A − B) |
+|---|---|
+| B's timer set 4 ticks (0.13 s) high by memory | −0.112 s → −0.008 s in 0.44 s (reads every 110 ms), `slewed 0.13 s`, no new correction |
+| Both playing, 40 reads | mean −0.010 s (−0.022 … −0.003) |
+| Guest in its inventory, 40 reads | mean −0.025 s (−0.039 … −0.022); the guest's own estimate said −0.006 s and it didn't slew |
+
+![](images/coop/m12-timer-guest-inventory.jpg)
+
+The first two pokes went through `timer.ps1`, which reloads its module between the read and the write (about a second), so they put B ~30 ticks off and were snapped. That was a harness artefact, not the slew.
+
+#### Leech-form Marcus: pushed out of the grabbed Rebecca (`e5a619c`)
+
+**Measured** with a new log (`MarcusDiagLog`, every 5 s): where the puppet is when its next routine runs, against where the last write put it. In ch03 after split 9, in 62 of 92 two-second windows the puppet had moved after the write: up to 11.7 units, 6.5 on average. With the owner standing still at (138.1, 708.0) the puppet showed (146.1, 703.3). During the grab (`m12-marcus.ps1`) it was 11–13 units off in x, pushed away from Rebecca.
+
+**Cause.** Marcus's update `0x4B0C40` runs the routine (where the puppet's state is written), then the motion advance, then `0x4AED90`: gravity, the collision move `0x526DB0` and the transform. While it grabs (sub 10, body motion `0x15`), the owner's Marcus has **`+0x16EC` bit `0x8`** (no push with the characters); the puppet's was `0x0`. `EnemyState` only carried bit `0x1` (not solid). So the puppet collided with the grabbed character and was pushed out of her after every write.
+
+**Fix.** The bit goes in `EnemyState`'s spare flag bit `kEnemyNoCharaPush` (`0x04`; the wire is unchanged). `WriteState` sets or clears `+0x16EC` bit `0x8` with `0x528EE0` / `0x528EC0`, as it does for bit `0x1`.
+
+**After:**
+
+* During the grab, Marcus was at (214.7, 700.8) on both PCs, with `0x8` on both.
+* With the owner standing still, the parent was 0.0 units off in four of four samples (it was ~8).
+* The post-write movement was ≤ 1 unit in 21 of 21 windows.
+* Piece 0 is 4–5 units apart while the owner stands (M11: 7–10). That is what 100 ms of playback delay gives on the pieces' own wiggle.
+
+![](images/coop/m12-marcus-grab-after.jpg)
+
+**Review fix: the pieces' clock (`7dd83e1`).** `LeechPieces` and `BossState` now carry the low 16 bits of the owner's clock in their reserved `u16` (`ownerMs`). The receiver places each one on the owner's clock with the `EnemyState` batches' offset (`enemy::ExpandOwnerStamp`, `EnemySync::OwnerNow`). `DelayedLatest::At(owner now − interpDelayMs)` gives the newest entry sent at or before that time, or **nothing** while none is that old (M11 gave the oldest, which was ahead of the body). A reordered or repeated entry is dropped. The delay comes from the `EnemySync`'s config (`PlaybackDelayMs`), not a copy of its default. Unit tests: `TestDelayedLatest` (stamps, wrap, nothing-yet) and the two format round trips.
+
+#### The Queen Leech: idle motions and the spit (`7dd83e1`)
+
+**Idles.** The head and tentacles are sub-model units in slots at `+0x6C18 + layer*0x20` (layers 1–5 in use). The update's idle loop gives each one a random motion (`rand % 3`) through vtable `+0xC4` (`0x4C05F0`) whenever its counter `+0x6AAC + layer*0x10` runs out (every 30–90 frames). In co-op:
+
+* `Hook_QlSubMotion` (vtable `0xCC3710 +0xC4`) records the owner's calls per layer as `seq << 10 | motion`.
+* `BossState` carries them in words 3–6 (two layers a word) and a spit count in word 7, so the message now has 8 words. A peer that sends only 3 words is handled: the extras are skipped.
+* On the puppet, its own calls during its update are swallowed. Before the update, the owner's changed layers are applied with the original `0x4C05F0(layer, motion, *0xDCF33C, 5.0, 0)`.
+
+**Spit.** The spit machine `0x4C2D20` returns at once while the puppet's players are null, which keeps its AI off.
+
+* The owner counts a spit when its state goes from (1, 2) to (1, 3) in one update: the glob spawn.
+* On the puppet, a new count replays it after the update. The puppet's players are lent for the call (this PC's Billy and Rebecca), state (1, 2) is set, and `0x4C2D20` runs: the mouth effects, SE `0x1D19`, and four globs aimed at the players.
+* While globs fly, it is called each frame with state (0, 7), a sub with no case, so only the glob flight runs.
+* The hit test (vtable `+0x100`, `0x4C0C80`) returns −1 during the replay (`Hook_QlHitTest`), so the globs burst on the floor or when their time runs out. The owner's hits still come as `PlayerHit`.
+* The puppet's own spit words are put back after each call, and the players are nulled again.
+
+**In game** (pl18, host owns the Queen Leech):
+
+* Counters after ~25 s: A `sub-motions sent 128 … spits sent 4`; B `applied 128 swallowed 125, spits … played 4`, with `boss state … applied 1515, Queen Leech puppet frames 1529`.
+* Sub-model motions (`m12-qlsub.ps1`, 10 reads 400 ms apart): the same motion id on all five layers in almost every read, B 7–8 frames behind A (the playback delay). The only mismatches were right after A switched one.
+* Spit (`m12-ql.ps1 -Globs` every 60 ms): A spawned its four globs at 12:30:09.19 (`s1/3`); B's four globs appeared about 120 ms later and burst about 0.4 s after, like A's. B's own spit words stayed `s0/2`.
+* `player hits … applied 0` on B: the replay did no damage. Flag hash equal, mismatches 0.
+
+The two cameras follow different players, so the screenshot doesn't show the poses side by side; the memory reads above are the check. ![](images/coop/m12-ql-spit.jpg)
+
+#### The guest skips the clear save's Save Game list (`ff8995d`, `e5a619c`, `eb5250d`)
+
+**The screen.** The list is a `uGUISave` (DTI `0xDD0974`, vtable `0xCE07E0`). Its update (`0xCE0800` → `0x5D2A70`) runs a page by mode `+0x3E8`:
+
+* 1 is setup. Save point `0x0C` in `sSaveManager +0x28` is the clear save.
+* 2 is the fade in, 3 the first page, 4 the list.
+* 9 asks *Return to title screen without saving?*. Yes goes to page 10.
+* 10 is the fade out. It goes on to page 11 when `+0x3E4` is set.
+* 11 goes to the title (`sArea` vtable `+0x28`, `changeArea(0xDCC140)`).
+
+**The skip.** On the guest, when the clear save's screen reaches page 3 step 0, `Hook_SaveScreen` sets `+0x3E4` and page 10. That is the game's own "return to title without saving", without the list. Log: `coop: sync: the clear save's Save Game list: only the host saves in co-op; to the title without saving here`.
+
+**In game** (the full ending, from pl18 to the title; host A, guest B):
+
+* The four valves were turned on the PC that plays Rebecca, about 13.9 s each. Both PCs reached the results (area 8, room phase 17). ![](images/coop/m12-results.jpg)
+* The guest stepped through the results (5 presses), then logged `coop: sync: the clear save's Save Game list: only the host saves in co-op; to the title without saving here` and went to the title (area 3). It showed no list and no prompt. ![](images/coop/m12-guest-after-results.jpg)
+* The host got its normal Save Game list (`sRoomControl +0xCC` = 6). Esc gave *Return to title screen without saving?*, and Yes took it to the title too. The host didn't save in this test, because every slot on the screen holds a save. ![](images/coop/m12-host-list.jpg) ![](images/coop/m12-host-yes.jpg)
+* `data0.bin`'s write time stayed the same (10:52:05) from before the fight to the end, and neither PC logged a save op.
+
+The skip needs no room-phase check. Only a save screen reaches page 3 (the title's Load Game goes from page 2 to page 7), and save point `0x0C` is set only for the clear save.
+
+**Options on the guest: still refused.** The options save is `opSave` slot `0x15` (`0x5C7E42`). It writes the header and then **the whole file** from this PC's mirror (`0x8B3280`), the same write as a slot save. On a guest that joined from the title, that mirror is blank, so the write would replace every slot of the shared `data0.bin`. So it stays refused. The settings still apply for the session.
+
+**A guest PC without `data0.bin` (review).** At boot the title reads the file (op 6). With no file (result 3) it asks *Create save data?* (state 0x15). Yes requested op 1, which the guest refuses, so the player got *Failed to create save data* at every boot. Now the guest answers No for the player: the title's own No path (`0x881860(0x0B, 0)` on the menu `+0x360`, state 6), with no message and no write. The title's switch reaches state 0x15 by a tail `jmp` at `0x5EBBE9`, which is patched (`PatchCall` takes the opcode). This wasn't reached in game: both instances here share one `data0.bin`. Start-up log: `coop: save guard (guest: never writes): write ops 3/3, clear-save list and create prompt 2/2`.
+
+**Correction.** Op 2 (`0x612C40`) **deletes** the save file (`0x8B3170` → `0x8B35C0`, `ISteamRemoteStorage` `FileDelete`); it doesn't write it. It stays refused on the guest. M11's text and Executable.md said it writes.
+
+#### Other review fixes
+
+* `WatchDeletedPartner` ends with the session it started in (log only).
+
+#### Known bugs / open
+
+* The guest's timer reads about one frame (0.01–0.025 s) above the host's. That is the constant part of the states' delivery delay (the network thread, then the next game frame), which the smallest-sample estimate can't see.
+* The Queen Leech's spit replay picks its own spread for globs 3 and 4 (`rand`); the targets are the same characters.
+* A guest PC without a save file wasn't tried (both instances share `data0.bin`).
+* The results' counts are still each PC's own.
 
 ## Open questions (need the game)
 
