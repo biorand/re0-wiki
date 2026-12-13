@@ -51,9 +51,9 @@ name=Rebecca                bind=127.0.0.1
 | `... \| holding for Demo 2`, `skip voted`, `Esc: skip too`, `the host chooses` | A cutscene waits for the other PC, a vote is in, or the host answers a choice |
 | `co-op guest \| connecting \| partner: AI` | Not connected: single-player, with the AI partner |
 
-**What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies; one game over for both was tested in M5, not since the story sync), the host deciding script choices, the story splits 1, 2, 3, 9 and 10.
+**What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies, and the leech-form Marcus since [M7](#m7-leech-form-marcus-visible-game-over-split-4)), a game over for both when either player dies (M7), the host deciding script choices, the story splits 1, 2, 3, 4, 9 and 10.
 
-**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 4–8 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), the leech-form Marcus on the other PC (invisible or in T-pose there: its body and pieces have no model there, see [M6e](#m6e-leech-form-marcus-pieces-not-visible-yet)), lobbies and invites.
+**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 5–8 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), a synced brake timer (each PC runs its own), lobbies and invites.
 
 ## Summary
 
@@ -1176,6 +1176,7 @@ role=host                   role=guest
 | `join=0` | `1` | The guest keeps its own game on connect (no save record from the host) |
 | `resync_slot=<1..20>` | `20` | The save slot borrowed **in memory** for the capture and the load (restored right after; nothing is written to disk) |
 | `shared_death=0` | `1` | One player's death doesn't end the other's game |
+| `leech_sync=0` | `1` | No `LeechPieces` (`0x1CC`) for the leech-form Marcus ([M6e](#m6e-leech-form-marcus-pieces-not-visible-yet), [M7](#m7-leech-form-marcus-visible-game-over-split-4)) |
 
 Source: `src/loader/src/coop/config.h` (keys), `coop.cpp` (game side).
 
@@ -1405,7 +1406,7 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 | tr00 T4 | The trigger class is **PartnerOnly** (`kBuiltInTriggerClasses`). While connected it runs on neither PC (`suppressed here: it only moves the AI partner, here the other player`). It used to move the runner back to the brake panel every second. | log |
 | Triggers whose condition stays true | Sent once per streak (each restart within the 1 s window renews it). tr00 T3 was sent every second before. Now it's sent once. | log |
 | Assert diagnostics | `fatalAssert`'s logger keeps ESI (the asserting object in `cPlayerThink`'s checks), the game return addresses from its own return address, and both `sPlayer` units with their thinks (vtable, owner, state). A `thinks INCONSISTENT` line is logged the frame a player unit's think names another owner. | log |
-| Splits 4–8, 11 | **Not done.** Split 4 (tr00 T2) needs the rear-deck code panel (`UpCutProc`). Split 5 (sh1d T15) needs the Facility Key pickup, and sh1d had no floor items with the Hall save and these flags (185 = 1, 178 = 0). Splits 7 and 11 need the dm02 puzzle and the Queen Leech fight (pl18 T2 `EventProcWait 23`). | |
+| Splits 4–8, 11 | **Not done.** Split 4 (tr00 T2) needs the rear-deck code panel (`UpCutProc`); done in [M7](#m7-leech-form-marcus-visible-game-over-split-4). Split 5 (sh1d T15) needs the Facility Key pickup, and sh1d had no floor items with the Hall save and these flags (185 = 1, 178 = 0). Splits 7 and 11 need the dm02 puzzle and the Queen Leech fight (pl18 T2 `EventProcWait 23`). | |
 
 **Final run** (the rebased head, new game → Demo 2 → Movie 3 → the join, then through the manual): no assert. Bags on both: Rebecca `4×15 32×60`, Billy `3×15 2×1 32×15`. The flag hashes are equal, and the status line shows `sync ok (2 fixed)` on both, as in M6b. Split 9 → 10 was run once more on the same build: no assert. ![](images/coop/m6c-final-joined.jpg)
 
@@ -1592,7 +1593,7 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (`F:
 
 **Cause (found, not fixed): the children have no model on the non-owner.** `+0xF0` (the unit's model) is null on B's body and on all 18 pieces. On A it's set (the body and the pieces each have their own model). The parent has its model on both PCs. `0x73EC00` (the motion setter behind `0x653560`) refuses a motion when `+0xF0` is null and resets `+0x4A4` to `0xFFFF`, so the body can't play a motion either. In piece state 0, `0x4A8CC0` places each piece on a body joint (on A, heights 82..145 while it grabs), so on B the matrices fall back to the root every frame, even with the owner's matrices written before the update. The parent's start `0x4B05B0` creates the body with `0x51FA20(0x44, ...)` and piece 0 with `0x51FA40(0x45, ...)`. Neither the start nor routine 0 (`0x4A85F0`) sets `+0xF0`, and the parent holds no pointer to the children's models. B's Marcus is spawned on B too (`spawn: rec ch03/0 ... type=0x43 ... unit=1`), so the children's models are probably loaded or bound elsewhere, and that doesn't happen on B *(not traced)*. A search for writes to `[reg+0xF0]` in `0x700000..0x780000` found several candidates (`0x70AE3D`, `0x71C4A7`, `0x724AF3`), none checked.
 
-**Next step:** find where a `0x44`/`0x45` unit gets its model (break on the write to `+0xF0` of a new `0x45` on the owner), and why it doesn't happen on the non-owner (a resource that only the owner's routine code requests, or one the room load on B skipped because flag 113 was set later). Then turn `leech_sync` on by default.
+**Fixed in [M7](#m7-leech-form-marcus-visible-game-over-split-4):** the children were made before their resources were loaded; the puppet's PC now binds them. **The M6e next step was:** find where a `0x44`/`0x45` unit gets its model (break on the write to `+0xF0` of a new `0x45` on the owner), and why it doesn't happen on the non-owner (a resource that only the owner's routine code requests, or one the room load on B skipped because flag 113 was set later). Then turn `leech_sync` on by default.
 
 **Default build (leech_sync off):** the same route ran with no leech traffic and no assert, `net connected ... lost 0`. That run ended up in ch14 after the skips.
 
@@ -1600,8 +1601,54 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (`F:
 
 **Known bugs / open**
 
-* The leech-form Marcus is still invisible on the non-owner: its children have no model there (above).
-* `0x1CC` is sent and applied only with `leech_sync=1`. Both players must use the same build (protocol 3).
+* The leech-form Marcus is still invisible on the non-owner: its children have no model there (above). Fixed in M7.
+* `0x1CC` is sent and applied only with `leech_sync=1` (on with `role=` since M7). Both players must use the same build (protocol 3).
+
+### M7: leech-form Marcus visible, game over, split 4
+
+Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (`F:\re0-coop\A` host, `F:\re0-coop\B` guest, both `127.0.0.1`, bot on both). Branch `t3/coop-m7-leech-marcus-game-over` on `coop` `dd7a5b0` (the EventProc trigger decode). The harness is `M:\re0-scratch\coop-m7.ps1` (it dot-sources `coop-m6c.ps1`: `Route-Split9`, `Restart-Hall`, plus `Route-Split4` and `Panel-A`). Memory tools in `M:\re0-scratch\mem\`: `res.ps1` (sGameChara's resource registry), `marcus.ps1` (the `0x43` unit and its children), `upcut.ps1` (the script thread waiting at `UpCutProc`, and writing its result) and `timer.ps1` (the TimeAttack timer).
+
+#### Leech-form Marcus on the non-owner (fixed, `leech_sync` on by default)
+
+**Cause.** A chara gets its model and motion banks once, when `sGameChara::create` (`0x51FA40`) makes it: `0x51F570` finds the chara resource and calls the unit's vtable `+0xB0` (`0x5291A0` for the body and the pieces). That takes the resource's model (`+0x630`) and its 6 motion lists (`+0xC60 + i*0x108`) only when each is loaded (`+0x50` bit 0), and sets them with vtable `+0x54` (`0x739260`, `uModel::setModel`) and `0x73EED0`. Nothing binds them again later. The resources of Marcus's children are **dependencies of the `0x43` resource** (`res +0x1AD4`: `41/0 44/0 45/0`), so they live in sGameChara's dependency vector, not in its map (the map has `44/0` and `45/0` keys with a null resource):
+
+| sGameChara `*0xDCC0D0` | What |
+|---|---|
+| `+0x5C0` | `std::map` head: key `(type, id)` at node `+0x10`/`+0x14`, resource at node `+0x18` |
+| `+0x5C8`..`+0x5CC` | Dependency vector of resource pointers (type from vtable `+0x18`, id at `+0x1AE0`) |
+
+The dump on both PCs, with Marcus grabbing Rebecca in ch03, had the same registry: 15 map keys and 11 dependencies, and the `0x44` resource with its model and bank 0 loaded. B's body and all 18 pieces had `+0xF0` null and no bank: they were made before their resources were loaded. It's timing: in one run with the old build Marcus was visible on B, in the next it wasn't. ![](images/coop/m7-leech-before.jpg)
+
+**Fix** (`BindMarcusChildren`, `enemy_glue.cpp`): every playable frame, for each `0x43` in this PC's room, each child (body `+0x6B0C`, piece 0 `+0x728C`, pieces 1..17 `+0x729C + i*0x10`, the leech `+0x73AC`) whose `+0xF0` is null gets its resource bound with the game's own vtable `+0xB0`. The resource is found the way `0x51F570` finds it: the map entry, else the dependency whose type and id (unit `+0xFE8`) match, and only once its model is loaded. That sets the model and the motion banks, so the M6e hack that gave the body the parent's bank is gone. Log, on B: `coop: enemy: marcus slot 346: child 0x44 #0 had no model; bound its resource (model set)`, then the same for the 18 pieces (19 lines once). A never needed it.
+
+**`leech_sync` is on** with `role=` now (`leech_sync=0` turns it off; protocol stays 3). Result with the default ini: A `leech pieces sent 218`, B `received 218 applied 435` per 5 s, Marcus is drawn on both PCs and grabs Rebecca on both, a few units apart (B's piece 0 at `(326, 130, 606)` vs A's `(333, 119, 601)`; body motion `0x15` on both, frames 284 / 290). ![](images/coop/m7-leech-grab.jpg) ![](images/coop/m7-leech-visible.jpg)
+
+#### Game over for both players (works, no change needed)
+
+* **The host dies** (ch03, B spectating): A's bot `SetInvincible 0` and `SetHp -1 1`; Marcus's grab killed Rebecca 8 s later. A: `coop: story: Rebecca died: game over for both (PlayerDied + GameOver sent)`. B, in the same frame: `GameOver from the other player (reason 1, Rebecca): game over here too`, `game over started (the other player died)`. Both went to the title screen 9.3 s later, within 0.2 s of each other.
+* **The guest dies** (Hall save, both players in sh14 with four zombies): B's Billy at 1 HP, not invincible. The zombies run by A never bit him in 40 s, because A's bot invincibility also covers **the partner**, which on A is Billy's puppet (`ApplyInvincibility` sets the unit flag on `sPlayer +0x2C` and `+0x3C`); a harness limitation, not a co-op bug. A warped out, B took the zombies over (`took over sh14: 4/4 units (from the hand-off)`), and they killed Billy 4 s later. B: `Billy died: game over for both`; A: `GameOver from the other player (reason 1, Billy): game over here too`. *You Are Dead* on both, then both titles. ![](images/coop/m7-gameover-guest.jpg)
+* Harness note: the bot's `Teleport` takes a world Y. sh14's floor is at y 300, and a teleport to y 0 left both players falling forever under the floor (the puppet's y went −5000 → −10000).
+
+#### Split 4 (tr00 T2, train crash): runs once on each PC (two bugs fixed)
+
+**Route** (`Route-Split4`): the Hall save, flags 121 = 1 (brake started), 113 = 1 (card used), 108 = 0, 54 = 1, 109 = 0 and 170 = 0 (sh1e's Demo 30 not seen yet; with it set, sh1e stayed black on both PCs because tr00 T2's `scene_disp_off` is undone only by sh1e T6), both warped into tr00, A examines the panel (b-zone 1, world `(282, 0, 53)`, yaw π). T2 opens the up-cut (`UpCutStart 0`, `UpCutProc 1`). **The puzzle is solved by writing its result**, not with a flag: `UpCutProc` (`0x57B3C0`) stores the proc id at sUpCut (`*0xDCBFD0`) `+0x38`, sets the thread's result `+0x30` to −1.0f and waits until it changes. sUpCut `+0x20` is the waiting thread. `upcut.ps1 A 1` writes **1.0f** there (result 1 = solved, the `gosub L_0168` branch; an int 1 reads as 0 = cancel). ![](images/coop/m7-split4-panel.jpg)
+
+T2 ran on A only (`trigger tr00 T2 (type 2, Action) runs here`; B: `not replayed: an action: its effects come by state sync`). Demo 19 played on A from its script and on B directly, then B ran the rest of T2 from `0x1A2`. **Bug 1: B died entering sh1e.** The new startGameOver log (below) said `game over requested by 0x0056F264 for the controlled player (cause 1)`: the script's `GameOver` op, from tr00 T0 (`GameOver 0x20000, -1, 1`). Demo 19 is in the subroutine `L_0168`, which T2 reaches with `gosub` at `0x109`. B's tail thread started at `0x1A2` with an empty call stack, so the `ret` at `0x205` popped below it: `0x5768A0` decrements the depth (`+0x54`) to −1, reads the step field `+0x38` as the return pc (0) and runs the script from its start, into T0. The host's `GameOver` arrived on A, so both games ended. **Fixed** (`PushCallerFrame`, `story_glue.cpp`): when the tail's op is inside a subroutine, the tail gets the caller's frame, as `gosub` (`0x576850`) pushes it: the gosub's pc at `+0x3C + depth*4`, depth `+0x54` + 1, `+0x58 + depth*4` = 0, `+0x74 + depth*2` = `0xFFFF`. The gosub is the one between the trigger's start and the op whose target reaches the op in a straight run without `ret` or `exit`. Log: `rest of tr00 T2: the op is in a subroutine; its ret goes back to the gosub at 0x109`.
+
+**Bug 2: the brake timer** (found reading the skipped ops). The tail skips T2's ops before Demo 19, and one is `TimeAttackEnd` (`0x168`). `HostTimer` lets each PC run its own timer, so the non-panel PC's 3:30 timer kept running, and its cond-18 trigger (`0x5653C0`, the timer at `*0xDCBEBC + 0x2C` reaching 0: tr00 T0 or sh1e T0, both `GameOver`) would have ended the game later. **Fixed** (`EndSkippedTimer`): a `TimeAttackEnd` in the skipped straight run (from the subroutine's start, or the trigger's) is run on this PC too (`0x56AC60` with no thread: timer = −1.0). Checked with both timers set to 5000 before the panel: both −1 after Demo 19, B logged `the other PC's run ended the timer before the op (TimeAttackEnd); ended here too`.
+
+**Result** (final build): per PC exactly one T2 run (A's own, B's tail), one Demo 19, one Movie 7, one Demo 30 (sh1e T6), skip votes on Movie 7 and Demo 30. `SubAreaCheck` before `SubMove` said BothPresent on both, so the `SubMove` branch didn't run, and `TraceOn` was skipped. Both reached sh1e and play there, no game over, flag hash `CA0EB9D861A1A3C7` on both. ![](images/coop/m7-split4-sh1e.jpg)
+
+**startGameOver log** (`sync_glue.cpp`): the 8 call sites of `0x5ADCA0` (`0x48278E`, `0x4FED6D`, `0x5037F1`, `0x503A31`, `0x503B98`, `0x56F264`, `0x57FD50`, `0x65DD58`) go through `Hook_StartGameOver`, which logs the caller and the unit, then calls the original. Log at start: `coop: game over call sites hooked 8/8`.
+
+**Known bugs / open**
+
+* On B, T2's other skipped ops before Demo 19 (`PlayerPause`, `SetBGMFlag 40`, `BgSePause`, `SetEffectFlag 0`/`1`, `UpCutEndDoff`) don't run. Nothing visible came of it in these runs.
+* B's tail also runs T2's `ParamFlagMB 1, flag[354], 2` after the return (Param slot 1 is filled by `FlagParamMB` on the PC that opened the panel). The flag sync made the hashes equal again (`mismatches 3`).
+* The skip logic of `TimeAttackEnd` reads a straight run of ops; a `TimeAttackEnd` in a branch the other PC didn't take would also end the timer here.
+* The brake timer itself isn't synced (`HostTimer` is still "each PC runs its own").
+* A real split 3 → 4 (the runner's card in tr0a) wasn't played: the flags were set by the bot and the panel solved by memory.
+* The leech-form Marcus's positions differ by a few units on the non-owner (per-piece timers).
 
 ## Open questions (need the game)
 
