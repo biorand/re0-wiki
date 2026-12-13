@@ -701,3 +701,19 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | Marcus `0x43` update `0x4B0C40` (vtable `0xCC25D8 +0xA4`) | After the routine (`0xD82BD0[+0x67A4]`): motion advance (vtable `+0x7C`, `+0x48`, `+0x64(2)`) on it and its body (`+0x6B0C`), `pos -= +0xED0`, then `0x4AED90`: velocity `+0x6810` (gravity), move with collision `0x526DB0`, `0x5264E0`, transform (`+0x4C`), the body takes the parent's position, the pieces `0x4A8CC0`, then `0x4AE760` |
 | unit `+0x16EC` bit `0x8` | No push between the unit and the characters. A leech-form Marcus has it while it grabs (sub 10, body motion `0x15`); the collision move `0x526DB0` reads bits `0x2`, `0x4`, `0x10`, `0x20`, `0x40`, `0x80` itself, not `0x8`. Set / cleared with `0x528EE0` / `0x528EC0` |
 
+
+### Co-op M14, checked in game (Jan 28 2025)
+
+| Address | What |
+|---|---|
+| `0x405140` | `aInGameStart` init: switches on the mode `sGameState +0x74` (getter `0x81BED0`, setter `0xA891F0`): 0 → `0x4057A0` new game, 1 → `0x405460` load, 2 → `0x406430`, 3 → `0x406180`. The opening movie (`mt00`) plays here, before `tr07.arc` loads |
+| `0x5EBAD0` / title vtable `0xCE2A08` (update slot `0xCE2A28`) | Title update, switch on the state `title +0x27C`. Seen from boot: 3 and 5 (logos, attract demo), 6, 7 (*Press any key*), 0xE, 0x10, 0x14, 0x1F, 0x20 (main menu), 0x22 (difficulty), 0x2F, 0x31 (New Game starts) |
+| `title +0x288` (i32) | Main menu cursor: 0 Load Game, 1 New Game, 2 Options, 3 Extras |
+| `0x5EC810` (title state 0x22), `title +0x2A0` (i32) | Difficulty menu; cursor 0 Easy, 1 Normal, 2 Hard. Confirm writes `sGameState +0x34` (`0x59CEC0` = `sGameState +0x2C`, `+8`), then state 0x2E |
+| `0x5ED170` (title state 0x31) | New Game: `0x59D530(sGameState, 0)`, `0xA891F0(0)` (mode), `sArea` `changeArea(0xDCBFE4)` (`aInGameStart` DTI). `0x5ED910` (state 0x39) is the same with `sGameState +0x34 = 1` and `0x59D530(…, 1)` |
+| `0xC443CA` | Access violation (write to 0) when a new game is started over the title's attract movie; stack `0x8AA129` `0x8A7D49` `0x8A965B` `0x6F9E0F` (movie player) |
+| `0x56AD80` | Script op `0x93` `EventProcWait(id)`: `0x583260(id)` (`EventProc` jump table `0x5834D8`); 0 → step `+0x38` = 1, wait; else pc on |
+| `0x585820` | `EventProc 30`: for n = 0..2, `0x40FE40` the n-th enemy arrange node of the thread's room, `0x51FED0` its unit; returns 0 (wait) if one is alive by `0x521A00`. tr06 T9/T10 wait with it before Movie 8 |
+| `0x40FE40` | `__thiscall(sArrange*, room, n)`: the n-th arrange node of the room whose type is 0x10–0x6F and not 0x3B (enemies), or −1. List head `sArrange +0x24CE8 + room*4`, nodes `+0x28 + i*0x5C` (`+0x00` next, `+0x0C` type) |
+| `0x51FED0` | `__thiscall(sGameChara*, node)`: the unit whose arrange node (`0x526510`, `unit +0xFF0`) is `node`, or null |
+| `0x521A00` | Enemy alive `__fastcall(unit)`: `!(unit+0x4A6 & 4)` (`0x73E980` on the motion `unit+0x4A0`) and the float `unit+0x1004` > 0 (vtable `+0xC8` = `0x5219F0` → `0x4146A0` on `unit+0xFF8`) |

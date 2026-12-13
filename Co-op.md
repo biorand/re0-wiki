@@ -2276,6 +2276,74 @@ The user ended the session before these:
 * A corpse on the puppet PC can drift 60–90 units from the owner's after its death (seen once, cause not found; now moved back only once).
 * Story messages and `TimerState` share one reliable stream: a resend stalls every story message behind it (1–2 s at 10% loss). Cutscene barriers and choices only wait longer; the timer now rides through it.
 
+### M14: LAN fixes (game over, the guest's new game, the first train fight)
+
+The user played over a LAN (two PCs, `dinput8.dll` in the Steam folder, `--host 0.0.0.0:27350` / `--join <host IP>:27350`, no `biorand-coop.ini`, no bot) and found three bugs. Checked in game on the Jan 28 2025 `re0hd.exe`, two instances on one PC (`F:\re0-coop\A` host, `F:\re0-coop\B` guest, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, `biorand-coop.ini` renamed away on both, the bot's `biorand-debug.ini` (`bot=1`) as the only input), branch `t3/coop-online-lan-fixes` on `coop` `12aaf28`, **protocol 6**. Harness: `M:\re0-scratch\coop-m14.ps1` (`Start-Pair` / `Stop-Pair` start and stop both side by side, `Goto-NewGame` drives the title by its state, `Route-Tr06`, `Prep-Fight` / `Kill-All`, `Watch-Guest`, `Wait-Log`). State without screenshots: [re0-inspect](#tools-re0-inspect).
+
+| | Before | After |
+|---|---|---|
+| Launch → both players in tr07 | ~7.5 min: the guest joined after the host's first room; the opening ran at 30 fps on the host alone (~5 min) | 36–45 s: the opening plays on both, skipped by vote (38.3 s; 36.3 s with the simulator at 20 ± 5 ms) |
+| Death → both playable again | Never: the guest stayed on its title screen | Game over → title 9.3 s; New Game → both in tr07 12–16 s (with the skip vote) |
+| tr06, the last zombie dies | The guest's zombie froze with 1 HP, no Movie 8 there; the host's end barrier timed out after 15 s | Movie 8 on both through the barrier (guest held 1.6–1.8 s for the host, end released after 17–66 ms) |
+
+#### Bug 1: after a game over the guest never joined again
+
+**Cause.** A game over (and a quit, and the ending) takes both PCs to the title (no Continue screen came up: room phase 14, then the title ~9 s later). The sync and story sessions ran on, `Synced` and `on`, from the game before. The host's next New Game sent no join record (its session was "synced"), so the guest, synced on its title screen, waited for ever. The guest's spectator Esc filter also stayed on at the title.
+
+**Fix** (`newgame_sync.h`, `sync_glue.cpp`):
+
+* **A session per game.** Back on the title with a session that had synced (`BetweenGames`), both reset it (`coop: sync: session reset (back on the title screen: that game is over)`, `story: off`). A guest back on its title while the host plays on asks for the host's record once (`ResyncRequest` Save) and loads it as before.
+* **The guest follows the host's New Game.** The host entering `aInGameStart` with mode 0 (sGameState `+0x74`) sends `NewGame` (0x18A: serial, difficulty). The guest on its title (join Idle/WaitSave, no load of the host's record pending) answers `NewGameAck` (0x18B, following 1) and starts the same new game from its title (`StartFollowedNewGame`: difficulty to sGameState `+0x34`, `0x59D530(gs, 0)`, mode 0 by `0xA891F0`, `changeArea` to `aInGameStart`, which is what title state 0x31 does). It waits until its title shows a menu (title state 7 *Press any key* or 0x20, the main menu) and presses Esc past the logos and the attract demo first: started over the attract movie, the opening crashed (access violation at `0xC443CA`, write to 0, stack `0x8AA129` `0x8A7D49` `0x8A965B` `0x6F9E0F`, the movie player). After 20 s, or if its title closes, it refuses (ack 0) and the host plays alone as before.
+* **Both games are fresh**, so neither sends a save record: at the first playable frame the host starts the session (`session started as host (the guest followed this new game)`, `the guest played the same opening: no save record (both games are fresh)`), the guest too, with equal flags (`D3F1393A506DA122` in tr07).
+* **Opening skip vote** (`OpeningSkip`, 0x18C: serial, kind Vote/Skip, round). Esc on either PC is a vote (the status line says `opening together, Esc: skip vote` / `skip voted` / `Esc: skip too`); with both votes the host sends Skip and both press Esc (the story's Esc injection, which also skips movies the bot's Esc doesn't); the host's vote alone passes after 5 s.
+
+Log, guest: `coop: sync: the host started a new game (1, difficulty 1): starting it here too once the title shows a menu`, `new game 1 started here as on the host (difficulty 1, from title state 0x7, 47 ms): the opening plays on both`, `the other player votes for skipping the opening`, `the opening skipped by vote (the host's decision); pressing Esc here`. Tests (`coop_sync_test`): `TestBetweenGames`, `TestNewGameFollow` (follow, refuse, missing and stale acks, reset), `TestOpeningSkipVote` (both votes, the host alone after 5 s, rounds, stale serials, a guest's Skip ignored, malformed values).
+
+Runs: two game-over cycles (16.1 s, 16.0 s from the title to both in tr07) and one with the simulator (`[debug] net_delay=20`, `net_jitter=5`, RTT 44 ms): Rebecca at 1 HP bitten in tr06 at 80.7 s, the title at 90.0 s on both (`session reset` on both), the host's New Game at 150.95 s, the guest following 47 ms later from its main menu, the skip vote, both in tr07 at 162.9 s, `join Synced`, `sync ok`.
+
+Not run: the guest dying (the guest spectates until Billy joins), a Load Game after a game over, the guest quitting alone, the host quitting through the menus.
+
+#### Bug 2: the last zombie in tr06 froze on the guest, no Movie 8
+
+Reproduced with the bot: Rebecca invincible on the host, each zombie's life set to 1 with `re0-inspect --write` on the host (the AI owner), then one real shot each (the game's own death, triggers and movie). tr06's three zombies start T11 (first kill), T9 / T10 (the others): the trigger that fires with the last kill runs `EventProcWait 30` and then `PlayMovie 8`.
+
+**Cause 1: the last death never left the host.** The owner's enemy batches (states and `Died`) went out only on playable frames (`EnemyOnPlayable`). The last kill starts T10 in its own frame and the room phase goes to 13 (event): no batch after it, so the guest's zombie stayed alive with 1 HP. The guest replayed T10, its `EventProcWait 30` waited for ever (thread at pc `0x407`, depth 1), its Movie 8 fell back to a direct play that never ended, and the host's end barrier timed out after 15 s.
+
+**Cause 2: a puppet's corpse can count as alive.** `EventProcWait 30` (`0x585820`) waits until the first three enemy arrange nodes of the thread's room (`0x40FE40`, types 0x10–0x6F but 0x3B) have no live unit (`0x51FED0`, then `0x521A00`: alive = bit 2 of `unit+0x4A6` clear and the float `unit+0x1004` > 0). After the first fix the death arrived, but a type 0x51 corpse on the guest looped motion 0x0C (routine 4/3 step 1, `+0x4A6` bit 2 clear) while the owner's lay in 0x16: the wait passed 13 s after the host's and Movie 8 started without the guest.
+
+**Fixes** (`enemy_glue.cpp`, `enemy_sync.h`, `story_glue.cpp`, `sync_glue.cpp`):
+
+* **Event and movie frames still exchange enemies** (`EnemyOnEventFrame`, `ExchangeOnEventFrame`): in room phase 12 or 13, with the player still in the room the enemies were synced in, the owner sends its states and deaths and the other PC takes them in (states, deaths, rosters; take-overs, hits and roster checks wait for the next playable frame). Not during doors, loads, menus or a game over. The enemy line counts `event frames`.
+* **`EventProcWait 30` asks the owner** on the PC whose enemies are puppets (`EnemyEventProcDead`): the wait passes when the owner's newest states of those units are dead (`coop: story: EventProcWait 30 in tr06 T9 passes: the enemies' owner has them dead`); units this PC runs use the game's own test. The puppet PC then reaches `PlayMovie` first and holds at the barrier until the owner's death animation ends.
+* **Corpses** (`CheckDyingPuppet`, M13): a corpse that plays another motion than the owner's resting one for 1.5 s is driven from the owner's state from then on (`DyingFix::Settle`, `corpse plays motion 0x0015 (routine 4/3 step 0), the owner's rests in 0x0016 (routine 4/3): driven from the owner's state from now on`); so is a corpse recopied while the owner's rests. A dying puppet back in routine 1 (the AI's own) at no life while the owner's left it is recopied at once (after Movie 8 one came back in routine 1 sub 13 at −1 HP and lunged for 1.5 s, which the user saw); the routine-mismatch time counts from the death copy (no routines run in a movie, so the 1.5 s only started after it); the copy takes the owner's newest state when it has moved past the `Died` one.
+
+After the fixes (three runs, one with the simulator): `puppet slot 24 dies` 30 ms after the replayed T9, `EventProcWait 30 ... passes`, `Movie 8 in tr06 (script tr06 T9 @0x41A) held: waiting for the other player`, `event 2 release: start`, `Movie 8 in tr06 @0x41A runs (serial 2, held 1617 ms)` on both, the end barrier released after 17 ms (66 ms with the simulator), both back in phase 1. After the movie the guest's slot 24 (back in routine 1 sub 12) was recopied 47 ms after the end barrier; the six corpses were at the owner's positions (within 2 units). Tests (`coop_enemy_test`): `TestEventFrames` (which phases exchange; the last death goes out from `Update` alone and the puppet PC sees it dying without an apply), `TestDyingPuppet` (Settle, the routine 1 rule).
+
+Known, not fixed: a puppet's death copied in routine 2 sub 3 doesn't play on by itself; it lies down when the routine rule recopies it 1.5 s later (seen for every kill; M13 behaviour).
+
+#### Bug 3: the guest's game started after the opening
+
+Same fix as bug 1: the guest follows the host's New Game from its title, both play the opening (`mt00`, played by `aInGameStart` before `tr07.arc` loads, not by a room script) and the vote skips it on both. Before, the guest joined by the save record after the host's first room (*the door to safety is shut*).
+
+#### Tools: re0-inspect
+
+`tools/re0-inspect` (C# console tool in `biorand-re0.slnx`, wrapper `tools/re0-inspect.ps1`, built into `artifacts/re0-inspect`) reads a running `re0hd.exe` with `ReadProcessMemory`. It needs nothing from the game, so it works while a game hangs; a call takes 0.1–0.5 s.
+
+```
+re0-inspect -p A players                  A/B = the re0hd.exe under %RE0_COOP_ROOT%\A or \B (default F:\re0-coop), or a pid
+re0-inspect -p B "phase ; event ; threads" commands separated by ';'
+re0-inspect -p A "i32 [[0xDCBF3C]+0x2C]+0x1030"   [x] reads the u32 at x
+re0-inspect diff A B flags                where the two games differ (a view, or "<expr> <len>")
+re0-inspect -p A watch player.hp 100      prints each change (-t <sec> stops)
+re0-inspect -p A -                        commands from stdin, one per line
+re0-inspect -p A --write write 0x2E1644A0+0x1030 01000000
+```
+
+* **Reads**: `read <expr> [len]` (hex dump), `u8 u16 i16 i32 u32 f32 ptr <expr>`, a symbol. Expressions: numbers, `+ - *`, `[x]`, names from `symbols.txt` (managers, flags, player and room fields, seeded from the loader's constants).
+* **Views**: `players`, `enemies` (slot, type, room, routine/sub/step, state, HP, position, motion, frame, unit), `threads` (the script threads: room, trigger, pc, the 16-bit op and its first operand, step, call depth), `flags [id|from-to]`, `bag`, `title` (title state `+0x27C`, main menu cursor `+0x288`, difficulty cursor `+0x2A0`, sGameState difficulty and mode; found by scanning the heap for vtable `0xCE2A08`, cached per process), `phase` (room phase), `event`, `area`, `ui`, `coop`, `all` / `where`.
+* **`coop`** reads the loader's exported `BiorandDebugState` (`dinput8.dll`, the only loader change for the tool), filled every late frame: magic `BRDBG01` `+0x00`, version `+0x08`, frame `+0x0C`, net state `+0x10`, connections `+0x14`, RTT ms `+0x18`, join state `+0x1C`, story on `+0x20`, spectating `+0x24`, barrier stage / event kind / event id `+0x28`/`+0x2C`/`+0x30`, new-game stage `+0x34`, the status line (160 chars) `+0x40`.
+* **Writes** (`write <expr> <hex>`, `setflag <id> <0|1>`) need `--write` and a game whose path is under the co-op root. It never writes to another game (the Steam install's).
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
