@@ -2344,6 +2344,59 @@ re0-inspect -p A --write write 0x2E1644A0+0x1030 01000000
 * **`coop`** reads the loader's exported `BiorandDebugState` (`dinput8.dll`, the only loader change for the tool), filled every late frame: magic `BRDBG01` `+0x00`, version `+0x08`, frame `+0x0C`, net state `+0x10`, connections `+0x14`, RTT ms `+0x18`, join state `+0x1C`, story on `+0x20`, spectating `+0x24`, barrier stage / event kind / event id `+0x28`/`+0x2C`/`+0x30`, new-game stage `+0x34`, the status line (160 chars) `+0x40`.
 * **Writes** (`write <expr> <hex>`, `setflag <id> <0|1>`) need `--write` and a game whose path is under the co-op root. It never writes to another game (the Steam install's).
 
+### M15: team mode after the join, the other player's actions, the tr11 cable
+
+The user's second LAN run (two PCs, loader `806b69f`) found four bugs. Checked in game on the Jan 28 2025 `re0hd.exe` with the [M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight) setup (two instances, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, no `biorand-coop.ini`, New Game from the title, the bot as the only input). Branch `t3/coop-team-mode-spectator-fixes` on `coop` `316500d`, **protocol 6** (no new messages). The guest's log from the real run showed bugs 2–4 directly.
+
+| Bug | Cause | After the fix |
+|---|---|---|
+| 1. After Billy's join, one player changing rooms took both through | Not team mode (the team byte stayed 0 throughout). A zone door (tr0f T1, type 4 on `0x20000`, PlayerAuto) was replayed on the other PC, and its `door` op moved that PC's player too | A takes the tr0f stairs → A in tr22, B stays in tr21 (`door in the replay of tr0f T1 skipped here: it takes Rebecca through, the other player's character`); the other way round too; on a fresh pair after a full join as well |
+| 2. The spectating guest saw the host's examine messages and had to close them | The passive (spectating) PC replayed the host's Action triggers (type 31 examine, 2 pickup/use, 8 item use); only the playing PC skipped them (`&& !m_passive`) | A examines tr07 T3: A in phase 2, B stays in phase 1 (`not replayed: an action`) |
+| 3. Interactions leaked to the other player (the tr02 key by the body asked the guest; the kitchen lift) | Same as 2, and the copy of a replayed script ran its sub-screens: `Sub` (`0x73`) opened the item screen on the guest (phase 5 submenu 6) | tr02 T6: B never leaves phase 1; Demo 0 plays there directly and the rest of T6 runs; no prompt. The Player's Manual at the join: `Sub at 0x347 in the copy of tr0f T6 not shown here`, the guest takes A's `Sub_GetResult` answer 1 |
+| 4a. tr11 cable: the event waited for a player who wasn't there; stuck until the guest closed the pause menu | The event barrier pulled every player into the event's room (`pulled into tr11 (event): warp requested`). The pull's warp waits for a playable frame, so a menu held both | B in tr22, A takes the cable: `Movie 10 ... runs (serial 4, held 17 ms)`, no pull, B stays in phase 1 with state 0x0 |
+| 4b. Afterwards the pulled player was left in the wrong place | The pull placed them at the event's spot (`pulled player placed in tr11 at (6360, 560, 239)`, the cable on the roof) | No pull, so B stays at (6322, 6, 60) in tr22. With both in tr11, the rest of T3 (`ChPosSet` / `PlayerClimb 0x20000`) moves Rebecca on both PCs and leaves Billy where he stood |
+
+#### Fixes (`story_sync.h`, `story_glue.cpp`)
+
+* **Action triggers are never replayed** (`TriggerAuthority::OnRemoteTrigger`), on a spectator or a playing PC. Their effects (flags, items, room state) come by state sync. The audit of all 565 triggers with a message, sub-screen, `save_point` or map op found 470 Action triggers (368 of type 2, 82 of type 31, 20 of type 8). The rest are RoomAuto or PlayerAuto (87 of type 11 run `EventProcWait`, the map; a few of types 1, 4, 6, 12, 30 and 36 show a message or a sub-screen), and those are covered by the next point.
+* **The other player's run shows nothing here.** In a replay (or in the rest of a script after a direct playback):
+  * On a spectator, messages (`mes`, `mesSel`, `mes_common`, `mesSE`, `mes_commonSE`, `mes_blend`) are skipped (result 0).
+  * `Sub` is skipped in any replay. `Sub_GetResult` (`0x78`) and `UpCutProc` (`0x58`) take the result of the PC that ran the trigger (`ChoiceResult`). A copy waits up to 120 s, then the playing PC shows it itself and a spectator takes 0.
+  * `save_point` is skipped in any replay, and so is a spectator's `EventProc 31` (the map).
+* **Zone doors**: `door` (`0x38`), `door_camera` (`0x39`) and `door_no_fade_out` (`0xCD`) in a replayed trigger end the copy (`ResumeAfterEnd`, thread off) when this PC's character isn't the script's.
+* **PlayerAuto replays swap the subject** (`0x20000` ↔ `0x30000`) as the rest of a script already did; `PlayerDamage` (`0xF6`) and `PlayerClimb` (`0x99`) joined the swapped ops.
+* **A local restart isn't a replay**: a new start of a trigger in a thread slot drops that slot's replay record. tr0f T1 restarted on A in the slot of B's replay, and A's own door was skipped every frame.
+* **Events pull only the players they need** (`EventBarrier::NeedsIn`): a spectator (it follows the other player anyway), or a player that a split op (`SubMove`) pulled into that room in the last 15 s (`pullMemoryMs`). Anyone else in another room is excused: the event plays without them, they aren't held (`ShouldHold`), and they stay where they are.
+* **A menu doesn't hold an event**: a PC in the event's room counts as ready after the grace as before. If it is in the inventory, the map or the pause menu, the story's Esc injection (buffered input, as the timer's menu close does) closes the menu (`Movie 10 waits for this player, who is in the map: closing it (Esc)`). The map closed while B was still held (phase 1 state 0x2), before the release; then B played Movie 10 directly. The inventory did the same.
+
+Tests (`coop_story_test`): Action triggers 31, 2 and 8 not replayed on a passive PC (RoomAuto still is); `TestBarrierPlayingElsewhere` (no pull, plays at once, the PC elsewhere isn't held; the guest's own event; a split-pulled guest is waited for; the pull memory is per room and expires; `AwaitsLocal`); the pull, proposal, timeout and disconnect tests now spectate (`Scene::Spectating`). All 13 `*_test.exe` pass.
+
+#### Testing
+
+Harness `M:\re0-scratch\coop-m15.ps1` (dot-sources `coop-m14.ps1`):
+
+* `Setup-Tr07`: launch → both in tr07, playable (the opening skipped by vote).
+* `Join-Fast`: Demo 2 by a warp into tr08 if flag 85 is clear, flag 98 (Movie 3 done), A warped into tr0f entry 2 with the guest following, A into zone 4. Then Billy's own T6 runs, with Movie 4, Demo 26 and the manual.
+* Helpers: `Zone`/`TpZone` (zone centres from `data/rooms/*.json`), `Act`, `Tp`, `Flag`, `Warp`, `Phase`/`PhaseNo`/`Room`, `Wait-Phase`/`Wait-Room`, `Both`, `SkipBoth`. State comes from re0-inspect (`phase ; players ; threads ; ui ; coop`).
+
+| | Before | M15 |
+|---|---|---|
+| Launch → both in tr07 | 36–45 s (M14) | 35.9–38.6 s |
+| Launch → both playing after Billy's join | Minutes of routes (M6, M14) | 62.8–66.5 s (votes skipped Movie 4 and Demo 26). 208.6 s on a fresh pair with Demo 2, Movie 4 and Demo 26 played in full: in that run the bot's Esc presses reached neither game (no Esc line in either log) |
+| One bug-4 attempt from the joined state | – | ~15 s (warp, zone teleport, F, Enter) |
+
+Before the fix, bugs 2 and 3 were reproduced on the deployed `92f444b` loader. Bug 2: B stayed in phase 2 after A closed the message. Bug 3: B got `mes 1`, the choice, then the pickup screen while A went on to Demo 0.
+
+Keys on this build (keyboard, through the bot's DirectInput state): F action, C inventory (C closes it), Q map (Backspace closes it), Enter confirm. The bot's Esc closes neither (the story's buffered Esc does) and opened no pause menu in the main phase. `WalkTo` doesn't work in tr0f: W moves relative to the camera there. A teleport from the ground up to the tr11 roof sometimes lands at y 502, inside the roof; a second teleport from the roof works.
+
+Not tested: the pause menu (no key found to open it; pause mode 3 follows game-state flag 0x8000, see [Executable](Executable#co-op-m15-checked-in-game-jan-28-2025)); the kitchen lift itself (tr02 T8, type 8: the same Action rule); a fully walked route to Billy's join (only warps, zone teleports and the game's own triggers). Also not tested: Movie 10 with the other player in tr11 but off the roof.
+
+Open:
+
+* While the guest was in the inventory, its enemy inbox reached 1023 (sync inbox 28). The inboxes aren't drained in a menu (seen with the M15 loader; not investigated).
+* With `Warp A 15 0` (tr0f entry 0 lies inside zone 4), T6 started before the guest followed, and the guest asserted at the end of Demo 26 (`array.h:50` from `0x618C94`, stack `0x61DB59` `0x53F900` `0x60859B`). `0x618C94` is the snapshot load that asserts from inside the game ([M2](#m2-shared-state)). Not checked on the old loader; entry 2 avoids it.
+* Once, tr0f T6 ran with flag 98 set by hand before Demo 2, and both games crashed at `0x57F61F` in `EventProc 13`. Playing Demo 2 first avoids it.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).

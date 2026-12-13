@@ -717,3 +717,24 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x40FE40` | `__thiscall(sArrange*, room, n)`: the n-th arrange node of the room whose type is 0x10–0x6F and not 0x3B (enemies), or −1. List head `sArrange +0x24CE8 + room*4`, nodes `+0x28 + i*0x5C` (`+0x00` next, `+0x0C` type) |
 | `0x51FED0` | `__thiscall(sGameChara*, node)`: the unit whose arrange node (`0x526510`, `unit +0xFF0`) is `node`, or null |
 | `0x521A00` | Enemy alive `__fastcall(unit)`: `!(unit+0x4A6 & 4)` (`0x73E980` on the motion `unit+0x4A0`) and the float `unit+0x1004` > 0 (vtable `+0xC8` = `0x5219F0` → `0x4146A0` on `unit+0xFF8`) |
+
+### Co-op M15, checked in game (Jan 28 2025)
+
+| Address | What |
+|---|---|
+| `0xCD57D8` | Script op table: 314 entries of 12 bytes (`handler`, `signature`, `name`). A hooked handler advances the pc itself (thread `+0x0C`); thread `+0x00` active byte, `+0x08` script, `+0x30` result (float), `+0x34` trigger, `+0x38` step |
+| `0x5780B0` / `0x578320` / `0x578580` / `0x5787B0` / `0x578B20` / `0x570800` | Ops `0x31 mes`, `0x32 mesSel`, `0x33 mes_common` (*Use the key?* in door scripts), `0x34 mesSE`, `0x35 mes_commonSE`, `0xD5 mes_blend`: `requestPhase(2)` unless the room is in phase 7 (up-cut); the chosen row (1-based, 0 without a choice) to thread `+0x30` when the message closes |
+| `0x568980` | Op `0x73 Sub`: opens the item-get / select sub-screen (`requestPhase(5)`, submenu 6 for a pickup) |
+| `0x568B80` | Op `Sub_ReadyGet`: only prepares the sub-screen (`0x5D75D0`) |
+| `0x568E30` | Op `0x78 Sub_GetResult`: the sub-screen's result (`0x5D74E0`) to thread `+0x30` |
+| `0x57B3C0` | Op `0x58 UpCutProc`: waits while thread `+0x30` is −1 |
+| `0x579010` / `0x5790D0` / `0x56FD10` | Ops `0x38 door`, `0x39 door_camera`, `0xCD door_no_fade_out`: take the script's controlled character through (zone doors such as tr0f T1, the stairs) |
+| `0x5731A0` | Op `0xF6 PlayerDamage(U4 subject, F4, S4)` |
+| `0x56B6E0` | Op `0x99 PlayerClimb(U4 subject, S4, F4)` (tr11 T3 after Movie 10: `PlayerClimb 0x20000, 8, 90`) |
+| `0x57A9D0` | Op `0x51 save_point` |
+| `0x601610` | `sGamePause` update: pause mode 3 (the pause menu; bit 3 of the mask at `[0xE2D434]+0x33D8D0`) follows game-state flags (`0xA885B0`) bit 15 (0x8000) |
+| `0x4021E0` | State machine on `+0x2C`, called from `0x402585`: case 1 sets flags bit 0x8000, `0x661090`, `0x5A77F0(0xC, 3, 3, 0, 10, 1)`; case 2 waits for `0x5A74D0`; case 3 clears 0x8000, `0x5A9FB0` (fade), `sArea` vtable `+0x28` |
+| `0x57F61F` | Crash in `EventProc 13` (both games) when tr0f T6 ran with flag 98 set by hand before Demo 2 (tr08 T11, flag 85) |
+| `0x618C94` | `array.h:50` assert (stack `0x61DB59` `0x53F900` `0x60859B`) on the guest at the end of Demo 26 when T6 started before the spectating guest followed into tr0f; the same address as the in-game snapshot load assert (M2) |
+| Room phases | 1 main, 2 message, 4 door, 5 sub-screen (inventory, item get), 7 up-cut, 11 map, 12 movie |
+| Keys (keyboard) | F action, C inventory (toggle), Q map (Q/E zoom inside), Backspace closes the map. Esc in DirectInput state closes neither; the buffered Esc does |
