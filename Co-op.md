@@ -156,9 +156,9 @@ The game doesn't stop the main loop for menus. `sGameUnit` (`*0xE2D434`, vtable 
 | 0 | `0x1381BE00` | 0 | `0x60D492`, `0x6100AE` (room control) |
 | 1 | `0x02003E00` | `0x02003E00` | `0x60824E` |
 | 2 | `0x0000BE00` | 0 | `0x608272`, `0x608481`, `0x6086CD` |
-| 3 | `0xBFFFFFFF` | 0 | `sGamePause` (`0x601610`, pause menu) |
+| 3 | `0xBFFFFFFF` | 0 | `sGamePause` (`0x601610`) while game-state flag `0x8000` is set: the system-error freeze, every line but 30 (the dialog's). Not the pause menu ([Co-op Steam Invites](Co-op-Steam-Invites#2-freezing-the-game)) |
 | 4, 5 | `0x1180BE00` / 0 | 0 / `0x1180BE00` | `0x5AD562`, `0x60C8BD` |
-| 6 | `0x9FEFFF7E` | 0 | `0x600F3C`, `0x601044`, `0x601147` |
+| 6 | `0x9FEFFF7E` | 0 | `0x600F3C`, `0x601044`, `0x601147`: the pause menu (`sGamePause` open `0x600FF0`, close `0x600F10` / `0x601130`) |
 | **7** | `0x0000BE00` | 0 | inventory, map, message and event phases, and inside `cRoomPhaseMain` update (`0x6090D6`..`0x6098B0`) |
 | **8** | `0x13800000` | 0 | inventory, map and event phases, `cRoomPhaseMain` update |
 | 9 | `0x1880BE80` | 0 | `0x60A9FA` |
@@ -626,6 +626,8 @@ How it was checked: `coop_steam_probe.exe` (source `src/loader/tools/coop_steam_
 The co-op Steam transport built on this: [[Co-op-Network#steam-transport]].
 
 ### Lobby and invites (design, not implemented)
+
+The Steam invite research for this (the native status box, freezing both games, locking the title menu, the `ISteamFriends014`/`ISteamMatchmaking009`/`ISteamUtils007` vtables, and `connect` versus a lobby) is on [Co-op Steam Invites](Co-op-Steam-Invites). It answers the risk below: the game **does** register `GameLobbyJoinRequested_t` (333) and `LobbyDataUpdate_t` (505) itself (`0x682240`).
 
 Today the players exchange SteamID64s by hand (`peer_steamid`). A lobby would replace that:
 

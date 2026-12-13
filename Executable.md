@@ -732,7 +732,7 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x5731A0` | Op `0xF6 PlayerDamage(U4 subject, F4, S4)` |
 | `0x56B6E0` | Op `0x99 PlayerClimb(U4 subject, S4, F4)` (tr11 T3 after Movie 10: `PlayerClimb 0x20000, 8, 90`) |
 | `0x57A9D0` | Op `0x51 save_point` |
-| `0x601610` | `sGamePause` update: pause mode 3 (the pause menu; bit 3 of the mask at `[0xE2D434]+0x33D8D0`) follows game-state flags (`0xA885B0`) bit 15 (0x8000) |
+| `0x601610` | `sGamePause` update: pause mode 3 (bit 3 of the mask at `[0xE2D434]+0x33D8D0`) follows game-state flags (`0xA885B0`) bit 15 (0x8000). Mode 3 is the system-error freeze (every move line but 30), not the pause menu, which is mode 6 (static analysis: [Co-op Steam Invites](Co-op-Steam-Invites#2-freezing-the-game)) |
 | `0x4021E0` | State machine on `+0x2C`, called from `0x402585`: case 1 sets flags bit 0x8000, `0x661090`, `0x5A77F0(0xC, 3, 3, 0, 10, 1)`; case 2 waits for `0x5A74D0`; case 3 clears 0x8000, `0x5A9FB0` (fade), `sArea` vtable `+0x28` |
 | `0x57F61F` | Crash in `EventProc 13` (both games) when tr0f T6 ran with flag 98 set by hand before Demo 2 (tr08 T11, flag 85) |
 | `0x618C94` | `array.h:50` assert (stack `0x61DB59` `0x53F900` `0x60859B`) on the guest at the end of Demo 26 when T6 started before the spectating guest followed into tr0f; the same address as the in-game snapshot load assert (M2) |

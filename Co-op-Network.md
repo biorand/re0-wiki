@@ -203,7 +203,7 @@ On overflow an inbox drops, in order: messages of an earlier connection, the old
 
 **Tested:** the interface lookups and the vtable layouts used for them ([[Co-op#steam]], `coop_steam_probe`), and everything above the link with an in-memory link (`coop_link_test`). **Not tested:** sending over Steam (the probe's `--send` loopback wasn't run, see [[Co-op#steam]]), a session between two Steam accounts, the session-request callbacks, and the game running with `transport=steam`.
 
-Lobby and invite support (instead of exchanging SteamIDs by hand) is designed in [[Co-op#lobby-and-invites-design-not-implemented]], not implemented.
+Lobby and invite support (instead of exchanging SteamIDs by hand) is designed in [[Co-op#lobby-and-invites-design-not-implemented]], not implemented. Steam invites ("Option A": invite-only joining, the native status box and the freeze while the host's game is sent, the title menu lock, vtable indices, call results): [Co-op Steam Invites](Co-op-Steam-Invites).
 
 ## Player state (`game_format.h`)
 

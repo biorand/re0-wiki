@@ -1,0 +1,281 @@
+# Co-op: Steam invites (Option A)
+
+Research for joining a co-op game through a Steam invite ([Co-op](Co-op), [Co-op Network](Co-op-Network)). The host invites a friend; the friend's game either starts with a connect string or gets a join callback; the guest's title menu is locked while the link is up; a host already in a game freezes behind the game's own status box while its game is sent to the guest; a guest already in a game gets a Yes/No box first.
+
+**Status: static analysis only.** Nothing on this page was checked in game. Sources: the Jan 28 2025 `re0hd.exe` (packed SHA-256 `67418c3a…bc14b`, unpacked with Steamless 3.1.0.5, Ghidra 12.2 headless and capstone scripts), the game's `steam_api.dll` (FileVersion `02.19.34.93`), the message archives `nativePC\arc\message\msg_<lang>.arc`, the public Steamworks SDK 1.29 headers (`isteamfriends.h`, `isteammatchmaking.h`, `isteamutils.h`, `steam_api.h` from the [rlabrecque/SteamworksSDK](https://github.com/rlabrecque/SteamworksSDK) mirror) and the Steamworks documentation pages read in Dec 2026. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
+
+## Summary
+
+| Question | Answer |
+|---|---|
+| The status box | `sDialog` (`*0xDCBEA0`) owns one `uGUIDialog` (layout `ui\14_dialog\dialog`). `sDialog::open(group, msgId, type, seconds, priority, flag)` = `0x5A77F0` (`__thiscall`, `ret 0x18`). Type 1 is the status box (no buttons, no input), 2 Yes/No, 3 OK. Close `0x5A7130`, result `0x5A74D0`. The text is message `msgId` of message group `group` (a `.gmd` in `msg_<lang>.arc`). |
+| During gameplay? | **Yes.** The save screen uses it in game, and so does the script op `0x12E mes_dialog`. The box runs on move line 30, which neither the pause menu (mode 6) nor the full freeze (mode 3) stops. |
+| Does it block input or pause? | **No.** The box only reads the pad. Callers freeze the game themselves: `mes_dialog` pushes the message room phase, and the "profile changed" error sets game-state flag `0x8000`. |
+| Our own text | Hook `rGUIMessage::getMessage` (`0x887090`), or patch the `.gmd`. Group `0x11` (`hd_saveload`) messages 6–11 and 23–26 are the placeholder `HARDUMMY` in all eight languages and no code opens them. |
+| Yes/No | **Yes:** `sDialog::openYesNo(group, msgId, defaultNo, priority, flag)` = `0x5A78F0` (`ret 0x14`). Poll `0x5A74D0`: 0 = waiting, 1 = Yes (left button), 2 = No, 3 = replaced by another request, 4 = nothing open. "Create save data?" is `openYesNo(0x11, 1, 0, 0, 1)`. |
+| Freezing | The game already has a full freeze, used by the "profile changed" error (`sAccountManager`, `0x4021E0`). Game-state flag `0x8000` makes `sGamePause` turn on pause mode 3, which stops every move line except 30. `sAccountManager +0x28 == 2` makes `sRoomControl::move` skip the room phase (scripts, triggers, the TimeAttack countdown). Play time stops on game-state flag `0x10`. The pause menu is a different mode (6), and it stops play time and room control too. |
+| Title menu | Main menu = title state 0x20 (`0x5ED690`). Cursor `+0x288`: 0 Load Game → state 0x23, 1 New Game → state 0x21. Refusing them is a check in the title update hook, which co-op already has. The attract movies start when the 15 s idle timer of state 7 (*Press any key*) runs out (cTimer at `title +0x28C`). Its own pause bit (`title +0x29C` bit `0x4`) stops it. Greying the items out is not solved. |
+| Steam | The DLL matches SDK 1.29: `SteamFriends014`, `SteamMatchMaking009`, `SteamUtils007`. The vtable indices are in the tables below. Call results use the same `CCallbackBase` as callbacks; the game itself does this (`0x7121B0`). **The game registers `GameLobbyJoinRequested_t` (333) and `LobbyDataUpdate_t` (505) itself** (an MT Framework lobby helper). It doesn't register `GameRichPresenceJoinRequested_t` (337) or `GameOverlayActivated_t` (331), and doesn't set rich presence. |
+| Invite-only | **Documented:** `InviteUserToGame(friend, connect)` needs neither a lobby nor the `connect` key, and the friend gets the string on the command line or in callback 337. The `connect` rich presence key enables *Join Game* for **every** friend. A `k_ELobbyTypePrivate` lobby can only be joined by invite. **Not documented:** what makes the friends list's own *Invite to Game* entry appear. *(inferred)* Steam shows it when the inviter is in a lobby (it invites to the lobby) or has `connect` set. Recommendation: no `connect` key; either our own friend picker + `InviteUserToGame`, or a private lobby + `ActivateGameOverlayInviteDialog`. See [Invites](#invites-connect-string-or-lobby). |
+
+## 1. The status box (`sDialog` / `uGUIDialog`)
+
+### Objects
+
+| Object | Address | Notes |
+|---|---|---|
+| `sDialog` | instance `*0xDCBEA0`, DTI `0xDD01BC`, vtable `0xCDA2E8` (base `0xCDA2BC`) | `+0x04` critical section (taken when `+0x1C` or `*0xE2D698` is set), `+0x20 uGUIDialog*`, `+0x24..+0x34` a deque of queued requests (24 bytes each). `0x5A7680` creates the `uGUIDialog` on move line `0x1E` (30) |
+| `uGUIDialog` | DTI `0xDD01E8` (`"uGUIDialog"`), vtable `0xCDA380`, size `0x2D0`, ctor `0x5A7D00` | Layout `ui\14_dialog\dialog` (loaded by `0x5A8860`). Update (vtable `+0x20`) `0x5A82C0` |
+| `uGUIDialogMessage` | DTI `0xDD020C`, vtable `0xCDA4F8`, size `0x2B0`, ctor `0x5A88F0` | The text part, `uGUIDialog +0x29C`. Layout `ui\14_dialog\dialog_mes`. Its text object is `+0x260` |
+
+`uGUIDialog` fields:
+
+| Offset | What |
+|---|---|
+| `+0x260` | State: 0 closed, 1 opening, 2 shown (input), 3 answered, 4 answer = first button, 5 answer = second button, 6 closing |
+| `+0x264` | Yes/No cursor: 0 Yes (left), 1 No |
+| `+0x270` | Auto-close countdown in seconds (`+0x282` = it was > 0) |
+| `+0x274`, `+0x278` | Time since opening, and the minimum before input counts (0.5 s) |
+| `+0x27C` | Priority of the open request (0 when closed) |
+| `+0x280` (u8) | Open |
+| `+0x286` (u8) | Type 3 closes itself after the answer (0 for type 4) |
+| `+0x287` (u8) | A Yes/No was replaced by another request (result 3) |
+| `+0x28C` | Type |
+| `+0x290`, `+0x294` | Message group, message id |
+
+### API (Jan 28 2025, static analysis)
+
+All are `__thiscall` on `sDialog` (`ecx = *0xDCBEA0`). Every caller passes `priority = 0` and `flag = 1` (the profile error uses priority 10).
+
+| Function | Address | Notes |
+|---|---|---|
+| `open(int group, int msgId, int type, float seconds, int priority, u8 flag)` | `0x5A77F0`, `ret 0x18` | Returns `al` = 1 if shown. A request with a lower priority than the open one is queued *(inferred from `0x5A7AC0`)*. A request at or above it replaces the open box at once; this is how the title goes from *Create save data?* straight to *Saving content*. For type 3 and 4 `seconds` is forced to 0. Calls `uGUIDialog::open` `0x5A8680` (same arguments, `ret 0x18`) |
+| `openYesNo(int group, int msgId, u8 defaultNo, int priority, u8 flag)` | `0x5A78F0`, `ret 0x14` | Type 2. `defaultNo` 0 puts the cursor on Yes, 1 on No (`0x5A8820`). The save screen uses 1, the title's create prompt 0 |
+| `open2(int priority, u8 flag)` | `0x5A7730`, `ret 8` | A fixed two-message box (group `0x12`, messages `0x10` and `0x13`: the save icon notice), used by `0x5EB300` |
+| `close()` | `0x5A7130` | `uGUIDialog` `0x5A7E90`: if a request is queued it opens that one instead (`0x5A79D0`), else state 6 |
+| `getResult()` | `0x5A74D0` → `0x5A7F50` | 0 open and unanswered (or closing), 1 first button (Yes / OK), 2 second button (No), 3 the Yes/No was replaced, 4 nothing open |
+| `isOpen()` | `0x5A7670` | `uGUIDialog +0x280` |
+
+Types (`uGUIDialog::update` `0x5A82C0`, state 2):
+
+| Type | Behaviour |
+|---|---|
+| 1 | **Status box.** No buttons, reads no input. It stays until the caller closes it or opens the next box, or until `seconds` runs out |
+| 2 | Yes/No (`0x5A7FB0`). Left/right move the cursor, decide (`sPad +0xB6C` mask) answers, cancel (`sPad +0xB70`) only moves the cursor to No, a mouse click on a button selects it and a second click answers. The answer stays (result 1 or 2) until the caller closes the box |
+| 3 | OK: any decide key or a click answers (result 1), then it closes itself |
+| 4 | Like 3 but stays open on the answer until closed |
+
+Sounds: `0x5EECC0(id)` (cdecl): `0x800` decide, `0x801` cancel, `0x802` cursor.
+
+### Where the text comes from
+
+`uGUIDialog::open` → `0x5A8EB0` → `0x5F2270(text, group, msgId, force)` (`__thiscall` on the text object `uGUIDialogMessage +0x260`, `ret 0xC`). It reads the message from `sGUIMessage` (`*0xE2DAA4`): `+0x158 + group*4` is the group's `rGUIMessage*`, `+0x1A4 + group*4` its reference count. Then it calls `rGUIMessage::getMessage(index)` (`0x887090`, `__thiscall`, `ret 4`: `+0x88` count, `+0x98 char*[]`; an index out of range gives `""`). The UTF-8 string goes to `0x89AFD0(text, string, length)`, which lays it out with the message tags (`<CNTR>`, `<RGB …>`, …) and the language's font. **The text is cached:** `0x5F2270` only reads it again when the (group, id) pair changes or `force` is 1.
+
+Group names: the table at `0xDA2BB0` (19 pointers); files `arc\message\msg_<lang>` (`0x5D6AF0` reloads them on a language change).
+
+| Group | Name | | Group | Name |
+|---|---|---|---|---|
+| 0 | `message_commonmsg` | | 10 | `message\movie_mess%s_jpn` (movie) |
+| 1 | `message_blend` | | 11 | `message\demo_d_%s%02x_jpn` (demo) |
+| 2 | `message_item_name` | | 12 (`0xC`) | `hd_error` |
+| 3 | `message_item_text` | | 13 | `hd_gallery` |
+| 4 | `message_omake` | | 14 | `hd_result` |
+| 5 | `message_option` | | 15 | `hd_wesker_mode` |
+| 6 | `message_savepoint` | | 16 (`0x10`) | `win\hd_dlc` |
+| 7 | `message_status_msg` | | 17 (`0x11`) | `win\hd_saveload` |
+| 8 | `win\message_file_text` | | 18 (`0x12`) | `win\hd_title` |
+| 9 | `message\scene_%s%02x_jpn` (room) | | | |
+
+### Existing boxes (eng text)
+
+| Group / id | Text | Type | Opened by |
+|---|---|---|---|
+| `0x10` / 4 | Checking downloadable content. Please don't turn off your PC. | 1 | title state 0xF (`0x5EA8A0`) |
+| `0x12` / 4 | Loading content. Please don't turn off your PC. | 1 | title state 0x13 (`0x5EA940`), save screen row 10 |
+| `0x11` / 5 | Saving content. Please don't turn off your PC. | 1 | title state 0x17 (`0x5EAA40`, creating the file), save screen row 0, `0x5C7C30` |
+| `0x11` / 1 | No saved data exists. … Create new saved data? … | Yes/No | title state 0x15 (`0x5EAB80`) |
+| `0x11` / `0xF` | Return to title screen without saving? … | Yes/No | save screen page 9 (`0x5D3010`) |
+| `0x11` / `0xC`, `0x12` | Cancel save? / Cancel loading? | Yes/No | save screen rows 7, 15 |
+| `0x11` / `0xE`, `0xD` | Save successful. / Failed to save game. Returning to title screen. | 3 | title state 0x18 (`0x5EC110`) |
+| `0x12` / 9, `0xA` | Failed to load saved data. / Load successful. | 3 | save screen rows 14, 13 |
+| `0x0C` / 3 | The profile has been changed. Returning to the title screen. | 3 | `sAccountManager` (`0x4021E0`) |
+| `0x10` / 6–`0xB` | DLC errors | 3 | title, `0x5A2A00`, `0x5A3150`, `0x5A3580` |
+
+The save screen's rows are a local table in `0x5D2150(row, kind, seconds)` (kind 0 = type 1 with `seconds`, 1 = type 3, 2 = Yes/No with No as the default). Rows: 0 `0x11/5`, 1 `0x11/0x10`, 2 `0x11/0x14`, 3 `0x12/7`, 4 `0x11/0x13`, 5 `0x11/0x15`, 6 `0x11/0x16`, 7 `0x11/0xC`, 8 `0x11/0xE`, 9 `0x11/0x11`, 10 `0x12/4`, 11 `0x12/5`, 12 `0x12/6`, 13 `0x12/0xA`, 14 `0x12/9`, 15 `0x11/0x12`.
+
+**Free ids:** `HARDUMMY` placeholders, the same in all eight languages: group `0x11` ids 6–11 and 23–26 (`hd_saveload` has 29 messages). Group `0x12` ids 1, 2, 12–14, 17, 20, 21, 23, 24 (`chS`/`chT` lack 3 and 18). No caller found opens them.
+
+### In gameplay
+
+* The save screen (`uGUISave`, room phase 6) opens every row above in game.
+* Script op `0x12E mes_dialog` (`0x5757A0`, signature `S4U4U4F4`: group, msgId, type, seconds) opens the box from a room script. Unless the room is in phase 7 (up-cut) it pushes room phase 2 (message), waits while `isOpen()`, pops the phase (`0x610DF0`) and writes `getResult()` to thread `+0x30` as a float. A byte search of the 152 vanilla `.bes2` scripts found no use of it, so it's a ready-made in-game box that no script uses.
+* The box's move line 30 is outside the masks of pause mode 3 (`0xBFFFFFFF`) and pause mode 6 (`0x9FEFFF7E`), so it keeps animating and taking input under both.
+
+### Input and pausing
+
+The box doesn't pause anything: `sDialog` and `uGUIDialog` don't touch pause modes, room phases or game-state flags. It reads the shared pad state (`sPad +0xB6C` decide, `+0xB70` cancel, the cursor helpers `0x5EF340`/`0x5EF420`) without consuming it, so *(inferred)* anything else that reads the pad in the same frame also sees the key. The game's callers make it modal themselves. `mes_dialog` pushes the message phase (pause modes 7 and 12: characters and some other lines stop, `cRoomPhaseMain` doesn't run). The profile error freezes everything (see [Freezing](#2-freezing-the-game)). A type-1 status box reads no input at all.
+
+### Our own text
+
+* **Hook `rGUIMessage::getMessage` (`0x887090`)** *(recommended, inferred)*: when `this == *(sGUIMessage +0x158 + 0x11*4)` and the index is one of our ids (for example 23 *Guest joining game*, 24 *Joining game*, 25 *Leave your game and join?*), return our UTF-8 string. Everything else goes to the original. The text must use glyphs the current language's font has; ASCII is safe for the Latin fonts, and `\r\n` breaks lines as in the vanilla messages. Use one id per text, or call `0x5F2270(text, 0x11, id, 1)` to make the box read a changed text again (`force` = 1).
+* **Or patch `hd_saveload` in `msg_<lang>.arc`**, as the item box does for `commonmsg` ([Item Box](Item-Box#messages-commonmsg-in-msg_langarc)). This gives translations, but the co-op texts would then depend on the seed's archives.
+* Arbitrary text without a message id would need the text object (`0x89AFD0`) directly. The cache and language reloads would overwrite it, so this isn't recommended.
+
+## 2. Freezing the game
+
+### What the game does for a system error
+
+`sAccountManager` (`*0xDCBEC0`, DTI `0xDCBE78`, vtable `0xCB4F04`; move `0x402570`) shows *The profile has been changed* and goes to the title. While its state `+0x28` is 2, `0x4021E0` runs on step `+0x2C`:
+
+1. `gameState->flags (sGameState +0x50, getter 0xA885B0) |= 0x8000`, `0x661090` on `*0xDCBEAC` (not decoded; *(inferred)* pad vibration), `open(0x0C, 3, 3, 0, 10, 1)`.
+2. Wait until `getResult() != 0`.
+3. If the pause menu is open, close it (`0x600F10`), `0x5FCB30`, `flags &= ~0x8000`, `0x5A9FB0`, `*0xDCC130 = 1`, `sArea->changeArea(0xDCC140)` (vtable `+0x28`, the title `aTitle`).
+
+Two systems react to it:
+
+* **`sGamePause` move `0x601610`** (vtable `0xCE5DBC`, slot `0xCE5DD4`, instance `*0xDCBEA8`): each frame, pause mode 3 follows flag `0x8000`. It calls `sGameUnit::setPauseMode(3, on)` (`0x652CE0`, `__thiscall` on `*0xE2D434`, `ret 8`). Mode 3's mask `0xBFFFFFFF` stops **every move line except 30**, the dialog's line. So characters, enemies and the other units stop. (This corrects the old note that mode 3 is the pause menu.)
+* **`sRoomControl::move` `0x610BB0`** (vtable `0xCE75D8 +0x18`) returns at once when `sMain +0x60 == 0 && sMain +0x64 != 0` (the unfocused pause), when the pause menu is open (`0x6014B0`: pause mode 6), or when `sAccountManager::isBusy()` (`0x402550`: `+0x28 == 2`) is true. Otherwise it runs the room phase manager (`0x60A230` on `+0xB8`). So room scripts, triggers, phase changes and the TimeAttack countdown (cond 18 `0x5653C0`, which only runs in `cRoomPhaseMain` and also skips while pause mode 0 is on) all stop. The up-cut panel's countdown (`0x65D3E0`) also checks `0x402550` (`0x65DC0A`).
+
+**The pause menu is pause mode 6**, not 3: `sGamePause` opens it in `0x600FF0` (`setPauseMode(6, 1)` and its other effects) and closes it in `0x600F10` / `0x601130`. Mode 6 (`0x9FEFFF7E`) doesn't stop lines 0, 7, 20, 29 and 30.
+
+**Play time** (`sGameState +0x3C`, f32 in 1/30 s, capped at 99:59:59; shown by `0x5F11C0`) counts in `0x59D540` (from `0x404F10`). It skips when `sGameState +0x50` bit `0x10` is set (op `0xFF OmakeStart` sets it, `0xED OmakeEnd` clears it), when the pause menu is open, or in the unfocused pause. The system-error freeze doesn't stop it (flag `0x8000` isn't checked).
+
+### Does the save screen freeze things?
+
+Partly. A typewriter pushes room phase 6. `cRoomPhaseSave` (DTI `0xDD18D0`, vtable `0xCE7198`; enter `0x60B8C0`, update `0x60BA30`) turns pause modes 7 and 8 on (characters stop) and creates `uGUISave` on line `0x16`. While it is the room phase, `cRoomPhaseMain` doesn't run (no scripts, triggers or cond 18). The enter also counts the save (`sGameState +0x38`, the count is undone on cancel). Play time doesn't check the save phase, so *(inferred)* it keeps counting there. The status boxes the save screen opens add no freezing of their own.
+
+### Recipe for the join freeze *(inferred)*
+
+On each PC, while the host's game is being captured, sent and loaded:
+
+| What | How |
+|---|---|
+| All units except the dialog | `sGameState +0x50 \|= 0x8000`, plus `setPauseMode(3, 1)` in the same frame so the freeze doesn't wait for `sGamePause`'s next move (it would set the same thing) |
+| Room scripts, triggers, phase changes, the TimeAttack timer, the up-cut timer | Make `0x402550` return true while frozen: patch its two call sites `0x610C1E` (`sRoomControl::move`) and `0x65DC0A` (`PatchCall`). Don't set `sAccountManager +0x28 = 2` itself: its move would run `0x4021E0` and go to the title |
+| Play time | `sGameState +0x50 \|= 0x10` |
+| The box | `sDialog::open(0x11, 23 or 24, 1, 0, 0, 1)` with our text; `close()` at the end |
+| The pause menu | `sGamePause`'s move (`0x601700`) still opens it on its key while frozen; hold that key back as co-op already does for a spectator's Esc. The inventory and the map are opened by `cRoomPhaseMain`, which is stopped |
+
+Resume: the host sends "resume at T", and each PC clears all of the above on its first frame at or after T. Not checked: sound and BGM, effects and the camera (whether all of them are units on move lines), and a movie or event demo that is already playing (the movie player `*0xDCBEB0` isn't a unit). So a join should wait until the host is in room phase 1 (main) with no event, as the M6 join does.
+
+## 3. The title menu
+
+Title object: vtable `0xCE2A08`, update `0x5EBAD0` (slot `0xCE2A28`, already hooked by co-op), state `+0x27C`.
+
+| State | Handler | What |
+|---|---|---|
+| 0 / 1 | `0x5EA9E0` / `0x5EC080` | Intro movie `0x2E` (`0x5FC820` on the movie player `*0xDCBEB0`), wait (`0x5FC740`); skipped → `0x5EDA00` (state 6), else state 2 |
+| 2 / 3 | `0x5EAE70` / `0x5EC680` | Attract movie `0x2D`, wait; skipped → state 6, else 4 |
+| 4 / 5 | inline / `0x5ECDE0` | After the fade, movie `0x2C`, wait → `0x5EDA00` → state 6 |
+| 6 | `0x5EB3A0` | Title screen setup; arms the idle timer (`title +0x290` = `+0x294` = 15.0, `+0x29C` = 1) → 7 |
+| 7 | `0x5ECEC0` | *Press any key*; when the idle timer runs out: state 2 (attract), or 0 when `0x544C20() == 1` |
+| 0x20 | `0x5ED690` | Main menu |
+| 0x21 → 0x22 | `0x5EB040`, `0x5EC810` | New Game: difficulty |
+| 0x23 → 0x24 → 0x25 | inline, `0x5EDEB0` | Load Game: fade, then the save screen in load mode (`sSaveManager +0x28 = 0`, `0x5D4AD0(1)`) |
+| 0x26, 0x29, 0x2B | `0x5EB350`, `0x5EB580`, inline | Options, Extras, Store |
+
+### Main menu (`0x5ED690`)
+
+Cursor `title +0x288`: 0 Load Game, 1 New Game, 2 Options, 3 Extras, and 4 Store only when `title +0x27A == 1` (state 0x2B: `ISteamUtils::IsOverlayEnabled`, then `ISteamFriends::ActivateGameOverlayToStore(GetAppID(), 0)`). Up/down and the mouse move the cursor (item instances at `title +0x304 + i*8`); decide or a click on the selected item picks it (sound `0x800`) and sets the state: 0 → 0x23, 1 → 0x21, 2 → 0x26, 3 → 0x29, 4 → 0x2B. Cancel goes back to *Press any key* (state 6).
+
+**Refusing New Game / Load Game** *(inferred)*: in the existing title-update hook, remember the state before the original runs. If it was 0x20 and is now 0x21 or 0x23 while the guest's link is live, set it back to 0x20 and play `0x805` (the fail sound the item box uses). Nothing else has happened yet at that point: the switch only stores the next state, and the decide sound has already played. This covers keyboard, pad and mouse. The New Game the guest follows doesn't go through this menu (`StartFollowedNewGame` sets up state 0x31's work itself), so it isn't affected.
+
+**Greying the items out: not solved.** Each item is a GUI instance whose look is an animation sequence. `0x5F0620(item, seq, restart)` → `0x881860(seq, 0)` plays 0 normal, 1 cursor arrives, 2 selected, 3 cursor leaves *(inferred from use)*. Whether the title layout has a "disabled" sequence wasn't checked (it needs the title `.gui`). Alternatives: tint the instance (colour objects such as `cGUIObjColorAdjust` exist, untested), or keep the cursor off items 0 and 1.
+
+### The attract demo
+
+Only state 7 has an idle timer; the main menu (0x20) has none. The timer is a cTimer at `title +0x28C` (`0x65E600` advances it): `+0x04` reset value (`title +0x290`), `+0x08` time left (`title +0x294`), `+0x10` flags (`title +0x29C`: 1 running, 2 expired, **4 paused**). To suppress the attract demo while the link is live, set `title +0x29C |= 4` in state 7 (the timer's own pause). Alternatively, put the state back to 7 when it goes 7 → 2 or 7 → 0 (no movie has started yet at that point). The intro movies of states 0–5 still play once at boot; co-op already presses Esc past them.
+
+## 4. Steam
+
+### `steam_api.dll` (FileVersion `02.19.34.93`)
+
+Exports: `SteamAPI_Init`, `SteamAPI_InitSafe`, `SteamAPI_Shutdown`, `SteamAPI_RunCallbacks`, `SteamAPI_RegisterCallback`, `SteamAPI_UnregisterCallback`, `SteamAPI_RegisterCallResult`, `SteamAPI_UnregisterCallResult`, `SteamAPI_GetHSteamUser`, `SteamAPI_GetHSteamPipe`, `SteamAPI_IsSteamRunning`, `SteamAPI_RestartAppIfNecessary`, `SteamClient`, `SteamUser`, `SteamFriends`, `SteamUtils`, `SteamMatchmaking`, `SteamMatchmakingServers`, `SteamNetworking`, `SteamUserStats`, `SteamApps`, `SteamRemoteStorage`, `SteamScreenshots`, `SteamHTTP`, `SteamUGC`, `SteamAppList`, `SteamMusic`, `SteamController`, `SteamUnifiedMessages`, the `SteamGameServer*` set and a few others. There's no flat API (`SteamAPI_ISteam*`).
+
+Interface strings: `SteamClient014`, `SteamUser017`, `SteamFriends014`, `SteamUtils007`, `SteamMatchMaking009`, `SteamMatchMakingServers002`, `SteamNetworking005`, `SteamGameServer012`, `SteamGameServerStats001`, `STEAMAPPS_INTERFACE_VERSION006`, `STEAMUSERSTATS_INTERFACE_VERSION011`, `STEAMREMOTESTORAGE_INTERFACE_VERSION012`, `STEAMUGC_INTERFACE_VERSION002`, `STEAMHTTP_INTERFACE_VERSION002`, `STEAMSCREENSHOTS_INTERFACE_VERSION002`, `STEAMMUSIC_INTERFACE_VERSION001`, `STEAMAPPLIST_INTERFACE_VERSION001`, `STEAMUNIFIEDMESSAGES_INTERFACE_VERSION001`. That set is **Steamworks SDK 1.29** (1.30 has `SteamClient015`). `SteamFriends014`, `SteamMatchMaking009` and `SteamUtils007` are the same from 1.29 to 1.31. `ISteamApps006` has no `GetLaunchCommandLine` (added later), so the loader reads the command line with `GetCommandLineW`.
+
+### Vtable indices (SDK 1.29 headers; no overloads in these classes)
+
+`ISteamFriends014`:
+
+| # | Method | | # | Method |
+|---|---|---|---|---|
+| 0 | `GetPersonaName()` → `const char*` | | 27 | `ActivateGameOverlayInviteDialog(CSteamID lobby)` |
+| 3 | `GetFriendCount(int flags)` | | 37 | `SetRichPresence(const char* key, const char* value)` → bool |
+| 4 | `GetFriendByIndex(int i, int flags)` → CSteamID | | 38 | `ClearRichPresence()` |
+| 5 | `GetFriendRelationship(CSteamID)` | | 39 | `GetFriendRichPresence(CSteamID, const char* key)` → `const char*` |
+| 6 | `GetFriendPersonaState(CSteamID)` | | 40 | `GetFriendRichPresenceKeyCount(CSteamID)` |
+| 7 | `GetFriendPersonaName(CSteamID)` → `const char*` | | 42 | `RequestFriendRichPresence(CSteamID)` |
+| 8 | `GetFriendGamePlayed(CSteamID, FriendGameInfo_t*)` → bool | | 43 | `InviteUserToGame(CSteamID, const char* connect)` → bool |
+| 22 | `ActivateGameOverlay(const char* dialog)` | | 25 | `ActivateGameOverlayToStore(AppId_t, EOverlayToStoreFlag)` |
+| 23 | `ActivateGameOverlayToUser(const char*, CSteamID)` | | | |
+
+`ISteamMatchmaking009`:
+
+| # | Method | | # | Method |
+|---|---|---|---|---|
+| 13 | `CreateLobby(ELobbyType, int maxMembers)` → `SteamAPICall_t` (`LobbyCreated_t`, 513) | | 20 | `SetLobbyData(CSteamID, const char* key, const char* value)` → bool |
+| 14 | `JoinLobby(CSteamID)` → `SteamAPICall_t` (`LobbyEnter_t`, 504) | | 28 | `RequestLobbyData(CSteamID)` → bool |
+| 15 | `LeaveLobby(CSteamID)` | | 33 | `SetLobbyType(CSteamID, ELobbyType)` |
+| 16 | `InviteUserToLobby(CSteamID lobby, CSteamID user)` → bool | | 34 | `SetLobbyJoinable(CSteamID, bool)` → bool |
+| 17 | `GetNumLobbyMembers(CSteamID)` | | 35 | `GetLobbyOwner(CSteamID)` → CSteamID |
+| 18 | `GetLobbyMemberByIndex(CSteamID, int)` → CSteamID | | 31 / 32 | `SetLobbyMemberLimit` / `GetLobbyMemberLimit` |
+| 19 | `GetLobbyData(CSteamID, const char* key)` → `const char*` | | | |
+
+`ISteamUtils007`: 9 `GetAppID`, 11 `IsAPICallCompleted(SteamAPICall_t, bool* failed)`, 12 `GetAPICallFailureReason`, 13 `GetAPICallResult(SteamAPICall_t, void* result, int size, int expectedCallback, bool* failed)`, 17 `IsOverlayEnabled`. `ISteamUser017`: 2 `GetSteamID` (already in `steam_abi.h`).
+
+Calling notes (MSVC x86, as in `steam_abi.h`): `CSteamID` arguments go by value (8 bytes on the stack). Methods that **return** a `CSteamID` (`GetFriendByIndex`, `GetLobbyMemberByIndex`, `GetLobbyOwner`) use a hidden return pointer, like `GetSteamID`. `SteamAPICall_t` (u64) comes back in `edx:eax`. The game's own calls match these indices: Friends `+0x1C` (7), `+0x0C` (3), `+0x64` (25); Utils `+0x10` (4 `GetIPCountry`), `+0x24` (9), `+0x44` (17); Matchmaking `+0x44` (17), `+0x4C` (19), `+0x70` (28), `+0x80` (32).
+
+`ELobbyType`: 0 Private, 1 FriendsOnly, 2 Public, 3 Invisible. Callback ids: friends base 300, matchmaking base 500. `GameOverlayActivated_t` 331, `GameLobbyJoinRequested_t` 333 (`CSteamID lobby, friend`: 16 bytes), `GameRichPresenceJoinRequested_t` 337 (`CSteamID friend; char connect[256]`: 264 bytes), `LobbyInvite_t` 503, `LobbyEnter_t` 504 (24 bytes with the Windows pack 8), `LobbyDataUpdate_t` 505, `LobbyCreated_t` 513 (`EResult`, `u64 lobby`: 16 bytes). The SDK 1.29 limits are 20 rich presence keys, 64-byte keys and 256-byte values.
+
+### Callbacks and call results in the old DLL
+
+The game's own objects match `steam_abi.h`'s `CallbackBase`:
+
+* **Callback** (game vtables `0xCF87E4` / `0xCF87F0`): `[0]` `Run(void* param, bool ioFailure, SteamAPICall_t)` (`0x682840`, `ret 0x10`), `[1]` `Run(void* param)` (`0x67BD70`), `[2]` `GetCallbackSizeBytes()` (`0x682610` returns 16 for callback 333). Fields: `+0x04 u8 flags`, `+0x08 int id`, then the game's `+0x0C` object and `+0x10` member function. Registered with `SteamAPI_RegisterCallback(cb, id)` (cdecl).
+* **Call result** (`0x7121B0`, the game's `CCallResult::Set`): the same base with `+0x10 u64 hAPICall`, `+0x18` object, `+0x20` member. `SteamAPI_UnregisterCallResult(cb, old)` if one is set, then **`SteamAPI_RegisterCallResult(cb, hAPICall)`** (cdecl, the u64 as two dwords). The SDK's constructor sets `id` (`+0x08`) to the result's callback id (513 for `LobbyCreated_t`, 504 for `LobbyEnter_t`); `GetCallbackSizeBytes` returns that struct's size. `SteamAPI_RunCallbacks` calls `[0]` on the game thread *(inferred: the SDK's `CCallResult::Run` clears its own handle, so the DLL drops the registration after it fires)*.
+
+So call results work like `SteamGameThreadTick`'s callbacks: register on the game thread (the DLL's tables aren't locked) and run inside the game's `SteamAPI_RunCallbacks`. Polling `ISteamUtils007::IsAPICallCompleted` / `GetAPICallResult` from the network thread needs no registration at all *(inferred to be thread-safe like the other interface calls the link makes)*.
+
+### What `re0hd.exe` does with Steam
+
+Callbacks the game registers (all sites of `SteamAPI_RegisterCallback`):
+
+| Id | Struct | Handler | Where |
+|---|---|---|---|
+| 304 | `PersonaStateChange_t` | `0x682750` (counts changes with flag `0x200`) | `0x682240`: an MT Framework Steam lobby helper (vtable `0xCF87FC`, instance `*0xDDCC44`, created by `0x708AF0`) |
+| 1101 | `UserStatsReceived_t` | `0x682770` | `0x682240` |
+| **505** | `LobbyDataUpdate_t` | `0x682700`: for the lobby saved by 333, parses the MT keys (`0x708D40`: `SlotPublicMax`, …) into `+0x248`, sets `+0x3D8`, `+0x3D9` = parse result | `0x682240` |
+| **333** | `GameLobbyJoinRequested_t` | `0x682680`: saves the lobby id (`+0x240`, `+0x3C0`), sets `+0x3D0 = 1`, calls `RequestLobbyData(lobby)` | `0x682240` |
+| 1102, 1103 | `UserStatsStored_t`, `UserAchievementStored_t` | `0x7143E0` | `0x7142D0` (achievements) |
+
+An MT network session (`0x715FA0`, vtable entry `0xCFB888`) reads the lobby helper's join data (`0x682A90`, `0x682D10`) and joins through MT code (`0x7189F0`), or reports error `0x80000052`. Whether any such session exists in RE0 (no online mode) wasn't determined. *(inferred)* It's probably inert, but **a lobby invite accepted in a running game also reaches the game's own handler**, which requests the lobby's data. Our lobby has none of the MT keys.
+
+ISteamFriends calls in the exe: `GetFriendPersonaName` (`0x711E0F`, MT network), `GetFriendCount` (near `0x716158`), `ActivateGameOverlayToStore` (title Store item). **No rich presence calls, no `GameOverlayActivated_t` handler, no `GameRichPresenceJoinRequested_t` handler.** The game doesn't pause for the overlay. The only "pause" it has is the unfocused pause (`sMain +0x64`, checked with `+0x60` by room control and play time), and *(inferred)* the overlay doesn't take window focus. So nothing in the game clashes with our rich presence or callback 337.
+
+### Invites: connect string or lobby?
+
+**Documented** ([ISteamFriends](https://partner.steamgames.com/doc/api/ISteamFriends), [ISteamMatchmaking](https://partner.steamgames.com/doc/api/ISteamMatchmaking), [Matchmaking & Lobbies](https://partner.steamgames.com/doc/features/multiplayer/matchmaking)):
+
+* `SetRichPresence("connect", s)`: "contains the command-line for how a friend can connect to a game. This enables the 'join game' button in the 'view game info' dialog, in the steam friends list right click menu, and on the players Steam community profile." Rich presence "is automatically shared to all friends playing the same game". So `connect` makes the game joinable by **every** friend who sees it.
+* `InviteUserToGame(friend, connectString)`: "Invites a friend … to the current game using a special invite string. If the target user accepts the invite then the pchConnectString gets added to the command-line when launching the game. If the game is already running for that user, then they will receive a `GameRichPresenceJoinRequested_t` callback with the connect string." It fails only for an invalid id, a non-friend or a too-long string. **No lobby and no `connect` key are needed.**
+* `GameRichPresenceJoinRequested_t` (337) is "Called when the user tries to join a game from their friends list or after a user accepts an invite by a friend with InviteUserToGame". `GameLobbyJoinRequested_t` (333) is for lobbies: the game "will be automatically launched with the command line parameter `+connect_lobby <64-bit lobby Steam ID>`" if it isn't running.
+* `ActivateGameOverlayInviteDialog(lobby)` "Activates the Steam Overlay to open the invite dialog. Invitations sent from this dialog will be for the provided lobby": the overlay's friend picker needs a lobby.
+* `k_ELobbyTypePrivate`: "The only way to join the lobby is from an invite." `k_ELobbyTypeFriendsOnly`: "Joinable by friends and invitees".
+* "Be sure your app implements `ISteamApps::GetLaunchCommandLine` so you can disable the popup warning when launched via a command line." That setting is the app's (Capcom's) partner configuration, not something a mod can change. *(inferred)* A guest whose game is launched by an invite may see Steam's launch-options warning first.
+
+**Not documented** (in the pages read): what makes the friends list's own right-click *Invite to Game* entry appear. *(inferred)* It appears when the inviter is in a lobby (the invite is for the lobby, as from the overlay dialog), or when the inviter's rich presence has `connect` (the invite carries the connect string). With neither, a game must offer its own invite UI.
+
+**Recommendation** *(inferred)*:
+
+* **Option A1, no lobby:** a host-side friend picker (`GetFriendCount(k_EFriendFlagImmediate = 4)`, `GetFriendByIndex`, `GetFriendPersonaName`, `GetFriendGamePlayed` for "in RE0"), drawn by the loader. Then `InviteUserToGame(friend, "+biorand_join <host id64> <loader hash>")`, and never set `connect`. This is invite-only: only the invited friend gets the string. Steam doesn't stop someone from typing the string by hand, but the host's link already accepts only the expected SteamID (`peer_steamid`, set from the invite). The guest gets the string in `GetCommandLineW` or callback 337, which nothing in the game handles. The cost: our own picker UI.
+* **Option A2, private lobby:** `CreateLobby(k_ELobbyTypePrivate, 2)`, `SetLobbyData("biorand_coop", "<protocol>/<hash>")`, `ActivateGameOverlayInviteDialog(lobby)` (Steam's own friend picker). The guest gets `+connect_lobby <id>` or callback 333, `JoinLobby`, checks the data and uses `GetLobbyOwner`. The cost: the game's own 333/505 handlers also react (request lobby data, set its join flags; see above). That is harmless only if no MT session reads them, which isn't verified.
+* Either way, put the loader hash in the connect string or the lobby data, so a mismatched guest is refused before it connects (the handshake checks it again).
+
+## Open questions (need the game)
+
+* Does a type-1 box opened during gameplay (room phase 1) draw above the HUD and fade, and does it animate while flag `0x8000` is set?
+* Under flag `0x8000` + the room-control stop + flag `0x10`: do BGM, sound effects, effects and the camera stop? Does anything still advance (the game timer shown in the results, the enemies' AI timers)?
+* Does the friends list show *Invite to Game* for a game that has no lobby and no `connect` key? Is it there with only a private lobby? Does accepting `InviteUserToGame` launch RE0 with the string (and the launch-options warning)?
+* Does the game's MT lobby helper (`*0xDDCC44`) ever start a session that acts on `GameLobbyJoinRequested_t` (`0x715FA0`)?
+* Does the title layout have a disabled animation for the main menu items?
