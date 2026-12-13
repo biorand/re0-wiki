@@ -32,6 +32,15 @@ name=Rebecca                bind=127.0.0.1
                             name=Billy
 ```
 
+**Command line instead of the file.** The loader `dinput8.dll` can also go straight into the Steam install, with the co-op switches in Steam's launch options (or on the command line):
+
+```text
+re0hd.exe --host 0.0.0.0:27350              (host; --host alone = 0.0.0.0:27350)
+re0hd.exe --join 192.168.0.4:27350          (guest: the host's address; :port is optional)
+          --name Ted                        (optional: the name the other player sees)
+```
+
+`--host`/`--join` turn co-op on without `biorand-coop.ini`, and `--join` binds `0.0.0.0`. A value can also follow `=` (`--join=192.168.0.4`). If the file is there too, the switches come after its keys, so they win (role, peer, bind, port, name) and its other keys still apply. Without the switches (and without the file) the game is single-player as usual. The log shows `coop: command line: [coop] role=... (after biorand-coop.ini...)`. Checked on one PC: two instances connected with only the switches, and with the switches overriding an ini's port (`coop` f149ea1, `CoopArgsToIni` in `config.h`).
 **Steam instead of UDP** (not tested yet): add `transport=steam` to both files. On the guest, also add `peer_steamid=<the host's SteamID64>`. The host's log shows its own id as `steam: ready (...); our SteamID is ...`. The host may leave `peer_steamid` out and then accepts the first caller. `steam_api=auto|messages|p2p` and `steam_channel=` are on [[Co-op Network#steam-transport]]. Steam relays the packets, so no port forwarding is needed. Lobbies and invites aren't implemented.
 
 **Playing.**
