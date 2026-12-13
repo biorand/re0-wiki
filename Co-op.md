@@ -48,12 +48,12 @@ name=Rebecca                bind=127.0.0.1
 |---|---|
 | `co-op guest \| 0ms \| spectating until Billy joins \| Rebecca tr07 (here) \| sync ok \| AI:peer 3` | B before the join: round trip, story state, the other player's character and room |
 | `co-op host \| 0ms \| Billy tr07 (here) \| sync ok \| AI:me 3` | A: `(here)` = the other player is in this room. `sync ok` = flags, bags and rooms agree (`desync n` / `(n fixed)` = rooms resynced). `AI:me 3` = this PC runs the room's 3 live enemies (`AI:peer` on the other PC) |
-| `... \| holding for Demo 2`, `skip voted`, `Esc: skip too`, `the host chooses` | A cutscene waits for the other PC, a vote is in, or the host answers a choice |
+| `... \| holding for Demo 2`, `skip voted`, `Esc: skip too`, `the other player chooses` | A cutscene waits for the other PC, a vote is in, or the other player answers a choice (the PC that ran the trigger; in an automatic trigger the room's owner, [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)) |
 | `co-op guest \| connecting \| partner: AI` | Not connected: single-player, with the AI partner |
 
-**What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies, and the leech-form Marcus since [M7](#m7-leech-form-marcus-visible-game-over-split-4)), a game over for both when either player dies (M7), the host deciding script choices, the story splits 1, 2, 3, 4, 9 and 10.
+**What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies, and the leech-form Marcus since [M7](#m7-leech-form-marcus-visible-game-over-split-4)), a game over for both when either player dies (M7), script choices answered once, the story splits 1, 2, 3, 4, 8, 9 and 10, and the countdown timers (the brake's 3:30, the basement's 5:00), which are the host's and show the same time on both PCs ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
 
-**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 5–8 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), a synced brake timer (each PC runs its own), lobbies and invites.
+**Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 5–7 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), lobbies and invites.
 
 ## Summary
 
@@ -1649,6 +1649,122 @@ T2 ran on A only (`trigger tr00 T2 (type 2, Action) runs here`; B: `not replayed
 * The brake timer itself isn't synced (`HostTimer` is still "each PC runs its own").
 * A real split 3 → 4 (the runner's card in tr0a) wasn't played: the flags were set by the bot and the panel solved by memory.
 * The leech-form Marcus's positions differ by a few units on the non-owner (per-piece timers).
+
+### M8: shared countdown timer, split 4's skipped ops, either-character zones, split 8
+
+Checked in game on the Jan 28 2025 `re0hd.exe`, with two instances on one PC: `F:\re0-coop\A` is the host and `F:\re0-coop\B` the guest. Both use `127.0.0.1`, with the bot on both. Branch `t3/coop-m8-shared-timers`, on `coop` `fddca1b`; protocol 4. The harness is `M:\re0-scratch\coop-m8.ps1`. It dot-sources `coop-m7.ps1` and adds `Route-Brake`, `Timers`, `SetTimer`, `TimerLog`, `Zone`, `TeleportTo` and `Examine`. `mem\timer2.ps1` reads both PCs' timers back to back.
+
+#### Shared countdown timer (`TimerSync`, protocol 4)
+
+**The timer.** `TimeAttack` is the brake's 3:30, and the basement's and pl18's 5:00. Its countdown is one f32 in the script manager: `*0xDCBEBC + 0x2C`, 30 ticks a second, −1.0 when stopped. `+0x64` is the mode; mode 1 isn't drawn by the HUD (`0x5BF070`).
+
+Two things count the timer down:
+
+* **Cond 18** (`0x5653C0`, condition table entry `0xD973B0`). It's the T0 of nearly every tr/sh/dm/pl room. At 0 it sets −1.0 and fires T0: `GameOver`, or in sh1e Demo 63 and then `GameOver`.
+* **The up-cut panel** (`0x65D3E0`). At 0 it calls startGameOver at `0x65DD58` in rooms below `0x24`; in other rooms it sets the timer to 1.0.
+
+Before M8 each PC ran its own timer. A menu, a room load or a held event paused only that PC's timer, and either PC could end the game.
+
+**Design.** `TimerSync` is in `story_sync.h`, with its glue in `UpdateTimer` in `story_glue.cpp`.
+
+* **The host's timer is the real one.** The host sends `TimerState` (`0x209`) when the timer starts, stops, changes mode or jumps up, and every 200 ms while it runs.
+* **The guest shows the host's value.** It moves the last state on by the time since it was sent (at most 1 s, plus half the round trip). It snaps to that value when it's more than 4.5 ticks (0.15 s) off or the mode differs, and stops when the host's timer is stopped.
+* **The guest's timer never runs out.** A hook on the condition table swallows its cond 18 and keeps it at 3 ticks or more. `Hook_StartGameOver` refuses the panel's call site `0x65DD58` (`refused, the host's timer decides`). Only the host's T0 ends the game, and the guest gets the game over as `GameOver` (GameOverPolicy, [M7](#game-over-for-both-players-works-no-change-needed)).
+* **The guest's own timer ops.** The guest's `TimeAttack` and `TimeAttackEnd` run on the guest at once and are sent as `TimerOp` (`0x20A`). This covers its own runs and its replays, which can branch away from the host's run by `PlayerCheck` (dm05 T5). The host applies each one as the op would: starting a running timer, or stopping a stopped one, changes nothing. The host acks the op in its next state (`ackOp`). Until the ack (at most 2 s) the guest ignores states, so a state already in flight can't undo a stop.
+* **Menus (found in game).** Cond 18 runs in `cRoomPhaseMain`'s update, which waits while that PC's player is in a message (phase 2), the inventory (5) or the map (11). The host's inventory froze the timer for both players. Now the host's glue counts the timer down itself in those phases, by the frame's delta × 30 / fps (`sMain` `0xE2D904`: `+0x38` fps, `+0x68` delta). In a menu it stops at 0.01 rather than 0.
+
+**Results.**
+
+* **Brake timer** (`Route-Brake`, tr00 T3, 6300 ticks): A 200.55 s and B 200.56 s. The pairs `timer2.ps1` read stayed within these gaps:
+
+  | State | Gap |
+  |---|---|
+  | Both playing | 0.02 s |
+  | Guest in the inventory | 0.18 s |
+  | Host in the inventory, after the fix | 0.04 s |
+
+  The screenshot grabs the windows one after the other, so the HUD's hundredths differ more than the timers do. ![](images/coop/m8-brake-timer-both.jpg) ![](images/coop/m8-timer-host-inventory-runs.jpg)
+* **The guest started the timer** (its own T3 run): its `TimerOp` started the host's timer, with 0 corrections afterwards.
+* **The guest solved the panel** (`upcut.ps1 B 1`): its `TimeAttackEnd` stopped both timers in the same frame. Split 4 then ran with B as the panel PC: Demo 20, the host's tail, Movie 7. ![](images/coop/m8-guest-stopped.jpg)
+* **The host solved the panel**: both timers stopped. The guest's skipped ops are in the next section.
+* **Running out.** A was in tr00 and B in tr01. The host's timer was set to 240 ticks and B's poked to 20. B was put back on the host's value (gap ≤ 0.018 s). At 0 the host's T0 `GameOver` (`0x56F264`) fired, and A logged `timer ran out here`. B got `GameOver from the other player` 16 ms later, and B's own script asked for no game over.
+* **tr00 T3 choice** (*Who will stay behind?*): see [the choice](#a-choice-in-an-automatic-trigger-is-the-room-owners) below. The timers were exactly equal through it.
+
+#### Split 4: the ops the tail skipped before Demo 19 (decided)
+
+The tail of tr00 T2 on the PC that didn't open the panel starts at Demo 19/20, so it skips the ops before it:
+
+| Op | Decision |
+|---|---|
+| `FlagSet 54/108` | Not run: the flag sync brings them |
+| `SetEffectFlag 0/1` (`0x2B`, `0x577C00`, flag `0x412 + n`), `SetBGMFlag 40` (`0x2D`, `0x577DC0`, flag `0x812 + n`, then the BGM refresh `0x643490`), `BgSePause` (`0xF2`, `0x572E70`, game-state bit `0x800`) | **Run on this PC when the direct playback starts** (`RunPreEventOps`, details below) |
+| `PlayerPause` (`0x9E`, `0x56C620`, game-state bits `0x2`/`0x4000`) | Not run: the event's end clears those bits anyway |
+| `UpCutEndDoff` (`0xE5`, `0x571F60`) and `sewait` | Not run: they close the panel and play its sound, and only the other PC has the panel open |
+| `TimeAttackEnd` | Already run by `EndSkippedTimer` (M7). With TimerSync it is also sent as a `TimerOp` |
+
+**Why the audio and effect ops run early.** The flag sync would bring those flags only on the next playable frame, after the demo, so the audio and the effects changed late. The ops write absolute values, the same ones the other PC wrote, so they can't fight the flag sync. The script's `BgSeContinue 1` (`0xF3`, `0x572EF0`) after the door clears bit `0x800` on both PCs.
+
+**How.** `RunPreEventOps` starts the trigger's thread with the original `0x57F800` and places it at each of those ops in turn. The ops are those in the straight run to the event op, from the innermost subroutine's start (or else the trigger's start). For each one it calls the op table's handler, then it frees the thread. Log: `before the direct Demo 19: 4 of the other PC's ops before it ran here too (BGM, background SE, effect flags)`.
+
+**Flags 354/355** (`ParamFlagMB 1, 354, 2` after the up-cut):
+
+* `FlagParamMB n` (`0x20`, `0x5772F0`) saves flags into the script manager's param slot n (`+0x34 + n*2`), and `ParamFlagMB n` (`0x1F`, `0x577220`) writes them back.
+* The save comes before the event op, so only the panel PC filled slot 1, and the tail wrote back a slot it had never filled.
+* Now the tail notes the slots saved in its skipped run. A hook on op `0x1F` skips the tail's `ParamFlagMB` of those slots (`... skipped here: its FlagParamMB ran on the other PC only`), and the other PC's write comes by the flag sync.
+* With the host on the panel, the flag hash was `3EA78F9F9174DC03` on both PCs. The remaining mismatch counts came from warps and room resyncs, not from this op. Both players play in sh1e. ![](images/coop/m8-split4-host-panel-sh1e.jpg)
+
+#### A choice in an automatic trigger is the room owner's
+
+`fddca1b` changed the rule: the PC that ran a trigger answers its choice, and only a replay waits for the other player's answer. In tr00, both PCs ran T3 as their own run in the same frame, just after both players warped in: the host's as a streak repeat, the guest's broadcast. Neither copy was a replay, so both players got *Who will stay behind?*.
+
+**Fix** (`ChoiceAuthority::Decides(replay, automatic, roomOwner)`): in an automatic trigger (PlayerAuto or RoomAuto), the room's owner answers. Actions and Local triggers stay with the PC that ran them.
+
+**Re-test.** The guest showed `the other player chooses` and took the host's answer (1) after 8.8 s. Demo 13 played in sync, and the timers were equal (0.000 s). ![](images/coop/m8-choice-owner.jpg)
+
+#### Partner zones that set a flag: pl0d T7/T8 (flag 269), sh0e T12/T13 (flag 147)
+
+**The triggers.** Each room has a type 4 / type 5 pair on the partner (subject `0x30000`): "the partner is in zone p1" sets the flag, "not in it" clears it. The flags are read by the examine events: pl0d T6, and sh0e T10 (Billy's lift crank).
+
+**Cause.** Both conditions are RoomAuto, so only the room owner (the host here) evaluates them, and there the partner is the other player. The synced flag therefore said whether the *non-owner's* character was in the zone.
+
+**Found in game.** The host stood on the lift (sh0e zone 6) and the guest examined the crank. Flag 147 was 0, and the guest got *The lift looks usable.* ![](images/coop/m8-sh0e-guest-examine-before.jpg)
+
+**Fix.** The examiner needs "my partner is in the zone". The examine's own zone is separate from the pair's, so the examiner itself is never in it, and "either character is in the zone" means the same for whichever player examines.
+
+* On the owner, the hooks on cond 4 (`0x564200`) and cond 5 (`0x564410`) evaluate these triggers for both characters. Both conditions are pure reads of the record's subject (`+0x0C`) and the unit's cached b-zone (`+0x16E0`), so the hook sets the subject for each call and puts it back.
+* Type 4 is true while either character is inside. Type 5 is true while the controlled character is in the room outside the zone and the partner isn't inside.
+* The rows are per room id, including the bgchange variants: sh0e 50, sh2e 82, sh30 84, sh31 85, pl0d 154 and pl1b 168 (`kEitherCharacterZones`).
+
+**After.** Flag 147 was 1 on both PCs, and the guest got *Use the lift?*. Yes played Demo 31 on both. ![](images/coop/m8-sh0e-guest-examine-after.jpg)
+
+**A second bug** (fixed). sh0e T10 plays Demo 31 two gosubs deep. The host's tail got only the innermost caller's frame, so its second `ret` ran the script from its start, into T0 (`Alone`, Demo 63, `GameOver`). `PushCallerFrame` now pushes every gosub frame on the way from the trigger's entry to the event op, outermost first. Log: `its ret goes back to the gosub at 0x... (2 frames)`. On the re-test there was no Demo 63, both players play, the flag hash was `C2CB7680C8230203` on both, and mismatches were 0.
+
+pl0d wasn't checked in game; its rows are unit-tested only.
+
+#### Split 8 (dm05 T5, basement rescue)
+
+**Route.** The Hall save, with flags 10 = 1 and 284 = 196 = 197 = 0. A was warped into dm05. B was left alone in sh00, where sh00 T1 started `TimeAttack 9000, 1` on B (sent to the host as a `TimerOp`), and then the map opened (`EventProcWait 31`). B was then warped into dm05 and teleported into camera zone 0 at world `(1426, 300, 2100)`.
+
+**Result** (final build `ba82a6f`). B's own T5 ran `TimeAttackEnd`, which stopped both timers.
+
+* Each of these ran once per PC: Demo 59, Movie 19, Demo 61, Movie 20, Demo 62 and `TraceOn`.
+* Demo 59 played directly on the host, with the pre-event op `SetBGMFlag 44`, and the tail's `EndSkippedTimer` ran.
+* On B, Demo 59 was held 6 s for the host before it ran.
+* The flag hash was equal on both PCs (`2DCA8CB36E3A07C7`), with mismatches 0. ![](images/coop/m8-split8-final.jpg)
+
+**Two fixes from this run:**
+
+* **The guest's replays forward their timer ops too.** A replay can branch away from the host's run by `PlayerCheck`, as dm05 T5 does.
+* **Log spam.** dm05 T10 restarts every frame, and a thread slot kept the last run's skipped character change. That turned every later `PlayerCheck` around and logged it every frame: 2897 lines in one run. A trigger's new run now forgets the mark (`ForgetSwapped`), and the count is now 0.
+
+#### Known bugs / open
+
+* Inside a menu, the host's menu-counted timer stops at 0.01 and doesn't run out; it runs out when the menu closes.
+* The guest's timer is snapped often while its player is in a menu or the up-cut (counted as corrections). It shows the right value, but the counts are high.
+* Splits 5–7 weren't played. Split 7 is the dm02 70V up-cut puzzle. Splits 5/6 need the Facility Key in sh1d, which [M6c](#m6c-split-10-choice-authority-partner-only-triggers) found isn't reachable by flags. pl0d T7/T8 weren't checked in game.
+* After sh0e's Demo 31, `CharChange2` (KeepOwn) leaves Rebecca on the upper floor; only partly checked.
+* sh1e stays black after split 4 on the Hall save (flag 170, a harness effect: see M7's route).
+* The `TimeAttackEnd` read by `EndSkippedTimer` is still a straight-run read (M7).
 
 ## Open questions (need the game)
 

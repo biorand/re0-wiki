@@ -605,3 +605,23 @@ Static only. Decisions: [[Co-op#unsure-triggers-decoded-static]].
 | `0x5675C0` | Condition type 41: this PC's current scene's room ≠ script manager `+0xAC` (one character in the scene) or `+0xAE` (both) |
 | `0x564410` | Condition type 5: the subject is in this room and not in zone p1 (level-triggered, like type 4 `0x564200`) |
 | `0x577F50` | `SetLocalFlag n, v`: bit n of `*0xDCBEBC + 0x58` |
+
+### Co-op M8, checked in game (Jan 28 2025)
+
+Countdown timer, room phases and the script ops of [[Co-op#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8]].
+
+| Address / Offset | What |
+|---|---|
+| `*0xDCBEBC + 0x2C` / `+0x64` | TimeAttack timer: f32 ticks (30 a second, −1.0 stopped) / mode (1 = not drawn by the HUD `0x5BF070`) |
+| `0xD973B0` | Condition table entry 18 (`0xD97368 + 18*4`) → `0x5653C0`, `cdecl(room, record)` → `al`. Hooked by co-op: the guest swallows its firing |
+| `0x5653C0` | Cond 18 runs in `cRoomPhaseMain`'s update, so the timer doesn't count down while this PC's player is in a message (phase 2), the inventory (5) or the map (11) (in game). Its decrement uses `0xCB49DC` (1.0f), `0xCBDF68` (30.0f) and `sMain`'s fps and delta |
+| `0x65D3E0` | Up-cut panel update: counts the timer down too. At 0, in rooms below `0x24` it calls startGameOver (call site `0x65DD58`), else it sets the timer to 1.0 |
+| `0x5BF070` | HUD timer draw (nothing drawn when mode `+0x64` = 1). `0x5BF1D0` skips it while game-state bit `0x40` is set *(inferred)* |
+| `0xE2D904` | `sMain*`: `+0x38` f32 fps, `+0x68` f32 frame delta (frames) |
+| `0x610E00` | `requestPhase(2)` from the `mes` / `mesSel` ops: a script message is room phase 2 |
+| `0x564200` / `0x564410` | Conditions 4 / 5: pure reads of the record's subject `+0x0C` (`0x10000` any, `0x20000` controlled, `0x30000` partner) and the unit's cached b-zone `+0x16E0`. Co-op evaluates pl0d T7/T8 and sh0e T12/T13 (+ bgchange variants) for both characters by setting `+0x0C` around the call |
+| `0x577220` / `0x5772F0` | Ops `0x1F` `ParamFlagMB n` (param slot n → flags) / `0x20` `FlagParamMB n` (flags → slot at script manager `+0x34 + n*2`) |
+| `0x577C00` / `0x577DC0` | Ops `0x2B` `SetEffectFlag n` (flag `0x412 + n`) / `0x2D` `SetBGMFlag n` (flag `0x812 + n`, then the BGM refresh `0x643490`) |
+| `0x56C620` | Op `0x9E` `PlayerPause` (game-state bits `0x2` / `0x4000`; the event's end clears them) |
+| `0x572E70` / `0x572EF0` | Ops `0xF2` `BgSePause` (sets game-state bit `0x800`) / `0xF3` `BgSeContinue` (clears it) |
+| `0x571F60` | Op `0xE5` `UpCutEndDoff`: closes the up-cut (and sets the scene-display-off bit `0x40`) |

@@ -46,7 +46,7 @@ All integers are little-endian. Structs are written field by field, so there is 
 
 ### Packet header (24 bytes)
 
-**Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
+**Protocol 4** (M8, `t3/coop-m8-shared-timers`): the header is unchanged; it adds `TimerState` `0x209` and `TimerOp` `0x20A`. **Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
 
 ```c
 struct PacketHeader {      // every datagram
@@ -554,7 +554,11 @@ Either player dying ends the game for both. `OnLocalDeath` sends `PlayerDied` an
 
 `SplitDirective` `0x207` (16): `0x00` u32 seq, `0x04` u8 split (0–11, 20 PuzzleTraceOff, 21 CoopGate), `0x05` u8 op (SplitOp), `0x06` u16 room, `0x08` u8 trigger, `0x09` u8 action (CoopAction), `0x0A` u8 Rebecca's role, `0x0B` u8 Billy's role (0 unchanged, 1 Play, 2 Spectate, 3 Wait), `0x0C` u8 phase (1 Apply, 2 State), `0x0D` u8 endsAt (split), `0x0E` u16.
 
-`ChoiceResult` `0x208` (8, M6c): `0x00` u16 room, `0x02` u8 trigger, `0x03` u8 0, `0x04` i32 answer (0–15: the row chosen, 1-based; 0 cancelled). Host → guest only (`ChoiceAuthority`): the host's player answers a script choice, and the guest's copy of the script takes the answer. The guest keeps at most 16 answers, each for 120 s; a disconnect drops them and each PC decides again.
+`ChoiceResult` `0x208` (8, M6c): `0x00` u16 room, `0x02` u8 trigger, `0x03` u8 0, `0x04` i32 answer (0–15: the row chosen, 1-based; 0 cancelled). Sent by the PC whose player answers (`ChoiceAuthority`; M6c: host → guest only). Since `fddca1b` that is the PC that ran the trigger, and only a replay of the other player's run waits for the answer; since M8 a choice in an automatic trigger (PlayerAuto, RoomAuto) is answered by the room's owner, because both PCs can start it as their own run in the same frame (tr00 T3). The other PC's copy of the script takes the answer. The guest keeps at most 16 answers, each for 120 s; a disconnect drops them and each PC decides again.
+
+`TimerState` `0x209` (16, M8, host → guest): `0x00` u32 seq (from 1), `0x04` u32 ackOp (the last `TimerOp` seq applied), `0x08` f32 ticks (−1.0 stopped, else 0..108000), `0x0C` u8 flags (1 running, 2 ticking, 4 expired), `0x0D` u8 mode (`+0x64`), `0x0E` u16 0. Running ⇔ ticks ≥ 0, and a stopped timer isn't ticking. Sent when the host's timer starts, stops, changes mode or jumps up, and every 200 ms while it runs. The guest drops a state older than the last one, and follows none until its last op is acked (at most 2 s). See [[Co-op#shared-countdown-timer-timersync-protocol-4]].
+
+`TimerOp` `0x20A` (12, M8, guest → host): `0x00` u32 seq (from 1), `0x04` u8 kind (1 Start, 2 End), `0x05` u8 mode, `0x06` u16 0, `0x08` i32 ticks (Start: 1..108000; End: 0, mode 0). A `TimeAttack` / `TimeAttackEnd` the guest's script ran (its own run or a replay). The host applies it as the op would (a Start only when its timer is stopped), and acks it with `ackOp`. A seq at or below the last one is ignored.
 
 A message is refused if it is truncated, padded, has a non-finite float, a bad room, kind, player, role or action, or a zero seq/serial.
 
