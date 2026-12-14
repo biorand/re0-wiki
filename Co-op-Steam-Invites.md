@@ -313,6 +313,8 @@ Addresses: [Executable](Executable#co-op-176-m19-closing-the-sessions-end-load-g
 * New Game: A voted first (", skip voted"), B second; both rooms played 2.4 s after the captions opened.
 * Solo Load Game: the caption played its full 9.1 s and the skip input did nothing, as before.
 
+**Mid-game join (follow-up, `t3/coop-join-caption` 2a506b0).** A guest joining a game in progress (it loads the host's record while the host is frozen for it, `JoinHold` pending) closes its start caption as soon as the room start opens it (hook at `0x60EA2F`), with no vote (`SkipJoinCaption`, `caption_sync.h`). The host's freeze went from 11.53 / 11.55 s to 3.56 / 3.52 s (`Join-Freeze`). A New Game together still skips only by both votes, and solo is unchanged.
+
 #### Cycle times
 
 | Cycle | Time | Note |
