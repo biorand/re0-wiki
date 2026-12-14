@@ -2,7 +2,7 @@
 
 Research for joining a co-op game through a Steam invite ([Co-op](Co-op), [Co-op Network](Co-op-Network)). The host invites a friend; the friend's game either starts with a connect string or gets a join callback; the guest's title menu is locked while the link is up; a host already in a game freezes behind the game's own status box while its game is sent to the guest; a guest already in a game gets a Yes/No box first.
 
-**Status: built (#176, branch `t3/coop-steam-invite`) and tested in game over UDP on one PC.** Sections 1-4 below are the static research it started from; [Implementation](#implementation-176) is what was built and what the game showed. The two-account Steam cases are untested: see the [checklist](#two-account-checklist-untested). Research sources: the Jan 28 2025 `re0hd.exe` (packed SHA-256 `67418c3a…bc14b`, unpacked with Steamless 3.1.0.5, Ghidra 12.2 headless and capstone scripts), the game's `steam_api.dll` (FileVersion `02.19.34.93`), the message archives `nativePC\arc\message\msg_<lang>.arc`, the public Steamworks SDK 1.29 headers (`isteamfriends.h`, `isteammatchmaking.h`, `isteamutils.h`, `steam_api.h` from the [rlabrecque/SteamworksSDK](https://github.com/rlabrecque/SteamworksSDK) mirror) and the Steamworks documentation pages read in Dec 2026. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
+**Status: built (#176, branch `t3/coop-steam-invite`; inviting from the friends list and the invite dialog on `t3/coop-invite-dialog`) and tested in game over UDP on one PC.** How a friend gets invited: [Inviting](#inviting-the-friends-list-and-the-invite-dialog). Sections 1-4 below are the static research it started from; [Implementation](#implementation-176) is what was built and what the game showed. The two-account Steam cases are untested: see the [checklist](#two-account-checklist-untested). Research sources: the Jan 28 2025 `re0hd.exe` (packed SHA-256 `67418c3a…bc14b`, unpacked with Steamless 3.1.0.5, Ghidra 12.2 headless and capstone scripts), the game's `steam_api.dll` (FileVersion `02.19.34.93`), the message archives `nativePC\arc\message\msg_<lang>.arc`, the public Steamworks SDK 1.29 headers (`isteamfriends.h`, `isteammatchmaking.h`, `isteamutils.h`, `steam_api.h` from the [rlabrecque/SteamworksSDK](https://github.com/rlabrecque/SteamworksSDK) mirror) and the Steamworks documentation pages read in Dec 2026. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
 
 ## Summary
 
@@ -16,7 +16,7 @@ Research for joining a co-op game through a Steam invite ([Co-op](Co-op), [Co-op
 | Freezing | The game already has a full freeze, used by the "profile changed" error (`sAccountManager`, `0x4021E0`). Game-state flag `0x8000` makes `sGamePause` turn on pause mode 3, which stops every move line except 30. `sAccountManager +0x28 == 2` makes `sRoomControl::move` skip the room phase (scripts, triggers, the TimeAttack countdown). Play time stops on game-state flag `0x10`. The pause menu is a different mode (6), and it stops play time and room control too. |
 | Title menu | Main menu = title state 0x20 (`0x5ED690`). Cursor `+0x288`: 0 Load Game → state 0x23, 1 New Game → state 0x21. Refusing them is a check in the title update hook, which co-op already has. The attract movies start when the 15 s idle timer of state 7 (*Press any key*) runs out (cTimer at `title +0x28C`). Its own pause bit (`title +0x29C` bit `0x4`) stops it. Greying the items out is not solved. |
 | Steam | The DLL matches SDK 1.29: `SteamFriends014`, `SteamMatchMaking009`, `SteamUtils007`. The vtable indices are in the tables below. Call results use the same `CCallbackBase` as callbacks; the game itself does this (`0x7121B0`). **The game registers `GameLobbyJoinRequested_t` (333) and `LobbyDataUpdate_t` (505) itself** (an MT Framework lobby helper). It doesn't register `GameRichPresenceJoinRequested_t` (337) or `GameOverlayActivated_t` (331), and doesn't set rich presence. |
-| Invite-only | **Documented:** `InviteUserToGame(friend, connect)` needs neither a lobby nor the `connect` key, and the friend gets the string on the command line or in callback 337. The `connect` rich presence key enables *Join Game* for **every** friend. A `k_ELobbyTypePrivate` lobby can only be joined by invite. **Not documented:** what makes the friends list's own *Invite to Game* entry appear. *(inferred)* Steam shows it when the inviter is in a lobby (it invites to the lobby) or has `connect` set. Recommendation: no `connect` key; either our own friend picker + `InviteUserToGame`, or a private lobby + `ActivateGameOverlayInviteDialog`. See [Invites](#invites-connect-string-or-lobby). |
+| Invite-only (updated) | **Seen in Steam's own UI** ([Inviting](#inviting-the-friends-list-and-the-invite-dialog)): the friends list offers a game invite only for a persona lobby, `connect_private` or `connect`; a private lobby alone gets none. We set `connect_private` (*Invite to Play*, invite-only), never `connect`. The original research: **Documented:** `InviteUserToGame(friend, connect)` needs neither a lobby nor the `connect` key, and the friend gets the string on the command line or in callback 337. The `connect` rich presence key enables *Join Game* for **every** friend. A `k_ELobbyTypePrivate` lobby can only be joined by invite. **Not documented:** what makes the friends list's own *Invite to Game* entry appear. *(inferred)* Steam shows it when the inviter is in a lobby (it invites to the lobby) or has `connect` set. Recommendation: no `connect` key; either our own friend picker + `InviteUserToGame`, or a private lobby + `ActivateGameOverlayInviteDialog`. See [Invites](#invites-connect-string-or-lobby). |
 
 ## Implementation (#176)
 
@@ -32,17 +32,73 @@ A `biorand-coop.ini` without `role=` (and no `--host` / `--join`) turns invites 
 | `lobby` | `steam` | `steam`: a private Steam lobby. `local`: tests on one PC (files in `lobby_dir`, UDP on 127.0.0.1, bot CoopTest 9 stands in for an invite) |
 | `lobby_dir` | `%TEMP%\biorand-coop-lobbies` | `local` only |
 | `lobby_port` | `27350` | `local` only: the UDP port a host listens on |
+| `invite_key` | `F6` | the key that opens Steam's invite dialog: `F1`-`F24`, a virtual-key code (`0x75`, `117`) or `0` for none |
+| `lobby_invite_only` | `0` | `local` only: `1` = entering needs a lobby invite, like a private Steam lobby (tests the knock) |
+| `invite_presence` | `1` | `0` (tests): never write rich presence (`connect_private`, `biorand_knock`). A second game on the same Steam account would otherwise overwrite or clear the first one's |
 
 ### Flow
 
 1. **Every player** opens a private lobby of two at start (`CreateLobby(k_ELobbyTypePrivate = 0, 2)`), the inviter's own. It waits for `ISteamUser::BLoggedOn` (checked once a second): an offline client answers `EResult 3` at once. Lobby data: `biorand_coop=1`, `host=<SteamID64>`, `loader=<LoaderVersionText, dll-xxxxxxxx>`, `protocol=7`. The log reads the data back once (`read back: marker 1, host us, loader ours, protocol 7; owner us, members 1 of 2`). Never public or friends-visible.
-2. **Inviting**: Steam's own *Invite to Game* (the friends list, or the overlay; `InviteOpenOverlay` calls `ActivateGameOverlayInviteDialog(lobby)`, not yet on a menu).
-3. **The friend accepts**: with the game closed, Steam starts it with `+connect_lobby <id>` (parsed from `GetCommandLineW` at start); with it running, callback 333 `GameLobbyJoinRequested_t` arrives. The loader registers its own `CallbackBase` for 333 on the game thread and **replaces the game's handler** `0x682680` (bytes `56 8B 74 24 08` checked) with a `jmp`, so the game's MT lobby helper doesn't act on it. The same request twice within 5 s is ignored.
-4. **The guest** enters the lobby (`JoinLobby`, `LobbyEnter_t`, response 1 = ok, 4 = full) and checks the data: the marker, then `loader` equal to its own (else the box *Can't join … your BioRand loader is a different version*, member state `mismatch`, and it leaves; nothing connects), then `protocol`. A guest in its own game first gets the Yes/No (below). Then it sets the member data `biorand_state=joining` and arms the network as guest with `peer_steamid` = the lobby's `host`.
+2. **Inviting**: the friends list's *Invite to Play* (our rich presence `connect_private`), or Steam's invite dialog (F6 / the F5 menu). See [Inviting](#inviting-the-friends-list-and-the-invite-dialog).
+3. **The friend accepts**: with the game closed, Steam starts it with `+connect_lobby <id>` (parsed from `GetCommandLineW` at start; *Invite to Play* puts our `connect_private` string, the same text, on the command line); with it running, callback 333 `GameLobbyJoinRequested_t` (a lobby invite) or 337 `GameRichPresenceJoinRequested_t` (*Invite to Play*: its connect string goes through the same parser) arrives. The loader registers its own `CallbackBase` for 333 on the game thread and **replaces the game's handler** `0x682680` (bytes `56 8B 74 24 08` checked) with a `jmp`, so the game's MT lobby helper doesn't act on it. The same request twice within 5 s is ignored.
+4. **The guest** enters the lobby (`JoinLobby`, `LobbyEnter_t`, response 1 = ok, 4 = full; any other answer, such as 3 *not allowed* for a private lobby without a lobby invite, starts the [knock](#the-knock-a-private-lobby-needs-a-lobby-invite)) and checks the data: the marker, then `loader` equal to its own (else the box *Can't join … your BioRand loader is a different version*, member state `mismatch`, and it leaves; nothing connects), then `protocol`. A guest in its own game first gets the Yes/No (below). Then it sets the member data `biorand_state=joining` and arms the network as guest with `peer_steamid` = the lobby's `host`.
 5. **The host** polls the members every 500 ms. A member in state `joining` arms its network as host; `declined` / `mismatch` / `busy` show a box and nothing starts.
 6. **Going live**: when the connection is up, `GoLiveRuntimeSession` puts in the co-op hooks (`InstallGameHooks`, `EnsureCoopRoomHooks`) and the role is fixed for the rest of the process. A later invite with the same role restarts only the network (seen: a guest whose host quit took a new host's invite).
 
 Member data `biorand_state`: `joining`, `declined`, `mismatch`, `busy`.
+
+### Inviting: the friends list and the invite dialog
+
+**What Steam shows.** With only our private lobby, right-clicking a friend showed *Watch Game*, *Community Hub* and *Invite to Watch*: no game invite (seen with the private lobby open, `members 1 of 2`). Steam's own friends UI (`Steam\steamui\sp.js`, the friend context menu and the chat member list, Steam client of Nov 2026) decides it like this, for the inviter's own persona while it plays a game (`m_unGamePlayedAppID` ≠ 0):
+
+| Inviter has | Friends-list entry | Sends | Other friends see |
+|---|---|---|---|
+| `persona.m_game_lobby_id` ≠ `"0"` (a lobby Steam advertises in the persona: friends-only or public; **not** set for our private lobby) | *Invite to Lobby* | `InviteToLobby` → the friend gets 333 / `+connect_lobby` | *Join Game* for every friend |
+| `SteamClient.WebChat.GetPrivateConnectString(appid)` non-empty = rich presence **`connect_private`** | *Invite to Play* | `InviteToGame(friend, that string)` → the friend gets 337 / the string on the command line | nothing (*Join Game* and *View Game Info* come from `connect`, `HasRichPresenceForViewGameInfo`) |
+| `persona.connect_string` = rich presence **`connect`** | *Invite to Play* | the same | *Join Game* for **every** friend (also on the profile and in *View Game Info*), as documented |
+
+The overlay's friends list (Shift+Tab) is the same web UI, so it shows the same (the user saw no invite there either). Steam's invite dialog (`ActivateGameOverlayInviteDialog(lobby)`) is different: it always lists friends and sends **lobby** invites for the given lobby.
+
+**The trade-off (not enabled):** `connect` or a friends-only lobby would add *Invite to Game* / *Join Game* without any rich presence trick, but then **any** friend could join without being invited. Neither is set. `connect_private` gives the same *Invite to Play* entry and shows nothing to the other friends; the only thing it gives up is that a friend whose own (modded) client reads our rich presence could learn the lobby id, and still only gets in as a friend through the knock below.
+
+**What the loader does:**
+
+| | How | Log |
+|---|---|---|
+| *Invite to Play* | rich presence `connect_private = "+connect_lobby <our lobby id64>"` (the same text as Steam's own lobby invites, so a cold start and callback 337 both parse it) while a friend can join: our lobby is open, nobody is connected or connecting, and this game isn't joining or the guest of another. Deleted (`SetRichPresence(key, "")`) otherwise, set again when the slot frees. Steam drops it when the game quits | `rich presence connect_private = +connect_lobby #xxxx …: SetRichPresence true; read back: the same` |
+| Callback 337 | `GameRichPresenceJoinRequested_t` (`CSteamID friend; char connect[256]`, 264 bytes) registered next to 333; the game has no handler for it | `join request from Steam (callback 337, Invite to Play)` |
+| The invite dialog | key `invite_key` (default **F6**: the game binds no F key, F5 is the debug menu) or the F5 menu's *Co-op: invite a Steam friend (F6)* (shown when invites are on). Checks, in order: invites off by an ini session (`role=`) or `invites=0`, connected, joining, a guest, `lobby=local`, Steam not up, not logged on, lobby not open, `IsOverlayEnabled` false; else `ActivateGameOverlayInviteDialog(our lobby)`. Either way a status box for 3-5 s (below). One request a second at most | `Steam's invite dialog (F6): ActivateGameOverlayInviteDialog(our lobby #xxxx) called …` or `… not opened: <why>` |
+| Whether the overlay opened | `GameOverlayActivated_t` (331, `{u8 active}`) registered by us (the game has none) | `the Steam overlay opened (GameOverlayActivated_t, 31 ms after we asked …)`, or `no GameOverlayActivated_t within 3 s …` |
+
+Invite dialog boxes (group `0x11`, the rotating ids; `Box::Invite`):
+
+| Why | Text |
+|---|---|
+| opened | Steam invite: pick a friend / in the Steam overlay. |
+| ini session | Steam invites are off: / biorand-coop.ini sets up the game (role=). |
+| `invites=0` | Steam invites are off / (invites=0 in biorand-coop.ini). |
+| connected | You are already in a co-op game. |
+| joining | Steam invite: you are joining / a friend's game. |
+| a guest | Steam invite: you joined a friend's game. / Restart the game to invite friends. |
+| `lobby=local` | Steam invite: not with lobby=local / (the test lobby on this PC). |
+| Steam not up | Steam invite: Steam isn't running. |
+| offline | Steam invite: Steam is offline. / Invites need Steam to be online. |
+| lobby not open | Steam invite: your lobby isn't open yet. / Try again in a few seconds. |
+| overlay off | Steam invite: the Steam overlay isn't on. / Turn it on in Steam (Settings, In Game) / and restart the game. |
+
+#### The knock: a private lobby needs a lobby invite
+
+*Invite to Play* sends no lobby invite, and `k_ELobbyTypePrivate` is documented as "the only way to join the lobby is from an invite". So a guest that isn't let in (`LobbyEnter_t` response other than 1 and 4, e.g. 3 *not allowed*) **knocks**: its own rich presence `biorand_knock = <lobby id64>` (rich presence reaches friends in the same game), and `JoinLobby` again every 2 s for up to 30 s, then *Couldn't join*. The host, while a friend can join, reads each friend's `biorand_knock` once a second (`GetFriendCount(4)`, `GetFriendByIndex`, `GetFriendRichPresence`); a friend whose knock names its lobby gets `InviteUserToLobby(lobby, friend)` (at most once in 10 s each), and the guest's next try gets in. The knock is deleted once the guest is in or gives up. Pure logic: `GuestJoin` (`EnterResponse`, `Knocking`), `BuildKnock` / `KnockMatches` (`coop_invite_test`).
+
+Logs: guest `not let in (a private lobby needs a lobby invite): knocking …`, `rich presence biorand_knock = lobby #xxxx: SetRichPresence true`; host `friend #xxxx knocked on our lobby #yyyy: InviteUserToLobby true`.
+
+Whether Steam really refuses a private lobby to someone without a lobby invite wasn't seen (it needs two accounts); either way the guest gets in: at once, or after the knock.
+
+#### Seen
+
+* **One PC, UDP** (`lobby=local`, A and B bot-driven): the plain join is unchanged (live 0.3 s after the request). With `lobby_invite_only=1`: B refused (response 3), knock written, A's lobby invite 0.6 s later, B in on its next try, live **2.3 s** after the first refusal. The dialog asked for (bot CoopTest 13) showed *not with lobby=local* over the logos, and *You are already in a co-op game.* while connected (`box 13`).
+* **Steam, one account** (instance A, with `invite_presence=0` so the user's own game's rich presence on the same account stays untouched): Steam up and logged on, private lobby open (data 4/4 read back), callbacks 333, 337 and 331 registered. `ActivateGameOverlayInviteDialog` opened Steam's **"Choose Friend to Invite"** dialog (`GameOverlayActivated_t` 31 ms later; nothing was picked or sent).
+* Not seen: `connect_private` written by a real game and the friends list's *Invite to Play* (the user checks it), accepting it (337 / cold start), the knock against Steam, two accounts.
 
 ### The guest at the title while linked
 
@@ -127,9 +183,11 @@ SteamIDs are logged as `#xxxx` (an FNV hash), Steam names not at all (`<name>`),
 | 10 | answer the open Yes/No (`i1` 1 Yes, 2 No) |
 | 11 | a New Game at once from an idle title, difficulty `i1` |
 | 12 | the join freeze by itself (`i1` 1 on, 0 off) |
+| 13 | Steam's invite dialog, exactly as F6 asks for it (opens it or shows why not) |
 | `BiorandDebugState` v2 (0x100 bytes) | `+0xE0` invite stage, `+0xE4` runtime session (0 none, 1 armed, 2 live), `+0xE8` frozen, `+0xEC` freeze serial, `+0xF0` u64 own lobby, `+0xF8` invites on, `+0xFC` box; `re0-inspect coop` shows them |
 | `lobby=local` | lobby `lobby-<id>.ini` (data, `pid`) and members `lobby-<id>-member-<id>.ini` in `lobby_dir`; a dead pid's files are ignored; lobby id `0x0186000000000000 \| pid`, self id `0x0110000100000000 \| pid` |
-| `tools/coop-test.ps1` | `Set-InviteInis` / `Restore-InviteInis`, `Start-Dormant`, `Invite`, `Answer`, `InviteState`, `Solo-NewGame2`, `TitlePick`, `Title-Continue`, `TitleTimer`, `Rejoin-B`, `JoinSkew`, `AudioPeak`, `ScreenMotion`, `TestFreeze` |
+| `lobby_invite_only=1` | a local lobby that needs a lobby invite: `lobby-<id>-knock-<player>.ini` (the guest's knock), `lobby-<id>-invited-<player>.ini` (the host's lobby invite) |
+| `tools/coop-test.ps1` | `Set-InviteInis [-Extra "lobby_invite_only=1"]` / `Restore-InviteInis`, `InviteDialog`, `Start-Dormant`, `Invite`, `Answer`, `InviteState`, `Solo-NewGame2`, `TitlePick`, `Title-Continue`, `TitleTimer`, `Rejoin-B`, `JoinSkew`, `AudioPeak`, `ScreenMotion`, `TestFreeze` |
 
 Cycle times: mid-game join 51.5 s → 33.7 s (a New Game by CoopTest 11 instead of the menu keys); both players in their own games 32 s → 20 s (`Solo-NewGame2`); another join with the host playing on 19 s (`Rejoin-B`).
 
@@ -139,10 +197,11 @@ The test instance started Steam (`Steam is up (app 339340, overlay enabled …)`
 
 ### Two-account checklist (untested)
 
-Two Steam accounts that are friends, both with this loader and a `biorand-coop.ini` holding only `[coop]` (or nothing but invite keys). Check each log for `invite:` lines.
+Two Steam accounts that are friends, both with this loader (`t3/coop-invite-dialog` or later) and a `biorand-coop.ini` holding only `[coop]` (or nothing but invite keys). Check each log for `invite:` lines.
 
-1. Both start: each log shows `our private lobby #xxxx is open: data 4/4 set; read back: marker 1, host us, loader ours, protocol 7; owner us, members 1 of 2`.
-2. Host: Shift+Tab → Friends → the friend → *Invite to Game*. Does the entry exist with only a private lobby? Does the friend get the invite?
+1. Both start: each log shows `our private lobby #xxxx is open: data 4/4 set; read back: marker 1, host us, loader ours, protocol 7; owner us, members 1 of 2`, then `rich presence connect_private = +connect_lobby #xxxx …: SetRichPresence true; read back: the same`.
+2. Host: Steam friends list → right-click the friend (in RE0) → ***Invite to Play***. It should be there now; the friend should **not** see *Join Game* on the host. Or press **F6** in game (or F5 → *Co-op: invite a Steam friend (F6)*): Steam's *Choose Friend to Invite* opens; pick the friend (this sends a lobby invite, so no knock is needed).
+2a. After *Invite to Play* the guest's log shows `join request from Steam (callback 337, Invite to Play)` (game running) or `started by an accepted invite` (cold start), then either `entered lobby #xxxx: ok (response 1)` or `failed (response 3)` → `knocking` → host `friend #xxxx knocked … InviteUserToLobby true` → guest `entered … ok`. Note which one: it settles whether Steam enforces private lobbies.
 3. **Friend's game closed**: accept. Does Steam start RE0 with `+connect_lobby` (log: `started by an accepted invite`), and does a launch-options warning appear? The friend should see *Joining game...*, then follow the host.
 4. **Friend at the title**: accept. Live at once; New Game / Load Game refused with the fail sound; no attract demo; the host's New Game or Load Game is followed.
 5. **Friend in a game**: accept. The Yes/No; No → the host sees *<name> didn't join*; invite again, Yes → the friend's game goes to the title and loads the host's; both resume together.
@@ -157,7 +216,8 @@ Two Steam accounts that are friends, both with this loader and a `biorand-coop.i
 * The menu items aren't greyed out.
 * The sound goes on during the freeze (as in the inventory).
 * The guest's load is the game's own ~10 s, during which the host is frozen.
-* Not tested: Steam's *Invite to Game* for a private lobby, the overlay invite dialog, two accounts, languages other than English.
+* Not tested: the friends list's *Invite to Play* from `connect_private` (Steam's code says it should show), accepting it, the knock against Steam, two accounts, languages other than English. The overlay invite dialog opens (seen on one account).
+* The friends list offers *Invite to Play*, not *Join Game*, by design: a friend can't join without being invited.
 
 ## 1. The status box (`sDialog` / `uGUIDialog`)
 
@@ -341,7 +401,7 @@ Interface strings: `SteamClient014`, `SteamUser017`, `SteamFriends014`, `SteamUt
 
 | # | Method | | # | Method |
 |---|---|---|---|---|
-| 0 | `GetPersonaName()` → `const char*` | | 27 | `ActivateGameOverlayInviteDialog(CSteamID lobby)` |
+| 0 | `GetPersonaName()` → `const char*` | | 27 | `ActivateGameOverlayInviteDialog(CSteamID lobby)` (used: F6) |
 | 3 | `GetFriendCount(int flags)` | | 37 | `SetRichPresence(const char* key, const char* value)` → bool |
 | 4 | `GetFriendByIndex(int i, int flags)` → CSteamID | | 38 | `ClearRichPresence()` |
 | 5 | `GetFriendRelationship(CSteamID)` | | 39 | `GetFriendRichPresence(CSteamID, const char* key)` → `const char*` |
@@ -350,6 +410,8 @@ Interface strings: `SteamClient014`, `SteamUser017`, `SteamFriends014`, `SteamUt
 | 8 | `GetFriendGamePlayed(CSteamID, FriendGameInfo_t*)` → bool | | 43 | `InviteUserToGame(CSteamID, const char* connect)` → bool |
 | 22 | `ActivateGameOverlay(const char* dialog)` | | 25 | `ActivateGameOverlayToStore(AppId_t, EOverlayToStoreFlag)` |
 | 23 | `ActivateGameOverlayToUser(const char*, CSteamID)` | | | |
+
+Checked again against the SDK 1.29a header (rlabrecque mirror, commit `279af318`): `ISteamFriends` has no `#if` and no overloads; 3 `GetFriendCount`, 4 `GetFriendByIndex` (hidden return pointer), 27 `ActivateGameOverlayInviteDialog`, 37 `SetRichPresence`, 39 `GetFriendRichPresence`, 43 `InviteUserToGame`; `ISteamMatchmaking` 16 `InviteUserToLobby`. `GameOverlayActivated_t` = `{u8 m_bActive}`, `GameRichPresenceJoinRequested_t` = `{CSteamID; char[256]}`. The loader uses 3, 4, 7, 27, 37, 39 and Matchmaking 13-25, 28, 31-35.
 
 `ISteamMatchmaking009`:
 
@@ -405,7 +467,7 @@ ISteamFriends calls in the exe: `GetFriendPersonaName` (`0x711E0F`, MT network),
 * `k_ELobbyTypePrivate`: "The only way to join the lobby is from an invite." `k_ELobbyTypeFriendsOnly`: "Joinable by friends and invitees".
 * "Be sure your app implements `ISteamApps::GetLaunchCommandLine` so you can disable the popup warning when launched via a command line." That setting is the app's (Capcom's) partner configuration, not something a mod can change. *(inferred)* A guest whose game is launched by an invite may see Steam's launch-options warning first.
 
-**Not documented** (in the pages read): what makes the friends list's own right-click *Invite to Game* entry appear. *(inferred)* It appears when the inviter is in a lobby (the invite is for the lobby, as from the overlay dialog), or when the inviter's rich presence has `connect` (the invite carries the connect string). With neither, a game must offer its own invite UI.
+**Not documented** (in the pages read): what makes the friends list's own right-click invite entry appear. **Answered from Steam's client code** ([Inviting](#inviting-the-friends-list-and-the-invite-dialog)): a lobby Steam puts in the persona (not a private one), `connect_private` or `connect`. The old inference (any lobby) was wrong for private lobbies.
 
 **Recommendation** *(inferred)*:
 
@@ -419,6 +481,6 @@ Answered in game (see [Implementation](#implementation-176)): the box draws duri
 
 * Does a type-1 box opened during gameplay (room phase 1) draw above the HUD and fade, and does it animate while flag `0x8000` is set?
 * Under flag `0x8000` + the room-control stop + flag `0x10`: do BGM, sound effects, effects and the camera stop? Does anything still advance (the game timer shown in the results, the enemies' AI timers)?
-* Does the friends list show *Invite to Game* for a game that has no lobby and no `connect` key? Is it there with only a private lobby? Does accepting `InviteUserToGame` launch RE0 with the string (and the launch-options warning)?
+* ~~Does the friends list show *Invite to Game* with only a private lobby?~~ No (seen); `connect_private` gives *Invite to Play* ([Inviting](#inviting-the-friends-list-and-the-invite-dialog)). Still open: does accepting it launch RE0 with the string (and the launch-options warning)? Does Steam refuse a private lobby without a lobby invite (response 3)?
 * Does the game's MT lobby helper (`*0xDDCC44`) ever start a session that acts on `GameLobbyJoinRequested_t` (`0x715FA0`)?
 * Does the title layout have a disabled animation for the main menu items?
