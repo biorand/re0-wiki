@@ -277,7 +277,7 @@ Where `Flag 48 = 1` and `TraceOff` splits characters voluntarily, items/progress
 
 ## 8. Co-op policy
 
-Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC per character. Each player keeps their own character, so every op that changes who is in play needs a co-op version. The table below is `SplitTable()` in `src/loader/src/coop/story_sync.h`, generated from the code, and the code is the source to revise. The mechanism is in [[Co-op Network#story-sync-design]].
+Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC per character. Each player keeps their own character, so every op that changes who is in play needs a co-op version. The table below is `SplitTable()` in `src/loader/src/enhanced/coop/story_sync.h`, generated from the code, and the code is the source to revise. The mechanism is in [[Co-op Network#story-sync-design]].
 
 * **Action**: what co-op does instead of the op. KeepOwn skips a character switch. Skip drops partner AI ops. PullOther warps the other player in (`SubMove`). BothPresent answers `SubAreaCheck` / `TraceCheck` with "both players are in this room". SpectateBegin / SpectateEnd take a character out of play and put it back. HostTimer: the timer is the host's (`TimerSync`, [Co-op M8](Co-op#shared-countdown-timer-timersync-protocol-4)); the guest's timer shows the host's and never runs out, and the guest's own `TimeAttack` / `TimeAttackEnd` are sent to the host. EndBoth ends the game on both PCs.
 * **Rebecca / Billy**: the role after the op. Play, Spectate (the character is out of play and its player watches the other one) or Wait (the character stays where the story leaves it). Empty = unchanged.

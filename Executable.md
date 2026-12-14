@@ -492,7 +492,7 @@ Static only (#139 M2, M5, M6). Details: [[Co-op#shared-state-static]], [[Co-op#e
 
 ### Co-op, checked in game (Jan 28 2025)
 
-Used by the co-op loader spike (`src/loader/src/coop/coop.cpp`). Results: [[Co-op#in-game-results-jan-28-2025]].
+Used by the co-op loader spike (`src/loader/src/enhanced/coop/coop.cpp`). Results: [[Co-op#in-game-results-jan-28-2025]].
 
 | Address / Offset | What |
 |---|---|
@@ -516,7 +516,7 @@ Used by the co-op loader spike (`src/loader/src/coop/coop.cpp`). Results: [[Co-o
 
 ### Co-op M1, checked in game (Jan 28 2025)
 
-Used by the networked puppet (`src/loader/src/coop/coop.cpp`, `partner=network`). Results: [[Co-op#m1-networked-puppets]].
+Used by the networked puppet (`src/loader/src/enhanced/coop/coop.cpp`, `partner=network`). Results: [[Co-op#m1-networked-puppets]].
 
 | Address / Offset | What |
 |---|---|
@@ -532,7 +532,7 @@ Used by the networked puppet (`src/loader/src/coop/coop.cpp`, `partner=network`)
 
 ### Co-op M2, checked in game (Jan 28 2025)
 
-Used by the shared-state glue (`src/loader/src/coop/sync_glue.cpp`). Results: [[Co-op#m2-shared-state]].
+Used by the shared-state glue (`src/loader/src/enhanced/coop/sync_glue.cpp`). Results: [[Co-op#m2-shared-state]].
 
 | Address / Offset | What |
 |---|---|
@@ -559,7 +559,7 @@ Used by the shared-state glue (`src/loader/src/coop/sync_glue.cpp`). Results: [[
 
 ### Co-op M5, checked in game (Jan 28 2025)
 
-Used by the enemy glue (`src/loader/src/coop/enemy_glue.cpp`). Results: [[Co-op#m5-enemies]].
+Used by the enemy glue (`src/loader/src/enhanced/coop/enemy_glue.cpp`). Results: [[Co-op#m5-enemies]].
 
 | Address / Offset | What |
 |---|---|
@@ -579,7 +579,7 @@ Used by the enemy glue (`src/loader/src/coop/enemy_glue.cpp`). Results: [[Co-op#
 
 ### Co-op M6, checked in game (Jan 28 2025)
 
-Used by the story glue (`src/loader/src/coop/story_glue.cpp`). Results: [[Co-op#m6-story]].
+Used by the story glue (`src/loader/src/enhanced/coop/story_glue.cpp`). Results: [[Co-op#m6-story]].
 
 | Address / Offset | What |
 |---|---|

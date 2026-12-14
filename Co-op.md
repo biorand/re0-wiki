@@ -1184,7 +1184,7 @@ Fields: room (from unit `+0xFF4` scene `+0x0C`), `pos` `+0x40`, yaw from the qua
 
 ### Co-op settings (`biorand-coop.ini`)
 
-One parser (`ParseCoopIni` in `src/loader/src/coop/config.h`, read once from `DllMain`). **A normal session needs only `role=`** (and `peer=` on the guest); the network keys are on [[Co-op Network#biorandcoopini]]. With `role=` set, the session defaults below apply; every key still overrides its default, wherever it is in the file. Without `role=` the network is off and only the keys present do anything. Unknown keys and bad values are logged as `coop: biorand-coop.ini: ...`.
+One parser (`ParseCoopIni` in `src/loader/src/enhanced/coop/config.h`, read once from `DllMain`). **A normal session needs only `role=`** (and `peer=` on the guest); the network keys are on [[Co-op Network#biorandcoopini]]. With `role=` set, the session defaults below apply; every key still overrides its default, wherever it is in the file. Without `role=` the network is off and only the keys present do anything. Unknown keys and bad values are logged as `coop: biorand-coop.ini: ...`.
 
 ```ini
 ; PC A                      ; PC B
@@ -1218,7 +1218,7 @@ role=host                   role=guest
 | `shared_death=0` | `1` | One player's death doesn't end the other's game |
 | `leech_sync=0` | `1` | No `LeechPieces` (`0x1CC`) for the leech-form Marcus ([M6e](#m6e-leech-form-marcus-pieces-not-visible-yet), [M7](#m7-leech-form-marcus-visible-game-over-split-4)) |
 
-Source: `src/loader/src/coop/config.h` (keys), `coop.cpp` (game side).
+Source: `src/loader/src/enhanced/coop/config.h` (keys), `coop.cpp` (game side).
 
 ### M1: networked puppets
 
@@ -1235,7 +1235,7 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 | Disconnect, reconnect | B killed (`taskkill /F`): 5 s later A logged `partner is now AI` (no state for 5 s) and Billy walked by himself (AI); at 10 s the transport timed out and A listened again. B restarted and loaded: connection #2, the buffer was reset, and the puppet resumed at B's position (`partner is now the network puppet`). | ![](images/coop/m1-disconnect-reconnect.jpg) A after the kill (`listening \| partner: AI`) and after B came back |
 | Status line | Bottom left, on every screen (also the title): `co-op host \| connected \| rtt 0 ms \| Billy sh01 (here)` / `co-op guest \| connecting \| partner: AI`. | in every screenshot |
 
-**How it works** (`src/loader/src/coop/coop.cpp`)
+**How it works** (`src/loader/src/enhanced/coop/coop.cpp`)
 
 * **Send**: from the late-frame hook (`sGameTool::move`, every frame in every phase), the controlled unit's state (`PlayerState`, [[Co-op Network#player-state-game_formath]]) at `send_hz`.
 * **Drive**: the partner's AI think (`cPlayerSubThink` vtable `+0x14`, slot `0xCC99CC`) is replaced, as in the spike. While a remote state is there it writes `pos`, `setYaw` (`0x71AC90`), plays the remote layer 0 motion with `0x521AC0(unit, packed, 0, 4.0, frame)` when it changes, or with interp 2 when the frame drifted more than 8 frames (modulo the motion length), layer 1 with `0x521B00(unit, 1, packed, 0, 4.0, frame)`, calls `setWeapon` `0x50D870` when the remote weapon changes, and sets HP to the remote HP (at least 1; only the owner's PC may kill its character). With no connection (or no state for 5 s) it runs the real think again: the AI takes over.
@@ -1253,7 +1253,7 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 
 ### M2: shared state
 
-Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m2-shared-world-state`): A = host playing Rebecca, loaded from slot 5 (*Rebecca/09/Hall*, `sh00`), B = guest playing Billy, either fresh on the title screen or in its own game from slot 4 (*Billy/08/Hall*). Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`), `transport` UDP. Driven with the bot channel and the F5 menu. The game side is `src/loader/src/coop/sync_glue.cpp`, which drives `SyncSession` ([[Co-op Network#state-sync-design]]).
+Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m2-shared-world-state`): A = host playing Rebecca, loaded from slot 5 (*Rebecca/09/Hall*, `sh00`), B = guest playing Billy, either fresh on the title screen or in its own game from slot 4 (*Billy/08/Hall*). Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`), `transport` UDP. Driven with the bot channel and the F5 menu. The game side is `src/loader/src/enhanced/coop/sync_glue.cpp`, which drives `SyncSession` ([[Co-op Network#state-sync-design]]).
 
 **What works**
 
@@ -1304,7 +1304,7 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 
 ### M5: enemies
 
-Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/m5-enemy-sync`): A = host playing Rebecca, loaded from slot 5 (*Rebecca/09/Hall*), B = guest playing Billy, joined from the title screen (M2 join). Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`), UDP. Both players were warped with the bot's `WarpRoom` (A first, so the host owns the room) and made invincible with the bot's `SetInvincible` (except where a test needed damage). Aiming, shooting and the inventory came from the bot channel ([[Workflow#two-instances-co-op]]). The game side is `src/loader/src/coop/enemy_glue.cpp`, which drives `EnemySync` ([[Co-op Network#enemy-and-combat-sync-design]]). Settings key: `enemies=0` turns it off (on by default with `role=` and `sync`).
+Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/m5-enemy-sync`): A = host playing Rebecca, loaded from slot 5 (*Rebecca/09/Hall*), B = guest playing Billy, joined from the title screen (M2 join). Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`), UDP. Both players were warped with the bot's `WarpRoom` (A first, so the host owns the room) and made invincible with the bot's `SetInvincible` (except where a test needed damage). Aiming, shooting and the inventory came from the bot channel ([[Workflow#two-instances-co-op]]). The game side is `src/loader/src/enhanced/coop/enemy_glue.cpp`, which drives `EnemySync` ([[Co-op Network#enemy-and-combat-sync-design]]). Settings key: `enemies=0` turns it off (on by default with `role=` and `sync`).
 
 **What works**
 
@@ -1359,7 +1359,7 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 
 ### M6: story
 
-Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m6-story-sync`). A is the host and plays Rebecca; it starts **New Game (Normal)** through the menus (`tools/boot-new-game.ps1`, no save loaded). B is the guest and plays Billy; it joins from the title screen (the M2 join, `borrowed save slot 20 restored`). Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`). The game side is `src/loader/src/coop/story_glue.cpp`, which drives `StorySync` ([[Co-op Network#story-sync-design]]). Settings key: `story=0` turns it off (on by default with `role=` and `sync`). Log lines start with `coop: story:`. The status line shows the story state first (`spectating until Billy joins`, `holding for Demo 2`, `Movie 3`, `skip voted`, `waiting for the other player`).
+Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m6-story-sync`). A is the host and plays Rebecca; it starts **New Game (Normal)** through the menus (`tools/boot-new-game.ps1`, no save loaded). B is the guest and plays Billy; it joins from the title screen (the M2 join, `borrowed save slot 20 restored`). Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`). The game side is `src/loader/src/enhanced/coop/story_glue.cpp`, which drives `StorySync` ([[Co-op Network#story-sync-design]]). Settings key: `story=0` turns it off (on by default with `role=` and `sync`). Log lines start with `coop: story:`. The status line shows the story state first (`spectating until Billy joins`, `holding for Demo 2`, `Movie 3`, `skip voted`, `waiting for the other player`).
 
 **How the events were reached** (no F5 warps; the bot's `Teleport`, `SetFlag` and `SetInvincible` on A only): A opens the tr07 east door (T02 needs Flag 2: bot `SetFlag 2`, then `Teleport` in front of it and `F`) → tr08 T11 plays **Demo 2** (meeting Billy). The west door (T01) → tr06 T08 plays **Movie 2**. From tr08, a teleport onto the stairs (T04 zone 3) → tr0f:0. In tr0f a teleport into zone 3 (world `(6975, 250, 190)`) → T04 **Movie 3** (Marcus). Then into zone 4 (world `(6688, 250, 40)`) → **T06, the join**: Flag 99, **Movie 4**, `SubMove 0`, `ChPosSet`, Flag 48, `TraceOn`, Flag 64 (the rooms become `tr21`/`tr1f`), **Demo 26**, `item_get 32,30`, `AfterDemoNC`, then the Player's Manual 2 pickup. The harness is `M:\re0-scratch\coop-m6.ps1` (`Restart-M6`, `Door-Tr06`, `Door-Tr08`, `Route-M6`).
 

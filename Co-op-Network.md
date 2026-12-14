@@ -1,6 +1,6 @@
 # Co-op network protocol
 
-The network layer of online co-op ([Co-op](Co-op)): a reliable ordered channel and an unreliable channel over a datagram link (UDP or Steam), and the handshake. Code: `src/loader/src/coop/` (`net_format.h` wire format, `reliable.h` channels, `link.h` the datagram-link interface, `endpoint.h` handshake and connection over any link, `transport.{h,cpp}` network thread and the UDP link, `steam_link.{h,cpp}` + `steam_abi.h` the Steam link, `config.{h,cpp}` ini). Tests: `src/loader/test/coop_net_test.cpp` (portable, simulated lossy link), `coop_link_test.cpp` (portable, host and guest endpoints over an in-memory lossy link) and `coop_transport_test.cpp` (Windows, host and guest on 127.0.0.1).
+The network layer of online co-op ([Co-op](Co-op)): a reliable ordered channel and an unreliable channel over a datagram link (UDP or Steam), and the handshake. Code: `src/loader/src/enhanced/coop/` (`net_format.h` wire format, `reliable.h` channels, `link.h` the datagram-link interface, `endpoint.h` handshake and connection over any link, `transport.{h,cpp}` network thread and the UDP link, `steam_link.{h,cpp}` + `steam_abi.h` the Steam link, `config.{h,cpp}` ini). Tests: `src/loader/test/coop_net_test.cpp` (portable, simulated lossy link), `coop_link_test.cpp` (portable, host and guest endpoints over an in-memory lossy link) and `coop_transport_test.cpp` (Windows, host and guest on 127.0.0.1).
 
 Status: transport, handshake and the player state ([Player state](#player-state-game_formath)), checked in game with two instances on one PC. The shared state (flags, bags, rooms) is designed below but not wired in yet. The default transport is plain UDP to a direct IP:port. `transport=steam` sends the same packets through the Steam client instead ([Steam transport](#steam-transport); built, not yet tested between two accounts).
 
@@ -158,7 +158,7 @@ One guest only. A Hello from a new session from another IP or SteamID is refused
 
 ## Game-thread API
 
-`biorand::coop::net` (`transport.h`). A background thread owns the socket. The game thread only touches locked queues, so nothing blocks on the network.
+`enhanced::coop::net` (`transport.h`). A background thread owns the socket. The game thread only touches locked queues, so nothing blocks on the network.
 
 ```cpp
 bool Start(const Config&);   // done by the loader from biorand-coop.ini
@@ -211,7 +211,7 @@ Lobby and invite support (instead of exchanging SteamIDs by hand) is designed in
 
 ## Player state (`game_format.h`)
 
-Each PC sends its own character ~30 times a second on the unreliable channel; the other PC drives its partner from it ([[Co-op#m1-networked-puppets]]). Code: `src/loader/src/coop/game_format.h` (pure), used by `coop.cpp`; test `coop_game_test`. Game message ids `0x100`-`0x17F` belong to `game_format.h`.
+Each PC sends its own character ~30 times a second on the unreliable channel; the other PC drives its partner from it ([[Co-op#m1-networked-puppets]]). Code: `src/loader/src/enhanced/coop/game_format.h` (pure), used by `coop.cpp`; test `coop_game_test`. Game message ids `0x100`-`0x17F` belong to `game_format.h`.
 
 `PlayerState` `0x100` (unreliable, 72 bytes, sent from the late-frame hook every frame that is ≥ 1000/`send_hz` − 2 ms after the last send, so 30 Hz at 60 fps):
 
@@ -249,7 +249,7 @@ A message that is short, has another version or a non-finite float is dropped (`
 
 ## State sync (design)
 
-Shared world state for [#139](https://github.com/biorand/re0/issues/139) M2: flags, bags, room node lists, desync detection. Code: `src/loader/src/coop/sync_format.h` (wire), `flag_sync.h`, `bag_sync.h`, `room_sync.h`, `state_hash.h`, `sync_session.h` (one object for the game glue); test `coop_sync_test`. All of it is pure C++: it works on byte buffers the glue copies out of the game, and it returns what the glue must write back. It doesn't touch game memory, so the tests run anywhere. The game addresses are in [[Co-op#shared-state-static]]. **Wired into the game** by `sync_glue.cpp` in M2; results and the glue's details: [[Co-op#m2-shared-state]].
+Shared world state for [#139](https://github.com/biorand/re0/issues/139) M2: flags, bags, room node lists, desync detection. Code: `src/loader/src/enhanced/coop/sync_format.h` (wire), `flag_sync.h`, `bag_sync.h`, `room_sync.h`, `state_hash.h`, `sync_session.h` (one object for the game glue); test `coop_sync_test`. All of it is pure C++: it works on byte buffers the glue copies out of the game, and it returns what the glue must write back. It doesn't touch game memory, so the tests run anywhere. The game addresses are in [[Co-op#shared-state-static]]. **Wired into the game** by `sync_glue.cpp` in M2; results and the glue's details: [[Co-op#m2-shared-state]].
 
 All sync messages go on the **reliable ordered** channel, ids **`0x180`-`0x1BF`** (`0x100`-`0x17F` are `game_format.h`'s). Integers are little-endian.
 
@@ -378,7 +378,7 @@ s.Rebase(frame);                      // after a load or hard resync: adopt with
 
 ## Enemy and combat sync (design)
 
-Enemies and combat for [#139](https://github.com/biorand/re0/issues/139) M5 (Plan tasks 24–28). Code: `src/loader/src/coop/enemy_format.h` (enemy messages), `combat_format.h` (combat messages), `enemy_sync.h` (`EnemySync`, the hit routing table); test `coop_enemy_test`. Pure C++ like the state sync: the glue reads units into `EnemyState`, writes puppet targets back and calls the game's damage functions for the hits it returns. The game side is in [[Co-op#enemies-static]], [[Co-op#enemy-puppets-static]] and [[Co-op#puppet-weapons-static]]. **Wired into the game** by `enemy_glue.cpp` and checked in game: [[Co-op#m5-enemies]].
+Enemies and combat for [#139](https://github.com/biorand/re0/issues/139) M5 (Plan tasks 24–28). Code: `src/loader/src/enhanced/coop/enemy_format.h` (enemy messages), `combat_format.h` (combat messages), `enemy_sync.h` (`EnemySync`, the hit routing table); test `coop_enemy_test`. Pure C++ like the state sync: the glue reads units into `EnemyState`, writes puppet targets back and calls the game's damage functions for the hits it returns. The game side is in [[Co-op#enemies-static]], [[Co-op#enemy-puppets-static]] and [[Co-op#puppet-weapons-static]]. **Wired into the game** by `enemy_glue.cpp` and checked in game: [[Co-op#m5-enemies]].
 
 Ids **`0x1C0`-`0x1FF`**: `0x1C0`-`0x1CC` enemies, `0x1D0`-`0x1D5` combat, the rest reserved. Only the batches and `LeechPieces` are unreliable; everything else is reliable ordered.
 
@@ -515,7 +515,7 @@ es.SendShot(shot, out);
 
 ## Story sync (design)
 
-Room scripts, cutscenes, story splits and game over for [#139](https://github.com/biorand/re0/issues/139) M6 (Plan tasks 31–36). Code: `src/loader/src/coop/story_format.h` (messages), `story_sync.h` (`TriggerAuthority`, `EventBarrier`, `SplitPolicy` + the split table, `GameOverPolicy`, and `StorySync`, which holds all four); test `coop_story_test`. It's pure C++ like the state sync. The glue hooks the trigger start, the event ops and the split ops, asks what to do, and does it. The game side is in [[Co-op#story-hooks-static]], and the splits are in [[Billy and Rebecca Splits]] (see its [Co-op policy](Billy-and-Rebecca-Splits#8-co-op-policy) table). Wired into the game by `story_glue.cpp`; what ran in game is in [[Co-op#m6-story]].
+Room scripts, cutscenes, story splits and game over for [#139](https://github.com/biorand/re0/issues/139) M6 (Plan tasks 31–36). Code: `src/loader/src/enhanced/coop/story_format.h` (messages), `story_sync.h` (`TriggerAuthority`, `EventBarrier`, `SplitPolicy` + the split table, `GameOverPolicy`, and `StorySync`, which holds all four); test `coop_story_test`. It's pure C++ like the state sync. The glue hooks the trigger start, the event ops and the split ops, asks what to do, and does it. The game side is in [[Co-op#story-hooks-static]], and the splits are in [[Billy and Rebecca Splits]] (see its [Co-op policy](Billy-and-Rebecca-Splits#8-co-op-policy) table). Wired into the game by `story_glue.cpp`; what ran in game is in [[Co-op#m6-story]].
 
 Ids **`0x200`-`0x23F`**, all on the reliable ordered channel. Game over reuses `PlayerDied` / `GameOver` (`0x1D4`/`0x1D5`, [combat](#messages-1)).
 
