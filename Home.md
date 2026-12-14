@@ -33,6 +33,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Item IDs]] | Item ID table |
 | [[Item Box]] | The item box at typewriters (#129): settings (`mod.ini`), hook addresses, `commonmsg` GMD patch, re0box-compatible `IBOX` save data |
 | [[Item Box Model]] | The RE1HD item box model in RE0 rooms (#132): RE1HD file compatibility, obstacle models (`na<n>`), material file rebuild |
+| [[Options Menu]] | The game's Options menu: pages, label textures, the top list, the manager's dispatch, and what adding a setting takes (#138) |
 | [[Debug Menu]] | The loader's in-game debug menu (F5): room jump, save, invincibility, inventory; entry points (#71) |
 | [[Bot Channel]] | Loader named-pipe bot channel (`biorand-debug.ini` `bot=1`), binary snapshot/input protocol, C# & PowerShell clients (#95) |
 | [[Bot]] | Bot v0 door sweep (`tools/bot/Bot`): planning over walk grids, tank steering, outcomes, report, `verify-seed.ps1 -DoorSweep` (#96) |
