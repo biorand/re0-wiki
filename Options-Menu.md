@@ -62,14 +62,22 @@ Title → Options, with the list object found in memory (vtable `0xCDF788`) and 
 
 ## Enhanced settings (the loader)
 
-The loader's own settings ([#138](https://github.com/biorand/re0/issues/138), [#177](https://github.com/biorand/re0/pull/177)) are an **Enhanced** entry, first in the top list above Display, from the title and in game (status screen → Options). It opens a page built on the Video page, with text rows. The first setting is **Door skip** ([[Door Skip]]).
+The loader's own settings ([#138](https://github.com/biorand/re0/issues/138), [#177](https://github.com/biorand/re0/pull/177)) are an **Enhanced** entry, first in the top list above Display, from the title and in game (status screen → Options). It opens a page built on the Video page, with text rows:
+
+| Row | `config.ini` key | Page |
+|---|---|---|
+| Door skip | `DoorSkip` | [[Door Skip]] |
+| Skip intro video | `SkipIntro` | [[Title Screen]] |
+| Disable demos | `DisableDemos` | [[Title Screen]] |
+
+Each setting has an `available` check (its hooks are in); the page shows only those, in this order, and the entry is only added when there is at least one.
 
 ### The entry (`optionsmenu.cpp`)
 
 * The builder's vtable slot (`0xCDF79C`, `0x5C8970`) is hooked: after the game's list, id 6 is put first (at most 8 of the 10 slots are used, so it always fits).
 * Its help line: id 6's help id is −1, so the hooks on the two help calls (`0x5C866B`, `0x5C8C04`, `0x5F2070`) write "Enhanced settings." through the help object's vtable `+0x5C` (text, length, −1); messages can carry tags such as `<CNTR>`. `0x5F2070` skips a message it set last (file `+0x184`, id `+0x188`), so after writing text the loader sets `+0x188` to −2; otherwise the game's next help line with that id would leave ours on screen.
 * Choosing it: the hook on `0x5C7C00` at `0x5CBAE5` turns id 6 into 5 (Video) and marks the Video page as ours until it closes.
-* All the menu's hooks are checked before any is written (and put back if a write fails), and the entry is only added when the door skip's hooks are in.
+* All the menu's hooks are checked before any is written (and put back if a write fails), and the entry is only added when some setting's hooks are in.
 
 ### The page (the Video page in our mode)
 
@@ -97,6 +105,8 @@ The settings are in an `[ENHANCED]` section of the game's own `config.ini` (`%LO
 ```ini
 [ENHANCED]
 DoorSkip=ON
+SkipIntro=ON
+DisableDemos=OFF
 ```
 
 The game builds that path with `SHGetFolderPathA(CSIDL_LOCAL_APPDATA)` (kept at `0xDC1FA4`) and reads and writes the file one key at a time (`GetPrivateProfileStringA` / `WritePrivateProfileStringA`), so it keeps a section it doesn't know: checked by changing Shadow Quality on the Video page and leaving the game, after which `[ENHANCED]` was still there. The loader reads the section at startup and writes it when the Enhanced page closes.
