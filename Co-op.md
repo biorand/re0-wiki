@@ -2472,6 +2472,15 @@ Cycle notes: cycle 1 (old `Join-Fast`, 182.5 s) ended with Rebecca dead at the t
 * The shared-state messages of the other player's bag apply while the inventory shows it (not seen to break anything; not looked at closely).
 * A spectating guest (before Billy's join) wasn't tried in game; the unit test covers it (the host pauses as in single-player).
 
+### M19: closing the game, the session's end, Load Game in step, the start caption
+
+Fixes from the first two-PC Steam invite test (#176), branch `t3/coop-invite-feedback`, protocol 8. Details and measurements: [Co-op Steam Invites, M19](Co-op-Steam-Invites#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption).
+
+* **Closing.** The loader stops its Steam network thread, leaves its lobbies and unregisters its callbacks in a `SteamAPI_Shutdown` hook (IAT `0xCB145C`). Before, the thread could call `RunCallbacks` on a freed interface (a crash at address 0 when the window was closed).
+* **The session's end.** A live invite session ends when the other player leaves or times out: the game is back to no session, its own lobby, the title unlocked and either role free. A dropped guest plays on single-player with its character.
+* **Load Game in step.** For any session with `sync` (ini sessions too), the host's Load Game is offered to the guest, which loads the same record at once (`LoadGame`). A followed New Game or Load Game holds the room start (`0x60EA10` state 0) until both games reach the start caption (`CaptionReady` / `CaptionGo`). Before, the captions were 10.2 s apart; now 16 ms (load) and 31 ms (new game).
+* **The start caption** ("The door to safety is shut…", `uGUIInGameMessage`, opened at `0x60F8E0`) is skippable in a followed start by a vote of both players (Esc / the pad's skip buttons, `CaptionVote` / `CaptionSkip`), with the cutscene vote's status line. The game itself has no skip for it; solo play is unchanged.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).

@@ -777,3 +777,20 @@ Details: [Co-op Steam Invites](Co-op-Steam-Invites#implementation-176).
 | `title +0x29C` | the idle timer's flags (1 running, 2 expired, 4 paused): 4 keeps the attract demo off |
 | title states `0x24` / `0x25` | Load Game: `0x25` = Continue / Restart / Back (Continue highlighted on entry, `+0x2A0` = 0); Continue loads the profile's latest save at once |
 | title states `0x08..0x10`, `0x1F` | the save notice (Enter), "Load successful" (Enter opens the main menu) |
+
+### Co-op #176 M19 (closing, the session's end, Load Game in step, the start caption), checked in game (Jan 28 2025)
+
+Details: [Co-op Steam Invites, M19](Co-op-Steam-Invites#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption).
+
+| Address | What |
+|---|---|
+| `0xCB145C` | IAT slot of `steam_api.dll!SteamAPI_Shutdown`. The game calls it when it closes (the window's X too); the interfaces it frees must not be used after it. The loader hooks it to stop its network thread and leave its lobbies first |
+| `0x60EA10` (`sRoomControl *0xDCBEB4`, state `+0x120`) | The room start's step machine (states 0..6), run until the first playable frame of a game start. State 0 calls `0x60F710` (at `0x60EA2F`), state 1 `0x60FCE0` (waits until the start caption is closed: `0x5D65B0` → `uGUIInGameMessage +0x284 == 7`), then the room plays. Seen: 1 while the caption is up, 6 after |
+| `0x60F710` → `0x60F760` (`jmp` at `0x60F74C`; `0x60F8F0` when `[sGameState] +0xC == 2`) | Sets up the room's start (BGM, `0x6061F0`) and opens the start caption: `sGUIMessage::openTimed` `0x5D5080` at `0x60F8E0` with `(0, id = sRoomControl +0x138, 1, 8.0f, 2.0f)`; returns true. `0x5D5080` passes `(a1, a2, a3, a5)` to `uGUIInGameMessage 0x5BEE50`: `+0x288` = 1, `+0x290` = `+0x294` = 2.0 (the 8.0 is dropped) |
+| `0x611090` | Sets the caption id (`sRoomControl +0x138`): New Game (`aInGameStart` mode 0, from `0x405ED1`) and mode 2 (`0x40645C`) `0x58` (commonmsg "The door to safety is shut…"); Load Game (`0x405710`) `0x59 + 0x61A520(room)` (a per-area caption); `0x60B2D3` `0x5F` |
+| `uGUIInGameMessage` (`*(sGUIMessage *0xE2DAA4 +0x3B0)`), vtable `0xCDE668` | Phase `+0x284` (jump table `0x5BE838`): 0 the text types out (`0x5BDF44`; `+0x28C` counts frames; the layout `+0x2C0` reveals one letter at a time: `+0x194` letters shown, `+0x188` 1 while typing; 54 letters ≈ 7.2 s), 5 the full text held (`0x5BE790`: `+0x294` −= dt), 6 → 7 closed. At phase 5's end: `+0x2AF` ≠ 0 shows it again (phase 0); else, with `+0x2AC` = 1, `0x5BD980` hides the layouts and phase 6 follows. Not skippable in the game (Esc does nothing) |
+| the caption's skip (loader) | Phase 0 or 5 → `+0x2AF` = 0, `+0x294` = 0.0f, `+0x284` = 5: the next update closes it; the room plays 0.15 s later instead of ~9 s. (Phase 5 with `+0x2AF` = 1 loops back to phase 0.) |
+| `sSaveManager *0xDCC018 +0x24` | the slot `applySlot` (`0x613C90`) loads; at `aInGameStart` mode 1 it's the slot the title's Load Game chose (its record is in the save mirror `+0x23A7C8 + slot * 0x1C850`) |
+| `0x522AF0` | the save function's capture (`0x6137E8` …) crashes there (null read) when called from the room start's step (state 0): no capture before the first playable frame |
+| `0x57F61F` | a crash seen only in test instances after bot-forced flag changes (flag 85, see `Join-Fast2`); not related to closing |
+| WM_CLOSE in the first ~2 s | the game (with or without the loader) ignores a close that early in its boot; it closes normally later |
