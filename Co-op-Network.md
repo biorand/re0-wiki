@@ -1,43 +1,45 @@
 # Co-op network protocol
 
-The network layer of online co-op ([Co-op](Co-op)): a reliable ordered channel and an unreliable channel over a datagram link (UDP or Steam), and the handshake. Code: `src/loader/src/enhanced/coop/` (`net_format.h` wire format, `reliable.h` channels, `link.h` the datagram-link interface, `endpoint.h` handshake and connection over any link, `transport.{h,cpp}` network thread and the UDP link, `steam_link.{h,cpp}` + `steam_abi.h` the Steam link, `config.{h,cpp}` ini). Tests: `src/loader/test/coop_net_test.cpp` (portable, simulated lossy link), `coop_link_test.cpp` (portable, host and guest endpoints over an in-memory lossy link) and `coop_transport_test.cpp` (Windows, host and guest on 127.0.0.1).
+The network layer of online co-op ([Co-op](Co-op)): a reliable ordered channel and an unreliable channel over a datagram link (UDP or Steam), and the handshake. Code: `src/loader/src/enhanced/coop/` (`net_format.h` wire format, `reliable.h` channels, `link.h` the datagram-link interface, `endpoint.h` handshake and connection over any link, `transport.{h,cpp}` network thread and the UDP link, `steam_link.{h,cpp}` + `steam_abi.h` the Steam link, `config.{h,cpp}` settings). Tests: `src/loader/test/coop_net_test.cpp` (portable, simulated lossy link), `coop_link_test.cpp` (portable, host and guest endpoints over an in-memory lossy link) and `coop_transport_test.cpp` (Windows, host and guest on 127.0.0.1).
 
-Status: transport, handshake and the player state ([Player state](#player-state-game_formath)), checked in game with two instances on one PC. The shared state (flags, bags, rooms) is designed below but not wired in yet. The default transport is plain UDP to a direct IP:port. `transport=steam` sends the same packets through the Steam client instead ([Steam transport](#steam-transport); built, not yet tested between two accounts).
+Status: transport, handshake and the player state ([Player state](#player-state-game_formath)), checked in game with two instances on one PC. The shared state (flags, bags, rooms) is designed below but not wired in yet. The default transport is plain UDP to a direct IP:port. `--steam` on the command line (and every Steam invite) sends the same packets through the Steam client instead ([Steam transport](#steam-transport); built, not yet tested between two accounts).
 
-## biorand-coop.ini
+## Settings
 
-Co-op is on only when `<game>\biorand-coop.ini` exists. The network starts at the end of the loader's deferred init (game code decrypted, mods loaded).
+Players set nothing: co-op comes from **Steam invites** ([[Co-op Steam Invites]]), on by default. The network of an invite's session starts when the other player answers. A **fixed session** (LAN without Steam, the test harness) comes from the game's **command line** (Steam's launch options), and its network starts at the end of the loader's deferred init (game code decrypted, mods loaded):
 
-```ini
-[coop]
-role=host            ; host | guest
-peer=192.168.1.20    ; guest only: the host's address or name
-port=27350           ; host: port to listen on; guest: the host's port
-local_port=0         ; guest only: local port to bind (0 = any)
-bind=127.0.0.1       ; local address to bind (see below)
-name=Ted             ; player name shown to the other player
-; Steam instead of UDP (peer/port/local_port/bind are then unused):
-transport=udp        ; udp (default) | steam
-peer_steamid=7656119xxxxxxxxxx ; steam: the other player's SteamID64 (guest: required; host: optional)
-steam_api=auto       ; steam: auto | messages | p2p
-steam_channel=0      ; steam: channel number, the same on both PCs
-
-[debug]              ; testing only, off unless set: a bad network on what THIS game sends (impair.h)
-net_delay=75         ; ms one way (the same on both games: round trip = 2 x net_delay)
-net_jitter=25        ; +- ms
-net_loss=2           ; percent, 0.01 steps
-net_reorder=0        ; 1: jitter may reorder datagrams
+```
+re0hd.exe --host [address][:port] [--name Ted]      host: listen on address (default 0.0.0.0) and port (default 27350)
+re0hd.exe --join address[:port] [--name Ted]        guest: connect to the host there
+re0hd.exe --host --steam [steamid64]                Steam link instead of UDP; host: optional, the only account that may connect
+re0hd.exe --join --steam <host's steamid64>         guest: the host's SteamID64 (no address needed)
 ```
 
-The `[debug]` keys and the bot's `CoopTest` 2–4 (simulate, cut the link, reset) are in [[Co-op#simulated-bad-network-impairh-debug-only]].
+* `--host` binds the address it is given (`0.0.0.0` when none). `--join` binds `0.0.0.0`, or `127.0.0.1` when the host is on the same PC (`127.x.x.x` or `localhost`), so a test never opens a socket on the network. A socket bound to every interface makes Windows Firewall show an "allow access" prompt once.
+* A value can also follow `=` (`--join=192.168.0.4`). Ports are decimal: `01234` is 1234, not octal (review S12). A bad port is logged (`coop: command line: ...`) and the default is used; `--join` without an address (or `--join --steam` without an id) leaves co-op off.
+* **A session needs nothing else**: the host plays Rebecca, the guest Billy, zapping is off, the partner is the other player's network puppet, hits on the puppet are dropped and the game keeps running unfocused. A session from the command line turns invites off.
+* The start-up log says which source is active, once: `coop: source: a session from the command line (host; Steam invites off): ...`, `coop: source: Steam invites (lobby steam): single-player until someone joins`, or `coop: source: none (invites=0 in biorand-debug.ini)`.
 
-* **`bind` defaults to `127.0.0.1`** for now, so only games on the same PC can connect. A socket bound to every interface makes Windows Firewall show an "allow access" prompt, which takes the focus from the game windows during automated testing. For LAN or internet play, set `bind=0.0.0.0` (on both PCs) and allow the prompt.
-* Keys and section names are case-insensitive. `;` and `#` start comments, also after a value (after a space).
-* Ports are decimal: `port=0100` is 100, not octal 64 (review S12).
-* Bad values (an unknown role, a port out of range) are logged as `coop: biorand-coop.ini: ...` and the default is used.
-* **`role=` is all a session needs** (plus `peer=` on the guest): the host plays Rebecca, the guest Billy, zapping is off, the partner is the other player's network puppet, hits on the puppet are dropped and the game keeps running unfocused. Each of these has its own key that overrides the default; the in-game keys are listed in [[Co-op#co-op-settings-biorand-coopini]]. Without `role=` the network is off.
-* The file is parsed once, from `DllMain`, by `ParseCoopIni` (`config.h`): the network fields plus `CoopConfig::game` (`GameOptions`, the typed in-game settings). Unknown keys are logged. `GetConfig()` gives the result to both the network and the game side.
+**Developer and test switches** go in a `[coop]` section of `<game>\biorand-debug.ini`, the gated test file (see [[Loader#debug-options-biorand-debugini]]); the lines before it are the loader's own debug options. The command line's switches come after it, so they win. Any `[coop]` section (even an empty one) also lets several games run on one PC.
 
+```ini
+bot=1                ; the loader's debug options (not co-op's)
+[coop]
+name=A               ; the player name when the command line has no --name (the local test lobby)
+steam_api=auto       ; steam: auto | messages | p2p
+steam_channel=0      ; steam: channel number, the same on both PCs
+net_delay=75         ; a bad network on what THIS game sends (impair.h), off unless set: ms one way
+net_jitter=25        ; +- ms (the same on both games: round trip = 2 x net_delay)
+net_loss=2           ; percent, 0.01 steps
+net_reorder=0        ; 1: jitter may reorder datagrams
+; the invite keys (lobby=local, ...: [[Co-op Steam Invites]]) and the in-game keys ([[Co-op#co-op-settings]])
+```
+
+The `net_*` keys and the bot's `CoopTest` 2–4 (simulate, cut the link, reset) are in [[Co-op#simulated-bad-network-impairh-debug-only]].
+
+* The session keys (`role`, `peer`, `port`, `local_port`, `bind`, `transport`, `peer_steamid`) are not read from `biorand-debug.ini`: each is logged (`coop: biorand-debug.ini [coop]: role= is not read ...`) and dropped. A session comes from the command line only.
+* Keys and section names are case-insensitive. `;` and `#` start comments, also after a value (after a space). Bad values are logged as `coop: settings: ...` and the default is used; the `[coop]` lines in use are logged once (`coop: biorand-debug.ini [coop]: net_delay=40 ...`).
+* One parser, `ParseCoopSettings` (`config.h`), reads `biorand-debug.ini`'s `[coop]` (`DebugIniCoopSection`) and then the command line's (`CoopArgsToSettings`) once, from `DllMain`: the network fields plus `CoopConfig::game` (`GameOptions`, the typed in-game settings). An invite's session is parsed the same way on top of the `[coop]` lines. `GetConfig()` gives the result to both the network and the game side.
 ## Channels
 
 Every datagram is at most **1200 bytes** (below the IPv6 minimum MTU, and Steam's limit). A Data packet carries any mix of:
@@ -161,7 +163,7 @@ One guest only. A Hello from a new session from another IP or SteamID is refused
 `enhanced::coop::net` (`transport.h`). A background thread owns the socket. The game thread only touches locked queues, so nothing blocks on the network.
 
 ```cpp
-bool Start(const Config&);   // done by the loader from biorand-coop.ini
+bool Start(const Config&);   // done by the loader for a session (command line or invite)
 void Stop();
 State GetState();            // Off, Listening, Connecting, Connected, Rejected, TimedOut, Disconnected
 const char* StateText();     // "connected", "timed out", ...
@@ -197,7 +199,7 @@ On overflow an inbox drops, in order: messages of an earlier connection, the old
 
 ## Steam transport
 
-`transport=steam`: the packets above go through the Steam client, which relays them when there is no direct route (no port forwarding, no IP addresses). Code: `steam_link.cpp`.
+`--steam` (and a Steam invite's session): the packets above go through the Steam client, which relays them when there is no direct route (no port forwarding, no IP addresses). Code: `steam_link.cpp`.
 
 * **The loader never initialises Steam.** The game calls `SteamAPI_Init` itself. The network thread polls every 500 ms until `steam_api.dll` is loaded and `SteamAPI_GetHSteamUser()` is non-zero (log: `steam: waiting: ...`), then gets the interfaces and logs `steam: ready (<API>, channel <n>); our SteamID is <id64>`. That is the id the guest puts in `peer_steamid`. Until then the state is Listening (host) or Connecting (guest, nothing sent yet).
 * **API** (`steam_api=auto`): `ISteamNetworkingMessages002` from `SteamClient()->GetISteamGenericInterface(...)`, which the Steam client serves through the game's old `steam_api.dll` ([[Co-op#steam]]). Each datagram is `SendMessageToUser(peer, data, size, Unreliable | NoNagle | AutoRestartBrokenSession, steam_channel)`, read with `ReceiveMessagesOnChannel(steam_channel)`. `SteamNetworkingUtils004::CheckPingDataUpToDate(1e10)` (`InitRelayNetworkAccess`) starts the relay at once. If the client doesn't serve it (or `steam_api=p2p`), the old `ISteamNetworking005` (`SteamNetworking()` export) is used instead: `SendP2PPacket(peer, ..., k_EP2PSendUnreliable, steam_channel)`, `IsP2PPacketAvailable` / `ReadP2PPacket`, and `AllowP2PPacketRelay(true)`. `steam_api=messages` refuses the fallback.

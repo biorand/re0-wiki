@@ -56,7 +56,7 @@ $env:RE0_SHOT_DIR = '<screenshot folder>'      # default: ./shots
 | `Get-Re0Brightness [-Region x0,y0,x1,y1]` / `Wait-Re0Brightness` | Mean luma, to wait for fades and black screens. |
 | `Get-Re0RowBrightness`, `Get-Re0HighlightedRow`, `Wait-Re0Menu`, `Select-Re0MenuRow` | Find which menu row is highlighted (brightest text) and move the cursor to a row. |
 | `Get-Re0Log [-Tail n]` / `Wait-Re0Log <regex>` | Read the loader's `biorand.log` in the game folder. |
-| `Start-Re0 -Instance A` / `-GameDir <dir>` | Co-op: starts `<RE0_COOP_ROOT>\A\re0hd.exe` (or `<dir>\re0hd.exe`) directly, next to other instances, and makes it the current instance. Only a running process from the same folder stops it. The folder needs `biorand-coop.ini`. |
+| `Start-Re0 -Instance A` / `-GameDir <dir>` | Co-op: starts `<RE0_COOP_ROOT>\A\re0hd.exe` (or `<dir>\re0hd.exe`) directly, next to other instances, and makes it the current instance. Only a running process from the same folder stops it. `-Arguments '--host 127.0.0.1:27350 --name A'` passes the game's command line (a co-op session); without `--host` / `--join` the folder's `biorand-debug.ini` needs a `[coop]` section to run next to another instance. |
 | `Use-Re0Instance -Instance B` / `-GameDir <dir>` / no argument | Switches the current instance. The other functions then use its folder (ini, log), its process and window (matched by exe path), and its bot pipe (`bot_pipe=` from its `biorand-debug.ini`). Bot sessions are kept per pipe, so both instances can stay connected. |
 | `Set-Re0WindowPosition -X -Y` | Moves the current instance's window (physical pixels), e.g. A at 0, 0 and B at 3840, 0 on a second monitor |
 | `Set-Re0Debug -BotPipe <name>` / `Get-Re0BotPipeName` / `Get-Re0InstanceDir` | Writes `bot_pipe=` / reads it back / the folder of an instance |
@@ -65,22 +65,22 @@ Regions are fractions (0–1) of the client area, so they work at any 16:9 resol
 
 ### Two instances (co-op)
 
-[[Co-op]] tests run two game instances on one PC. Each instance gets its own folder: a copy of `re0hd.exe`, `steam_api.dll`, `steam_appid.txt` (`339340`), `nativePC` as a junction to the install, the loader `dinput8.dll` and a `biorand-coop.ini` (at least `[coop]`; the settings are in [[Co-op#co-op-settings-biorand-coopini]]). Keep the Steam install itself vanilla. With the ini there, the loader renames the game's single-instance mutex `sGameMain` for each process. Give each folder a `biorand-debug.ini` with `bot=1` and its own `bot_pipe=`:
+[[Co-op]] tests run two game instances on one PC. Each instance gets its own folder: a copy of `re0hd.exe`, `steam_api.dll`, `steam_appid.txt` (`339340`), `nativePC` as a junction to the install, and the loader `dinput8.dll`. Keep the Steam install itself vanilla. The co-op session comes from the command line (`--host` / `--join`, [[Co-op Network#settings]]); with it, or with a `[coop]` section in the folder's `biorand-debug.ini` (the test switches, [[Co-op#co-op-settings]]), the loader renames the game's single-instance mutex `sGameMain` for each process. Give each folder a `biorand-debug.ini` with `bot=1` and its own `bot_pipe=`:
 
 ```powershell
 $env:RE0_COOP_ROOT = 'F:\re0-coop'           # holds A\ and B\
 Import-Module ./tools/Re0Harness.psm1
-Start-Re0 -Instance A; Set-Re0WindowPosition -X 0 -Y 0
-Start-Re0 -Instance B; Set-Re0WindowPosition -X 3840 -Y 0
+Start-Re0 -Instance A -Arguments '--host 127.0.0.1:27350 --name A'; Set-Re0WindowPosition -X 0 -Y 0
+Start-Re0 -Instance B -Arguments '--join 127.0.0.1:27350 --name B'; Set-Re0WindowPosition -X 3840 -Y 0
 Use-Re0Instance -Instance B; Connect-Re0Bot; Get-Re0Snapshot   # \\.\pipe\biorand-re0-bot-B
-./tools/boot-new-game.ps1 -Instance A
+./tools/boot-new-game.ps1 -Instance A -Arguments '--host 127.0.0.1:27350 --name A'
 ./tools/boot-new-game.ps1 -Instance B -LoadSlot 5      # Load Game -> slot 5 -> Continue (reads the save only)
 ```
 
-* An unfocused instance stops running unless a bot client is connected or `background=1` is in its `biorand-coop.ini`. Bot input still reaches it while it is unfocused. `Send-Re0Key` and screenshots focus the window first.
+* An unfocused instance stops running unless a bot client is connected or it has a co-op session (`background=1` is a session default; `background=` in `biorand-debug.ini [coop]` overrides it). Bot input still reaches it while it is unfocused. `Send-Re0Key` and screenshots focus the window first.
 * Both instances share the user's Steam save. Load slots through the menus. Don't use the bot's `LoadSlot` on a branch without [#127](https://github.com/biorand/re0/pull/127): the old one calls `0x613CC0`, which overwrites the slot.
 * `-LoadSlot N` loads a save through the menus. The load list ignores keys for a few seconds after it opens and needs ~600 ms between presses, and "Loading content" shows before Continue / Restart / Back; the script waits for both. Check `boot-load-slotN.png` if the wrong slot loads.
-* For a co-op session the ini needs only `role=host` (A) and `role=guest` + `peer=127.0.0.1` (B). A status line at the bottom left shows the connection.
+* A co-op session needs only `--host 127.0.0.1:27350` (A) and `--join 127.0.0.1:27350` (B) on the command line (`tools/coop-test.ps1`'s `Start-Pair` passes them). Test switches go in the `[coop]` section of `biorand-debug.ini` (`Set-CoopDebug`). A status line at the bottom left shows the connection.
 * PowerShell tool sessions that end close the bot pipe. Re-import the module and call `Use-Re0Instance` at the start of every script.
 * **Aim, fire, inventory** (default keyboard, through the bot channel, also on an unfocused instance): hold `Shift` to aim (locks on the nearest enemy), `Shift`+`Space` to fire, `C` opens the status/inventory screen, `Esc` closes it. Tab, I and the pad's Start/Back/Y don't open it. The keys must be re-sent while held: `Send-Re0Hold -Keys Shift -Ms 700` sends them every 50 ms with a short TTL; `Send-Re0Fire -Count 3` aims and fires three times; `Open-Re0Inventory` / `Open-Re0Inventory -Close`. A grabbed or staggered character doesn't fire, so count the shots by the ammo in the bag (`(Get-Re0Snapshot).BillyBag.Slots`).
 * Test setup for co-op combat: the bot's `SetInvincible -I0 1` on both, `WarpRoom` the host first (the host owns a room both are in), `SetBagSlot -I0 1 -I1 4 -I2 4 -I3 15` refills Billy's handgun (slot 4) in slot 5's bags.

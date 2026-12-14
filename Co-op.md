@@ -8,40 +8,34 @@ Research into online co-op ([#139](https://github.com/biorand/re0/issues/139)): 
 
 Co-op is a test build: branch `coop` ([#139](https://github.com/biorand/re0/issues/139)), Steam's Jan 28 2025 `re0hd.exe`. Player A is the **host** and plays Rebecca. Player B is the **guest** and plays Billy. Each player controls only their own character. Checked on one PC with two game windows, using the keyboard only, in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet).
 
-**Setup.** Build the loader (`./src/loader/build.ps1`), then let `tools/coop/setup-coop.ps1` make the game folders. Each folder gets copies of `re0hd.exe`, `steam_api.dll` and the loader `dinput8.dll`, plus `steam_appid.txt`. Its `nativePC` is a junction into the install, so the Steam install itself stays vanilla. Don't delete a `nativePC` junction with a recursive delete: that deletes the game's data in the install. The script writes `biorand-coop.ini` once and keeps an existing one.
+**Setup.** Build the loader (`./src/loader/build.ps1`), then let `tools/coop/setup-coop.ps1` make the game folders. Each folder gets copies of `re0hd.exe`, `steam_api.dll` and the loader `dinput8.dll`, plus `steam_appid.txt`. Its `nativePC` is a junction into the install, so the Steam install itself stays vanilla. Don't delete a `nativePC` junction with a recursive delete: that deletes the game's data in the install. The script writes no settings file: `-Start` passes the session on the command line.
 
 ```powershell
 # Both players on one PC (A = host, B = guest; both bind to 127.0.0.1)
 ./tools/coop/setup-coop.ps1 -GameDir 'C:\...\Resident Evil 0' -Root D:\re0-coop
-./tools/coop/setup-coop.ps1 -Root D:\re0-coop -Start      # starts A, then B 8 s later
+./tools/coop/setup-coop.ps1 -Root D:\re0-coop -Start      # A: --host 127.0.0.1:27350 --name A, then B 8 s later: --join 127.0.0.1:27350 --name B
 
 # Two PCs on a LAN: on the host PC
-./tools/coop/setup-coop.ps1 -GameDir '...' -Root D:\re0-coop -Instances A -Lan
+./tools/coop/setup-coop.ps1 -GameDir '...' -Root D:\re0-coop -Instances A
+./tools/coop/setup-coop.ps1 -Root D:\re0-coop -Instances A -Lan -Start      # --host 0.0.0.0:27350
 # ... and on the guest PC (the host's LAN address)
-./tools/coop/setup-coop.ps1 -GameDir '...' -Root D:\re0-coop -Instances B -Peer 192.168.1.20 -Lan
+./tools/coop/setup-coop.ps1 -GameDir '...' -Root D:\re0-coop -Instances B
+./tools/coop/setup-coop.ps1 -Root D:\re0-coop -Instances B -Peer 192.168.1.20 -Start   # --join 192.168.1.20:27350
 ```
 
-`-Lan` writes `bind=0.0.0.0`, and Windows Firewall then asks once to allow `re0hd.exe`. The default UDP port is 27350 (`port=`). The resulting files:
+`-Lan` makes the host listen on `0.0.0.0`, and Windows Firewall then asks once to allow `re0hd.exe`. The default UDP port is 27350 (`-Port`).
 
-```ini
-; A\biorand-coop.ini        ; B\biorand-coop.ini
-[coop]                      [coop]
-role=host                   role=guest
-bind=127.0.0.1              peer=127.0.0.1
-name=Rebecca                bind=127.0.0.1
-                            name=Billy
-```
-
-**Command line instead of the file.** The loader `dinput8.dll` can also go straight into the Steam install, with the co-op switches in Steam's launch options (or on the command line):
+**Players** need none of this: Steam invites are on by default ([[Co-op Steam Invites]]). A **fixed session** (LAN without Steam, tests) comes from the command line only. The loader `dinput8.dll` can go straight into the Steam install, with the co-op switches in Steam's launch options (or on the command line):
 
 ```text
 re0hd.exe --host 0.0.0.0:27350              (host; --host alone = 0.0.0.0:27350)
 re0hd.exe --join 192.168.0.4:27350          (guest: the host's address; :port is optional)
           --name Ted                        (optional: the name the other player sees)
+          --steam [steamid64]               (optional: the Steam link instead of UDP, below)
 ```
 
-`--host`/`--join` turn co-op on without `biorand-coop.ini`, and `--join` binds `0.0.0.0`. A value can also follow `=` (`--join=192.168.0.4`). If the file is there too, the switches come after its keys, so they win (role, peer, bind, port, name) and its other keys still apply. Without the switches (and without the file) the game is single-player as usual. The log shows `coop: command line: [coop] role=... (after biorand-coop.ini...)`. Checked on one PC: two instances connected with only the switches, and with the switches overriding an ini's port (`coop` f149ea1, `CoopArgsToIni` in `config.h`).
-**Steam instead of UDP** (not tested yet): add `transport=steam` to both files. On the guest, also add `peer_steamid=<the host's SteamID64>`. The log shows only a short tag of the id (`steam: ready (...); our SteamID is #xxxx`, #176); the full SteamID64 is on the player's own Steam profile page. The host may leave `peer_steamid` out and then accepts the first caller. `steam_api=auto|messages|p2p` and `steam_channel=` are on [[Co-op Network#steam-transport]]. Steam relays the packets, so no port forwarding is needed. **Steam invites** replace all of this for most players: a `biorand-coop.ini` without `role=` keeps the game single-player until a friend accepts an invite ([Co-op Steam Invites](Co-op-Steam-Invites#implementation-176), #176).
+`--host`/`--join` turn co-op on, and `--join` binds `0.0.0.0` (`127.0.0.1` for a host on the same PC). A value can also follow `=` (`--join=192.168.0.4`). Developer and test switches go in the `[coop]` section of `<game>\biorand-debug.ini` ([[Co-op Network#settings]]); the command line comes after it, so it wins. Without the switches the game is single-player until someone joins through a Steam invite. The log says which source is active, once: `coop: source: a session from the command line (host; Steam invites off): [coop] role=host ...` or `coop: source: Steam invites (lobby steam): single-player until someone joins` (`CoopArgsToSettings` and `ParseCoopSettings` in `config.h`).
+**Steam instead of UDP** (not tested yet): add `--steam` on both command lines. On the guest it takes the host's SteamID64 (`--join --steam <id>`, no address needed). The log shows only a short tag of the id (`steam: ready (...); our SteamID is #xxxx`, #176); the full SteamID64 is on the player's own Steam profile page. The host may leave the id out (`--host --steam`) and then accepts the first caller. `steam_api=auto|messages|p2p` and `steam_channel=` (`biorand-debug.ini [coop]`) are on [[Co-op Network#steam-transport]]. Steam relays the packets, so no port forwarding is needed. **Steam invites** replace all of this for players: without `--host` / `--join` the game is single-player until a friend accepts an invite ([Co-op Steam Invites](Co-op-Steam-Invites#implementation-176), #176).
 
 **Playing.**
 
@@ -62,7 +56,7 @@ re0hd.exe --join 192.168.0.4:27350          (guest: the host's address; :port is
 
 **What works** (in game, two windows on one PC): new game, the guest's join and spectating, synced cutscenes and skip votes, Billy's join in tr0f, shared flags, bags, item pickups and trades, enemies run by one PC with puppets on the other (zombies, and the leech-form Marcus since [M7](#m7-leech-form-marcus-visible-game-over-split-4)), a game over for both when either player dies (M7), script choices answered once, the story splits 1, 2, 3, 4, 8, 9 and 10, and the countdown timers (the brake's 3:30, the basement's 5:00), which are the host's and show the same time on both PCs ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)). The roles can be swapped (`character=billy` on the host, `character=rebecca` on the guest): the same key points, the Queen Leech and the ending were played that way in [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks). Only the host writes the save file: on the guest every save op is refused (M11).
 
-**Bad networks** ([M13](#m13-robustness-under-a-bad-network-partly-done)): a debug `[debug]` section in `biorand-coop.ini` simulates delay, jitter and loss; at 400 ms and 10% loss the join, cutscene barriers, skip votes, a choice, the shared timer and a fight were played.
+**Bad networks** ([M13](#m13-robustness-under-a-bad-network-partly-done)): `net_delay=` / `net_jitter=` / `net_loss=` in the `[coop]` section of `biorand-debug.ini` simulate delay, jitter and loss; at 400 ms and 10% loss the join, cutscene barriers, skip votes, a choice, the shared timer and a fight were played.
 
 **Not yet:** Steam transport in game, LAN between two PCs (only `127.0.0.1` was tested), story splits 5–7 and 11, saving (each PC saves its own game, and nothing keeps the two saves together), lobbies and invites.
 
@@ -663,7 +657,7 @@ Risks: the game's own MT Framework code already uses `ISteamMatchmaking` (`0x708
 
 ## Network protocol
 
-The transport (UDP to a direct IP, a reliable ordered and an unreliable channel), the handshake and `biorand-coop.ini` are on [Co-op Network](Co-op-Network).
+The transport (UDP to a direct IP, a reliable ordered and an unreliable channel), the handshake and where the settings come from (the command line, `biorand-debug.ini [coop]`) are on [Co-op Network](Co-op-Network).
 
 ## Hook points for replication
 
@@ -1133,7 +1127,7 @@ Script op handlers return 0 to yield: the same op runs again the next frame. So 
 
 ## In-game results (Jan 28 2025)
 
-Checked in game on Windows with two `re0hd.exe` instances on one PC (Steam client, Jan 28 2025 exe), with the loader from branch `t3/coop-two-instance-spike`. Every experiment is a key in `<game>\biorand-coop.ini` (table [below](#co-op-settings-biorand-coopini)). Without the file, the loader behaves as before. Log lines start with `coop:`.
+Checked in game on Windows with two `re0hd.exe` instances on one PC (Steam client, Jan 28 2025 exe), with the loader from branch `t3/coop-two-instance-spike`. Every experiment was a key in the co-op settings file of the time; the keys are in the `[coop]` section of `<game>\biorand-debug.ini` now (table [below](#co-op-settings)). Without them, the loader behaves as before. Log lines start with `coop:`.
 
 **Saves used** (the user's Steam save, only loaded, never written): slot 4 *Billy/08/Hall* and slot 5 *Rebecca/09/Hall* have both characters together in `sh00` (slot 4 with the team on follow). Slot 3 *Rebecca/07/Hall* has them in different rooms (Rebecca in `sh00`, Billy in `sh0e`). Enemies were tested in `sh14` (four zombies; reached with the bot's `WarpRoom`).
 
@@ -1182,20 +1176,25 @@ coop: state f=1440 pause=0x0000 rebecca sh00 pos=(3111.4,300.0,3596.8) yaw=157.7
 
 Fields: room (from unit `+0xFF4` scene `+0x0C`), `pos` `+0x40`, yaw from the quaternion `+0x50`, packed motion `+0x4A4` (u16, `(bank << 8) | index`), frame `+0x4EC` (shown as `m+4`), HP `+0x1030`, team mode `sPlayer+0x40`, and the pause-mode mask. Motions seen on Rebecca with the handgun: `0x0309` idle, `0x0300` walk, `0x035A`/`0x035D` turns, `0x0264`, `0x0306` (against a door). Billy: `0x0209`, `0x020C`, `0x020F` (other weapon banks), `0x010A`.
 
-### Co-op settings (`biorand-coop.ini`)
+### Co-op settings
 
-One parser (`ParseCoopIni` in `src/loader/src/enhanced/coop/config.h`, read once from `DllMain`). **A normal session needs only `role=`** (and `peer=` on the guest); the network keys are on [[Co-op Network#biorandcoopini]]. With `role=` set, the session defaults below apply; every key still overrides its default, wherever it is in the file. Without `role=` the network is off and only the keys present do anything. Unknown keys and bad values are logged as `coop: biorand-coop.ini: ...`.
+Players set nothing: every key below has a fixed default, and a session comes from a Steam invite or the command line (`--host` / `--join`, [[Co-op Network#settings]]). With a session, the session defaults below apply. For development and tests each key can be overridden in the `[coop]` section of `<game>\biorand-debug.ini` (the gated test file); the command line comes after it. One parser (`ParseCoopSettings` in `src/loader/src/enhanced/coop/config.h`, read once from `DllMain`). Without a session the network is off and only the keys present do anything (an in-game key turns the co-op hooks on for an experiment). Unknown keys and bad values are logged as `coop: settings: ...`.
+
+```text
+re0hd.exe --host 192.168.1.10:27350          re0hd.exe --join 192.168.1.10:27350
+```
 
 ```ini
-; PC A                      ; PC B
-[coop]                      [coop]
-role=host                   role=guest
-                            peer=192.168.1.20
+; <game>\biorand-debug.ini (tests only)
+bot=1
+[coop]
+inventory_pause=1
+shared_death=0
 ```
 
 | Key | Session default | Effect |
 |-----|-----------------|--------|
-| *(file present)* | | Several instances on one PC (renamed `sGameMain` mutex, `FindWindowW` sees no other window) |
+| *(a `[coop]` section, or `--host` / `--join`)* | | Several instances on one PC (renamed `sGameMain` mutex, `FindWindowW` sees no other window) |
 | `character=billy\|rebecca\|keep` | host `rebecca`, guest `billy` | The controlled character on this PC (see question 2) |
 | `character_on_load=0` | `1` | Don't rewrite the game's `swapPlayer(1\|2)` during loads; swap in the room instead |
 | `zap=0` | `0` | No zapping, partner commands or follow (table above) |
@@ -1594,7 +1593,7 @@ The scanner's guard rule: a local flag is a guard when the trigger reads it, onl
 
 Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m6d-plain-user-run`, on `coop` `cf167b5`, then rebased on `ff04ccb`). The harness is `M:\re0-scratch\coop-m6d.ps1` (`Start-Plain`, `Route-Join`, `Route-Split9`).
 
-**Plain-user run.** The folders came from `tools/coop/setup-coop.ps1 -GameDir <install> -Root F:\re0-coop-test`. It kept the two existing `biorand-coop.ini` (A: `role=host`, `bind=127.0.0.1`, `name=Rebecca`; B: `role=guest`, `peer=127.0.0.1`, `bind=127.0.0.1`, `name=Billy`) and copied the new loader. There was no `biorand-debug.ini`, so no bot. `setup-coop.ps1 -Start` started A and then B. B was sent Esc until its title screen. A started New Game (Normal) with keys sent by `SendInput` (`tools/boot-new-game.ps1`, which uses no bot).
+**Plain-user run.** The folders came from `tools/coop/setup-coop.ps1 -GameDir <install> -Root F:\re0-coop-test`. It kept the two existing co-op settings files of the time (A: `role=host`, `bind=127.0.0.1`, `name=Rebecca`; B: `role=guest`, `peer=127.0.0.1`, `bind=127.0.0.1`, `name=Billy`; that file is gone, `setup-coop.ps1 -Start` now passes `--host` / `--join`) and copied the new loader. There was no `biorand-debug.ini`, so no bot. `setup-coop.ps1 -Start` started A and then B. B was sent Esc until its title screen. A started New Game (Normal) with keys sent by `SendInput` (`tools/boot-new-game.ps1`, which uses no bot).
 
 | Step | A (host) status line | B (guest) status line |
 |---|---|---|
@@ -1624,7 +1623,7 @@ Nothing else was found that works only with the bot. The focus hook (`InstallKey
 
 Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (`F:\re0-coop\A` host, `F:\re0-coop\B` guest, both `127.0.0.1`, bot on both). Branch `t3/coop-m6e-leech-marcus-sync` on `coop` `b365766`. The harness is `M:\re0-scratch\coop-m6e.ps1` (it dot-sources `coop-m6c.ps1`: `Route-Split9`, then `EscBoth` twice skips Movie 21; then Marcus's leech form grabs Rebecca in ch03). Memory dumps: `M:\re0-scratch\mem\marcus.ps1 A|B` (the `0x43` unit, its body, the 18 piece states, flags, matrices and piece units).
 
-**Added (off by default, `leech_sync=1` in `biorand-coop.ini`):**
+**Added (off by default then, `leech_sync=1` in the co-op settings; on in every session now):**
 
 * **`LeechPieces` `0x1CC`** (unreliable, 8 + 56n bytes, see [Co-op-Network](Co-op-Network)). For each living `0x43` it owns, while the other player is in the same room, the owner sends it about 30 times a second. It carries the 18 piece states (`+0x6F90`), flags (`+0x6AB8`) and matrices (`+0x6B10`, rows 0..3, x y z). The puppet writes them into its unit in the routine hook, before its update, so `0x4A8CC0` goes on from the owner's states. **Protocol 3.** `Read` refuses a count of 0 or more than 18, a state above 31, a non-finite float, a bad room or slot, a short payload and trailing bytes. `coop_enemy_test` checks all of these, every truncation and 2000 random payloads.
 * **The body's motion banks.** On the owner the body child (`0x44`, `+0x6B0C`) has the parent's motion list in `+0xEF4[0]`. On the non-owner it's null, so every motion the puppet played on it (M6d's `motion1` path) was refused: `0x653560` (body vtable `+0x6C`) asks `0x73E650`, and that needs `+0xEF4[bank]`. The log showed `sent 0x0015 frame 22.0, body 0xFFFF -> 0xFFFF`. The puppet now gives the body each bank it lacks through the game's setter **`0x73EED0`** `__thiscall(unit, rMotionList*, bank)`, `ret 8` (it releases the old one, `0x71C1E0`, and takes a reference, `0x71BE40`). Log: `marcus slot 346: body gets the parent's motion bank 0`.
@@ -2241,14 +2240,14 @@ Checked in game on the Jan 28 2025 `re0hd.exe`, two instances on one PC (`F:\re0
 `ImpairedLink` wraps the datagram link (UDP or Steam) under the endpoint. It delays, jitters and drops **what this game sends**, and can cut the link both ways for a while. With nothing set a datagram goes straight through. Same values on both games = a symmetric link: round trip = 2 × delay, each direction loses `net_loss`. Jitter keeps the datagrams in order unless `net_reorder=1`.
 
 ```ini
-[debug]            ; in biorand-coop.ini, after [coop]; off unless set
+[coop]             ; in <game>\biorand-debug.ini; off unless set (the [debug] section of the old co-op file until coop-remove-ini)
 net_delay=200      ; ms, one way
 net_jitter=20      ; +- ms
 net_loss=10        ; percent, 0.01 steps
 net_reorder=0
 ```
 
-At run time (bot, `biorand-debug.ini bot=1`): `CoopTest` i0 = 2 sets delay i1 / jitter i2 / loss i3 (1/100 %), flags & 1 reorder; 3 cuts the link both ways for i1 ms (a timeout after 10 s, as if a cable was pulled); 4 ends the connection now; 5 is the F5 drop test (item 38 on the floor at the player). The F5 menu has **Co-op: cut the network for 15 s**. The log says `coop: net: DEBUG: simulated network now 200+-20ms 10.00%`, and the status line marks the round trip with `*` (`co-op host | 403ms* | ...`). Tests: `coop_link_test` (delay, order, reorder, 10% loss over 20000 datagrams, the cut; two endpoints over 200 ± 50 ms and 10% loss each way deliver 300 reliable messages whole and in order, RTT 300–600 ms, and a 3 s cut times both out and they reconnect), `coop_net_test` (the `[debug]` keys), `bot_format_test` (CoopTest 1–5).
+At run time (bot, `biorand-debug.ini bot=1`): `CoopTest` i0 = 2 sets delay i1 / jitter i2 / loss i3 (1/100 %), flags & 1 reorder; 3 cuts the link both ways for i1 ms (a timeout after 10 s, as if a cable was pulled); 4 ends the connection now; 5 is the F5 drop test (item 38 on the floor at the player). The F5 menu has **Co-op: cut the network for 15 s**. The log says `coop: net: DEBUG: simulated network now 200+-20ms 10.00%`, and the status line marks the round trip with `*` (`co-op host | 403ms* | ...`). Tests: `coop_link_test` (delay, order, reorder, 10% loss over 20000 datagrams, the cut; two endpoints over 200 ± 50 ms and 10% loss each way deliver 300 reliable messages whole and in order, RTT 300–600 ms, and a 3 s cut times both out and they reconnect), `coop_net_test` (the `net_*` keys), `bot_format_test` (CoopTest 1–5).
 
 **Health line** (both PCs, once a minute): `coop: health: frames 3599 avg 16.7 ms max 18 ms >50ms 0 | private 1069 MB handles 864 | net in 0 (peak 6, drops 0/0/0) out 0 (peak 4) | sync inbox ... | enemy inbox ... | story inbox ... | sim 75+-25ms 2.00% (sent 10569 lost 120 cut 0 queued 5 peak 12)`: frame time, the process's private bytes and handles, every co-op queue and container that could grow, and the simulator's counters.
 
@@ -2260,7 +2259,7 @@ Set at run time (`SimBoth 75 25 200`), measured RTT 159–161 ms.
 
 #### Results at 400 ms (200 ± 20 ms each way, 10% loss)
 
-Measured RTT 398–424 ms; set at run time once, then from the `[debug]` keys (the join from the title worked through it: `story: on`, hashes equal).
+Measured RTT 398–424 ms; set at run time once, then from the `net_*` keys (the join from the title worked through it: `story: on`, hashes equal).
 
 | Stretch | Result |
 |---|---|
@@ -2307,7 +2306,7 @@ The user ended the session before these:
 
 ### M14: LAN fixes (game over, the guest's new game, the first train fight)
 
-The user played over a LAN (two PCs, `dinput8.dll` in the Steam folder, `--host 0.0.0.0:27350` / `--join <host IP>:27350`, no `biorand-coop.ini`, no bot) and found three bugs. Checked in game on the Jan 28 2025 `re0hd.exe`, two instances on one PC (`F:\re0-coop\A` host, `F:\re0-coop\B` guest, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, `biorand-coop.ini` renamed away on both, the bot's `biorand-debug.ini` (`bot=1`) as the only input), branch `t3/coop-online-lan-fixes` on `coop` `12aaf28`, **protocol 6**. Harness: `M:\re0-scratch\coop-m14.ps1` (`Start-Pair` / `Stop-Pair` start and stop both side by side, `Goto-NewGame` drives the title by its state, `Route-Tr06`, `Prep-Fight` / `Kill-All`, `Watch-Guest`, `Wait-Log`). State without screenshots: [re0-inspect](#tools-re0-inspect).
+The user played over a LAN (two PCs, `dinput8.dll` in the Steam folder, `--host 0.0.0.0:27350` / `--join <host IP>:27350`, no co-op settings file, no bot) and found three bugs. Checked in game on the Jan 28 2025 `re0hd.exe`, two instances on one PC (`F:\re0-coop\A` host, `F:\re0-coop\B` guest, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, the co-op settings files renamed away on both, the bot's `biorand-debug.ini` (`bot=1`) as the only input), branch `t3/coop-online-lan-fixes` on `coop` `12aaf28`, **protocol 6**. Harness: `M:\re0-scratch\coop-m14.ps1` (`Start-Pair` / `Stop-Pair` start and stop both side by side, `Goto-NewGame` drives the title by its state, `Route-Tr06`, `Prep-Fight` / `Kill-All`, `Watch-Guest`, `Wait-Log`). State without screenshots: [re0-inspect](#tools-re0-inspect).
 
 | | Before | After |
 |---|---|---|
@@ -2328,7 +2327,7 @@ The user played over a LAN (two PCs, `dinput8.dll` in the Steam folder, `--host 
 
 Log, guest: `coop: sync: the host started a new game (1, difficulty 1): starting it here too once the title shows a menu`, `new game 1 started here as on the host (difficulty 1, from title state 0x7, 47 ms): the opening plays on both`, `the other player votes for skipping the opening`, `the opening skipped by vote (the host's decision); pressing Esc here`. Tests (`coop_sync_test`): `TestBetweenGames`, `TestNewGameFollow` (follow, refuse, missing and stale acks, reset), `TestOpeningSkipVote` (both votes, the host alone after 5 s, rounds, stale serials, a guest's Skip ignored, malformed values).
 
-Runs: two game-over cycles (16.1 s, 16.0 s from the title to both in tr07) and one with the simulator (`[debug] net_delay=20`, `net_jitter=5`, RTT 44 ms): Rebecca at 1 HP bitten in tr06 at 80.7 s, the title at 90.0 s on both (`session reset` on both), the host's New Game at 150.95 s, the guest following 47 ms later from its main menu, the skip vote, both in tr07 at 162.9 s, `join Synced`, `sync ok`.
+Runs: two game-over cycles (16.1 s, 16.0 s from the title to both in tr07) and one with the simulator (`net_delay=20`, `net_jitter=5`, RTT 44 ms): Rebecca at 1 HP bitten in tr06 at 80.7 s, the title at 90.0 s on both (`session reset` on both), the host's New Game at 150.95 s, the guest following 47 ms later from its main menu, the skip vote, both in tr07 at 162.9 s, `join Synced`, `sync ok`.
 
 Not run: the guest dying (the guest spectates until Billy joins), a Load Game after a game over, the guest quitting alone, the host quitting through the menus.
 
@@ -2375,7 +2374,7 @@ re0-inspect -p A --write write 0x2E1644A0+0x1030 01000000
 
 ### M15: team mode after the join, the other player's actions, the tr11 cable
 
-The user's second LAN run (two PCs, loader `806b69f`) found four bugs. Checked in game on the Jan 28 2025 `re0hd.exe` with the [M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight) setup (two instances, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, no `biorand-coop.ini`, New Game from the title, the bot as the only input). Branch `t3/coop-team-mode-spectator-fixes` on `coop` `316500d`, **protocol 6** (no new messages). The guest's log from the real run showed bugs 2–4 directly.
+The user's second LAN run (two PCs, loader `806b69f`) found four bugs. Checked in game on the Jan 28 2025 `re0hd.exe` with the [M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight) setup (two instances, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, no co-op settings file, New Game from the title, the bot as the only input). Branch `t3/coop-team-mode-spectator-fixes` on `coop` `316500d`, **protocol 6** (no new messages). The guest's log from the real run showed bugs 2–4 directly.
 
 | Bug | Cause | After the fix |
 |---|---|---|
@@ -2428,7 +2427,7 @@ Open:
 
 ### M16: the inventory and the map in co-op (pause only when alone, no backlog, death in a menu)
 
-Checked in game on the Jan 28 2025 `re0hd.exe` with the [M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight) setup (two instances, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, no `biorand-coop.ini`, New Game from the title, bots on both). Branch `t3/coop-inventory-pause` on `coop` `116aa8b`, **protocol 6** (no new messages). Fights in tr1e (the post-join variant of tr06, six zombies), reached with `WarpRoom 6`.
+Checked in game on the Jan 28 2025 `re0hd.exe` with the [M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight) setup (two instances, `--host 127.0.0.1:27350` / `--join 127.0.0.1:27350`, no co-op settings file, New Game from the title, bots on both). Branch `t3/coop-inventory-pause` on `coop` `116aa8b`, **protocol 6** (no new messages). Fights in tr1e (the post-join variant of tr06, six zombies), reached with `WarpRoom 6`.
 
 #### Causes
 

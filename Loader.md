@@ -284,7 +284,7 @@ Step 1 runs every time `tr07` becomes playable, including after a debug or bot w
 
 These are for automated in-game tests only. They are **off** unless `<game>\biorand-debug.ini` exists, or the environment variable `BIORAND_DEBUG_INI` names an ini file. The environment variable only helps when you start `re0hd.exe` directly, because Steam does not pass the environment on. The file is **never read from a mod**, so no seed or other mod can turn these options (or the [[Bot Channel]]) on. Seed zips never contain it anyway: `ModBuilder.AddFile` refuses any file named `biorand-debug.ini`. The harness writes and deletes the file (`Set-Re0Debug`, `Clear-Re0Debug`, `boot-new-game.ps1 -Warp`, see [[Workflow]]).
 
-The file has `key=value` lines. `#` and `;` comments and `[sections]` are ignored. A room is a code from [[Room IDs]] (`tr05`, `ch0d`) or an index (`5`, `0x70`).
+The file has `key=value` lines. `#` and `;` comments and `[sections]` headers are ignored, except `[coop]`: the lines after it (up to the next section) are co-op's developer and test switches (`net_delay=`, `lobby=local`, `inventory_pause=`, ...; [[Co-op Network#settings]]), read from `DllMain` and skipped here. Any `[coop]` section also lets several games run on one PC. A room is a code from [[Room IDs]] (`tr05`, `ch0d`) or an index (`5`, `0x70`).
 
 | Key | Value | Effect |
 |-----|-------|--------|

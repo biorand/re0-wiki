@@ -24,13 +24,13 @@ Loader files: `src/coop/invite.h` (pure logic, `coop_invite_test`), `lobby.h/.cp
 
 ### Setup
 
-A `biorand-coop.ini` without `role=` (and no `--host` / `--join`) turns invites on. A file with only these keys and `name=` leaves the game **single-player until someone joins**: no co-op hook is installed before then, only the multi-instance support and the lobby. A file with `role=` (or the command line) sets up a session the old way, and invites are off.
+Invites need no setup: they are on in every game without `--host` / `--join` on its command line, which stays **single-player until someone joins**: no co-op hook is installed before then, only the lobby. A session from the command line (`--host` / `--join`, [[Co-op Network#settings]]) turns invites off. The keys below are developer and test switches in the `[coop]` section of `<game>\biorand-debug.ini`; a player never sets them. They don't turn co-op on, and a `[coop]` section also lets a second game run on the same PC (the local test lobby).
 
-| Key | Default | |
+| Key (`biorand-debug.ini [coop]`) | Default | |
 |---|---|---|
 | `invites` | `1` | `0`: no lobby; invites are ignored |
 | `lobby` | `steam` | `steam`: a private Steam lobby. `local`: tests on one PC (files in `lobby_dir`, UDP on 127.0.0.1, bot CoopTest 9 stands in for an invite) |
-| `lobby_dir` | `%TEMP%\biorand-coop-lobbies` | `local` only |
+| `lobby_dir` | `%TEMP%\biorand-re0-lobbies` | `local` only |
 | `lobby_port` | `27350` | `local` only: the UDP port a host listens on |
 | `invite_key` | `F6` | the key that opens Steam's invite dialog: `F1`-`F24`, a virtual-key code (`0x75`, `117`) or `0` for none |
 | `lobby_invite_only` | `0` | `local` only: `1` = entering needs a lobby invite, like a private Steam lobby (tests the knock) |
@@ -67,7 +67,7 @@ The overlay's friends list (Shift+Tab) is the same web UI, so it shows the same 
 |---|---|---|
 | *Invite to Play* | rich presence `connect_private = "+connect_lobby <our lobby id64>"` (the same text as Steam's own lobby invites, so a cold start and callback 337 both parse it) while a friend can join: our lobby is open, nobody is connected or connecting, and this game isn't joining or the guest of another. Deleted (`SetRichPresence(key, "")`) otherwise, set again when the slot frees. Steam drops it when the game quits | `rich presence connect_private = +connect_lobby #xxxx …: SetRichPresence true; read back: the same` |
 | Callback 337 | `GameRichPresenceJoinRequested_t` (`CSteamID friend; char connect[256]`, 264 bytes) registered next to 333; the game has no handler for it | `join request from Steam (callback 337, Invite to Play)` |
-| The invite dialog | key `invite_key` (default **F6**: the game binds no F key, F5 is the debug menu) or the F5 menu's *Co-op: invite a Steam friend (F6)* (shown when invites are on). Checks, in order: invites off by an ini session (`role=`) or `invites=0`, connected, joining, a guest, `lobby=local`, Steam not up, not logged on, lobby not open, `IsOverlayEnabled` false; else `ActivateGameOverlayInviteDialog(our lobby)`. Either way a status box for 3-5 s (below). One request a second at most | `Steam's invite dialog (F6): ActivateGameOverlayInviteDialog(our lobby #xxxx) called …` or `… not opened: <why>` |
+| The invite dialog | key `invite_key` (default **F6**: the game binds no F key, F5 is the debug menu) or the F5 menu's *Co-op: invite a Steam friend (F6)* (shown when invites are on). Checks, in order: invites off by a session from the command line (`--host` / `--join`) or `invites=0`, connected, joining, a guest, `lobby=local`, Steam not up, not logged on, lobby not open, `IsOverlayEnabled` false; else `ActivateGameOverlayInviteDialog(our lobby)`. Either way a status box for 3-5 s (below). One request a second at most | `Steam's invite dialog (F6): ActivateGameOverlayInviteDialog(our lobby #xxxx) called …` or `… not opened: <why>` |
 | Whether the overlay opened | `GameOverlayActivated_t` (331, `{u8 active}`) registered by us (the game has none) | `the Steam overlay opened (GameOverlayActivated_t, 31 ms after we asked …)`, or `no GameOverlayActivated_t within 3 s …` |
 
 Invite dialog boxes (group `0x11`, the rotating ids; `Box::Invite`):
@@ -75,8 +75,8 @@ Invite dialog boxes (group `0x11`, the rotating ids; `Box::Invite`):
 | Why | Text |
 |---|---|
 | opened | Steam invite: pick a friend / in the Steam overlay. |
-| ini session | Steam invites are off: / biorand-coop.ini sets up the game (role=). |
-| `invites=0` | Steam invites are off / (invites=0 in biorand-coop.ini). |
+| a session from the command line | Steam invites are off: / the command line sets up the game / (--host / --join). |
+| `invites=0` | Steam invites are off / (invites=0 in biorand-debug.ini). |
 | connected | You are already in a co-op game. |
 | joining | Steam invite: you are joining / a friend's game. |
 | a guest | Steam invite: you joined a friend's game. / Restart the game to invite friends. |
@@ -199,7 +199,7 @@ The test instance started Steam (`Steam is up (app 339340, overlay enabled …)`
 
 ### Two-account checklist (untested)
 
-Two Steam accounts that are friends, both with this loader (`t3/coop-invite-dialog` or later) and a `biorand-coop.ini` holding only `[coop]` (or nothing but invite keys). Check each log for `invite:` lines.
+Two Steam accounts that are friends, both with this loader (`t3/coop-remove-ini` or later) and no `--host` / `--join` on the command line (invites are on by default; no file is needed). Check each log for `invite:` lines.
 
 1. Both start: each log shows `our private lobby #xxxx is open: data 4/4 set; read back: marker 1, host us, loader ours, protocol 8; owner us, members 1 of 2`, then `rich presence connect_private = +connect_lobby #xxxx …: SetRichPresence true; read back: the same`.
 2. Host: Steam friends list → right-click the friend (in RE0) → ***Invite to Play***. It should be there now; the friend should **not** see *Join Game* on the host. Or press **F6** in game (or F5 → *Co-op: invite a Steam friend (F6)*): Steam's *Choose Friend to Invite* opens; pick the friend (this sends a lobby invite, so no knock is needed).
@@ -360,7 +360,7 @@ Cycle times: launch → O1 → both in tr07 13.6 s; finding 2 runs 45 s each (`S
 
 ### Known limits
 
-* ~~Once live, the role is fixed until the game restarts~~ (M19: a live invite session ends when the other player is gone; either player can host or join again, at the title or in a game, without a restart). An ini session (`role=`) keeps its role, as before.
+* ~~Once live, the role is fixed until the game restarts~~ (M19: a live invite session ends when the other player is gone; either player can host or join again, at the title or in a game, without a restart). A session from the command line (`--host` / `--join`) keeps its role, as before.
 * The menu items aren't greyed out.
 * The sound goes on during the freeze (as in the inventory).
 * The knock's Yes/No needs `lobby_invite_only=1` locally; with Steam it needs a private lobby that refuses friends without a lobby invite (not seen with two accounts).
