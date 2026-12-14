@@ -238,6 +238,7 @@ So for randomisation: edit `arrange\loctbl0M00` inside an overlay copy of `arc\a
 |---------|------|--------|
 | `0xCD57D8` | `.bes2` script opcode table (312 entries) | Tether RE0_NOTES |
 | `0x579010` | Door opcode handler → `sDoorLoad::request` | Tether RE0_NOTES |
+| `0x552300` | `sDoorLoad` update (vtable `0xCD3120` slot 6, `0xCD3138`): the door transition's states 0–5, see [[Door Skip]] | #138 |
 | `0x610C60` | `changeRoom(room, entry, flags)` | Tether RE0_NOTES |
 | `0x410BB0` | Spawns an actor from the arrange registry (0x5C-byte entries, 1000), filled from `rArrange` `.loc2` | Tether RE0_NOTES, extended |
 | `0x4DFA00` | Builds an item's model/arc paths from its id (see [Stage items and enemy spawns](#stage-items-and-enemy-spawns-jan-28-2025-static-analysis)) | Tether RE0_NOTES, corrected |
