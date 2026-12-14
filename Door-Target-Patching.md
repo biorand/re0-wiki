@@ -11,7 +11,7 @@ The engine loads `.bes2` room scripts (`rEventScript`, type hash `0x714EC77C`) *
 
 * As established in [Game Data Layout § Loose files vs arc contents](Game-Data-Layout#loose-files-vs-arc-contents-answered-biorandre07) (`biorand/re0#7`), `sResource::create` (`0x74D5E0`) registers every `.arc` entry via `sResource::getOrCreate` (`0x74F620`) when `arc\scene\<room>.arc` loads, and returns the already-registered resource without ever probing loose `nativePC/event/*.bes2`.
 * Across all **2,903** `.arc` archives in `nativePC/` (**2,728** under `nativePC/arc/` and **175** under `nativePC/sa/`), `.bes2` files exist **only** inside `nativePC/arc/scene/*.arc` (**218** entries across **159** gameplay scene archives: **159** main-game + **59** Leech Hunter `*b.bes2`). All **152** unique `.bes2` scripts (`109` main-game + `43` Leech Hunter) are byte-identical between `nativePC/event/*.bes2` and `nativePC/arc/scene/*.arc`.
-* **Overlay delivery (`[[Loader]]`)**: Patch the `.bes2` entry inside the scene `.arc` via `ArcFile.Builder` (keeping all untouched entries' compressed streams byte-identical) and write the rebuilt archive to `nativePC/arc/scene/<room>.arc` in the mod (`mods/biorand.zip`, see [Loader § Mods](Loader#mods); before [#109](https://github.com/biorand/re0/issues/109) this was `<game>\biorand\arc\scene\<room>.arc`). Loose `nativePC\event\*.bes2` files are ignored.
+* **Overlay delivery (`[[Loader]]`)**: Patch the `.bes2` entry inside the scene `.arc` via `ArcFile.Builder` (keeping all untouched entries' compressed streams byte-identical) and write the rebuilt archive to `nativePC/arc/scene/<room>.arc` in the mod (`mods/biorand.zip`, see [Loader § Mods](Loader#mods)). Loose `nativePC\event\*.bes2` files are ignored.
 
 ---
 
@@ -186,19 +186,19 @@ EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneA
 ### Test 1 — Clean zero-prelude door rewire (`tr02 → tr05:0` redirected to `tr04:0` Save Room, or `sh00:0` for cross-stage)
 
 1. Using `EventScriptSceneArc` against vanilla `nativePC\arc\scene\{tr02,tr10,tr1b}.arc`, patch `targetRoomId = 5, targetEntry = 0` (`tr02.bes2` offset `0x03CF`, T05) → `targetRoomId = 4, targetEntry = 0` (Cabin Save Room `tr04:0`, or `36, 0` for cross-stage `sh00:0`).
-2. Write the rebuilt archives to:
-   * `<game>\biorand\arc\scene\tr02.arc`
-   * `<game>\biorand\arc\scene\tr10.arc`
-   * `<game>\biorand\arc\scene\tr1b.arc`
+2. Write the rebuilt archives to a folder mod ([Loader § Mods](Loader#mods)), for example `<game>\mods\door-test\`:
+   * `<game>\mods\door-test\nativePC\arc\scene\tr02.arc`
+   * `<game>\mods\door-test\nativePC\arc\scene\tr10.arc`
+   * `<game>\mods\door-test\nativePC\arc\scene\tr1b.arc`
 3. Boot `re0hd.exe` with `dinput8.dll` and play/load into `tr02` (Car 101–102 Corridor, two rooms ahead of the `tr07` New Game start).
 4. Interact with the **Passenger Cabin 102** door (unlocked second cabin door on the corridor wall, `T05`, zone `4`).
 5. **Expected**:
-   * `biorand.log` contains `GetFileAttributesA ...\nativePC\arc\scene\tr02.arc -> overlay ...\biorand\arc\scene\tr02.arc` and `redirect ...\nativePC\arc\scene\tr02.arc -> ...\biorand\arc\scene\tr02.arc`.
+   * `biorand.log` contains `GetFileAttributesA ...\nativePC\arc\scene\tr02.arc -> overlay ...\mods\door-test\nativePC\arc\scene\tr02.arc` and `redirect ...\nativePC\arc\scene\tr02.arc -> ...\mods\door-test\nativePC\arc\scene\tr02.arc`.
    * The door animation (`d0c.arc` / `d0c0.bds2`) plays normally and Rebecca spawns in `tr04` Save Room at `mEntry[0]` `(229, 0, 188)` (or `sh00` Main Hall at `mEntry[0]` `(1516, 0, 909)`), with working camera, collision, controls, and active doors (`tr04 → tr02:3` back to Car 101–102).
 
 ### Test 2 — Immediate New Game first door (`tr07 → tr06:1` redirected to `tr05:0`, validating the `Flag 73` prelude)
 
-1. Patch `targetRoomId = 6, targetEntry = 1` (`tr07.bes2` offset `0x0120`, T01) → `targetRoomId = 5, targetEntry = 0` (`tr05:0`) in `<game>\biorand\arc\scene\tr07.arc` and `<game>\biorand\arc\scene\tr1f.arc`.
+1. Patch `targetRoomId = 6, targetEntry = 1` (`tr07.bes2` offset `0x0120`, T01) → `targetRoomId = 5, targetEntry = 0` (`tr05:0`) in `<game>\mods\door-test\nativePC\arc\scene\tr07.arc` and `<game>\mods\door-test\nativePC\arc\scene\tr1f.arc`.
 2. Start a **New Game** on Normal, walk directly to the front door of Dining Car 1F (`tr07` zone `0`, leading forward), and open it.
 3. **Expected**:
    * `biorand.log` logs the redirect of `arc\scene\tr07.arc`.

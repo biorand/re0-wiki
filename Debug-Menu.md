@@ -4,7 +4,7 @@ The loader has an in-game debug menu for testing ([#68](https://github.com/biora
 
 ## Using it
 
-The menu is always installed: F5 works in every seed, with or without `<game>\biorand-debug.ini` (since `c01c353`; before that it needed the debug ini, which was `<game>\biorand\debug.ini` before [#109](https://github.com/biorand/re0/issues/109)). `biorand-debug.ini` is only needed for the automated-test options (`warp`, `warp_list`, `give`, spawn log; see [Loader § Debug options](Loader#debug-options-biorand-debugini)), and can still change the key or turn the menu off.
+The menu is always installed: F5 works in every seed, with or without `<game>\biorand-debug.ini` (since `c01c353`; before that it needed the debug ini). `biorand-debug.ini` is only needed for the automated-test options (`warp`, `warp_list`, `give`, spawn log; see [Loader § Debug options](Loader#debug-options-biorand-debugini)), and can still change the key or turn the menu off.
 
 * **F5** opens and closes the menu. **Up/Down** select a row, **Left/Right** change a value (**PgUp/PgDn** by 10), **Enter** confirms, **Esc** or **Backspace** go back.
 * While the menu is open, the game gets no keyboard, mouse or pad input. The keys that close it stay blocked until they are released.

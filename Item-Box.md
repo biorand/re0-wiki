@@ -16,7 +16,7 @@ Shown on the General page, group "Item Box", in this order: Item box, RE1 list v
 
 ### Loader settings (`mod.ini`)
 
-The loader reads `item_box` and `allow_leave` from the mods' `mod.ini` files ([[Loader]] § mod.ini, [#147](https://github.com/biorand/re0/issues/147)): each key from the last mod in load order whose `mod.ini` has it, logged as `itembox: item_box from the mod.ini of <mod>`. Seeds made before #147 had them in `seed.ini` (`# BioRand: loader settings of this seed` and the same two lines); the loader still reads it when no `mod.ini` sets either key.
+The loader reads `item_box` and `allow_leave` from the mods' `mod.ini` files ([[Loader]] § mod.ini, [#147](https://github.com/biorand/re0/issues/147)): both from the last mod in load order whose `mod.ini` has `item_box`, logged as `itembox: item_box, allow_leave from the mod.ini of <mod>`.
 
 ```ini
 item_box=typewriter
@@ -158,7 +158,7 @@ In `biorand-debug.ini` ([[Loader]] § Debug options):
 
 ## Logging
 
-Every line starts with `itembox:`. At startup: `item_box from the mod.ini of …` (`seed.ini from …` for an old seed), `item_box=… allow_leave=…`, `installed 27 patches (item box and save data)` (or `installed 2 patches (save data pass-through only)`), or `error: unexpected code at 0x… (…)` / `error: could not patch 0x… (…); undoing the N patches written, nothing installed`, then `error: the item box is not available: …` with a box seed. `unknown item_box '…'` and `unknown allow_leave '…'` for bad settings. During play: `read save data; IBOX block with N non-empty boxes, M bytes after it`, `read <file> (N bytes): not the save file, left alone`, `slot N: dropped M items with an unknown id or a negative count`, `loaded from slot N (…) […]`, `new game, box emptied`, `typewriter choice …`, `opened`, `closed`, `saved to slot N`, `wrote data0.bin: 2337008 + N bytes (IBOX)`.
+Every line starts with `itembox:`. At startup: `item_box, allow_leave from the mod.ini of …`, `item_box=… allow_leave=…`, `installed 27 patches (item box and save data)` (or `installed 2 patches (save data pass-through only)`), or `error: unexpected code at 0x… (…)` / `error: could not patch 0x… (…); undoing the N patches written, nothing installed`, then `error: the item box is not available: …` with a box seed. `unknown item_box '…'` and `unknown allow_leave '…'` for bad settings. During play: `read save data; IBOX block with N non-empty boxes, M bytes after it`, `read <file> (N bytes): not the save file, left alone`, `slot N: dropped M items with an unknown id or a negative count`, `loaded from slot N (…) […]`, `new game, box emptied`, `typewriter choice …`, `opened`, `closed`, `saved to slot N`, `wrote data0.bin: 2337008 + N bytes (IBOX)`.
 
 ## Verified in game (#129)
 

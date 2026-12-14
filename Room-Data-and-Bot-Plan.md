@@ -28,7 +28,7 @@ GitHub issue. Work only on the issue assigned to you, and in step order unless t
 4. Arklay (`~/projects/arklay`) is a design reference only. Run `git fetch`, read `origin/main` (the local
    checkout is stale), and do not copy its code. Section 4 lists what to read.
 5. The game runs on Windows. Drive it with `tools/Re0Harness.psm1` and `tools/boot-new-game.ps1`. Test hooks
-   are on only when `<game>\biorand\debug.ini` exists, and the mod builder refuses to put that file in a seed
+   are on only when `<game>\biorand-debug.ini` exists, and the mod builder refuses to put that file in a seed
    zip. Keep every new loader feature behind it.
 
 ---
@@ -303,7 +303,7 @@ Depends on: steps 1, 2 and 3.
 
 Tasks:
 1. `tools/bot` (C#, .NET 10), command `door-sweep --seed <zip> [--rooms ...]`. Read the seed's door table
-   (spoiler JSON and the `Doors` section of `biorand/log.txt`), `map.json` and `data/rooms/*.json`.
+   (spoiler JSON and the `Doors` section of `log.txt` in `mods/biorand.zip`), `map.json` and `data/rooms/*.json`.
 2. **Skills**, modelled on Arklay's `nav.lua`:
    * `walkTo(point)`: A* on the room grid at the player's floor level, then tank-control steering with checks
      on progress and on getting stuck

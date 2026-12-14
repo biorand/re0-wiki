@@ -25,7 +25,7 @@ tools/re0-wine.sh --kill                                 # stop the game
 | `downloads/` | gbe_fork archive, and on Arch the GStreamer packages |
 | `gst/` | GStreamer plugins unpacked from those packages (Arch, only if they are not installed) |
 
-The game folder is only read. `nativePC` is symlinked: nothing writes to it (the loader reads seeds from `mods\` or `biorand\`, which are real folders in `game/`). A `dinput8.dll`, `mods`, `biorand`, `biorand.log` or `biorand-debug.ini` in the game folder is left out.
+The game folder is only read. `nativePC` is symlinked: nothing writes to it (the loader reads seeds from `mods\`, a real folder in `game/`). A `dinput8.dll`, `mods`, `biorand.log` or `biorand-debug.ini` in the game folder is left out.
 
 Game data in the prefix:
 * Settings: `prefix/drive_c/users/<user>/AppData/Local/CAPCOM/RESIDENT EVIL 0 HD REMASTER/config.ini`

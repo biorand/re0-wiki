@@ -19,7 +19,7 @@ Loose files in `nativePC` (outside the arcs), by count: `.mrl` 1682, `.mod` 1681
 
 ## Loose files vs arc contents (answered, biorand/re0#7)
 
-**Loose files do not override arc contents.** The engine looks for a loose file under `nativePC` only when the resource is not in an arc it has loaded. So the loader needs **whole-arc replacement** (put the modified `.arc` in `biorand\arc\...`). Per-file overrides of arc entries do not work.
+**Loose files do not override arc contents.** The engine looks for a loose file under `nativePC` only when the resource is not in an arc it has loaded. So the loader needs **whole-arc replacement** (put the modified `.arc` in a mod, under `nativePC\arc\...`). Per-file overrides of arc entries do not work.
 
 Evidence (Jan 28 2025 build, [[Loader]] file log, new game on Normal up to the first room, tr07):
 * The engine logs a `GetFileAttributesA` check before every file it opens (see [[Loader]]). During the load of tr07 it probed these loose paths, and none of them is in a loaded arc: `scene\event\tr07f.evc2`, `scheduler\filter\tr\tru07.sdl`, `scheduler\bo\tr\tr07.sdl`, `scheduler\bo\tr\tru07.sdl`, `motion\em\em02\em02BhA.lmt`. None of them exist, so the checks fail and nothing is loaded.
