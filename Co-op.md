@@ -2398,7 +2398,7 @@ Not tested: the pause menu (no key found to open it; pause mode 3 follows game-s
 Open:
 
 * While the guest was in the inventory, its enemy inbox reached 1023 (sync inbox 28). The inboxes aren't drained in a menu (seen with the M15 loader; not investigated).
-* With `Warp A 15 0` (tr0f entry 0 lies inside zone 4), T6 started before the guest followed, and the guest asserted at the end of Demo 26 (`array.h:50` from `0x618C94`, stack `0x61DB59` `0x53F900` `0x60859B`). `0x618C94` is the snapshot load that asserts from inside the game ([M2](#m2-shared-state)). Not checked on the old loader; entry 2 avoids it.
+* With `Warp A 15 0` (tr0f entry 0 lies inside zone 4), T6 started before the guest followed, and the guest asserted at the end of Demo 26 (`array.h:50` from `0x618C94`, stack `0x61DB59` `0x53F900` `0x60859B`). `0x618C94` is the snapshot load that asserts from inside the game ([M2](#m2-shared-state)). Not checked on the old loader; entry 2 avoids it. **Later:** not the warp. Entry 2 hit it too, 3 of 3. Cause and fix: [Demo 26 crash on the guest](#demo-26-crash-on-the-guest-tr0f-join).
 * Once, tr0f T6 ran with flag 98 set by hand before Demo 2, and both games crashed at `0x57F61F` in `EventProc 13`. Playing Demo 2 first avoids it.
 
 ### M16: the inventory and the map in co-op (pause only when alone, no backlog, death in a menu)
@@ -2480,6 +2480,50 @@ Fixes from the first two-PC Steam invite test (#176), branch `t3/coop-invite-fee
 * **The session's end.** A live invite session ends when the other player leaves or times out: the game is back to no session, its own lobby, the title unlocked and either role free. A dropped guest plays on single-player with its character.
 * **Load Game in step.** For any session with `sync` (ini sessions too), the host's Load Game is offered to the guest, which loads the same record at once (`LoadGame`). A followed New Game or Load Game holds the room start (`0x60EA10` state 0) until both games reach the start caption (`CaptionReady` / `CaptionGo`). Before, the captions were 10.2 s apart; now 16 ms (load) and 31 ms (new game).
 * **The start caption** ("The door to safety is shut…", `uGUIInGameMessage`, opened at `0x60F8E0`) is skippable in a followed start by a vote of both players (Esc / the pad's skip buttons, `CaptionVote` / `CaptionSkip`), with the cutscene vote's status line. The game itself has no skip for it; solo play is unchanged.
+
+### Demo 26 crash on the guest (tr0f join)
+
+Branch `t3/coop-demo26-crash` (on `coop` `f36a086`). `Join-Fast2` failed 3 of 3, also on the pre-rebase build (`2a506b0`). The host finished Demo 26 and waited at the end barrier. The guest asserted: `GAME ASSERT tsl/array.h:50 (from 0x00618C94); stack: 00618C99 … 0053F900 0061DB59 0060859B 0060A28E`.
+
+**A real-play bug, not the bot's skip.** In one run the forced skip didn't take: Demo 26 played to its natural end on the guest (~50 s), and the guest asserted at that end the same way. A skip only reaches the same demo end sooner.
+
+**What `0x618C94` indexes.** The camera cut: `0x618C10(sSceneInfo*, cut, bool)` asserts `cut < 20` (a `tsl::array` of 20 cuts at scene `+0x38`). The caller is `cRoomPhaseEventDemo_update` (`0x6081C0`) in state 2, at `0x608596`. After a demo, when the controlled unit's scene isn't the current one (always so after a demo with its own scene, here `dt1a`), it:
+1. switches back to the unit's scene with `0x61D7F0`, which resets the scene's cut `+0x10` to −1;
+2. looks up the camera zone at the unit's position with `0x53F7A0`;
+3. sets that cut, without checking that one was found.
+
+With the unit in no camera zone, the cut is −1 (`0xFFFFFFFF`), out of range.
+
+**Why on the guest.** The guest spectates until the join. Its own Billy is parked below tr08's floor. When the guest plays again (the roles directive at Movie 4's end barrier), the loader unparked Billy 120 units to the side of the watched Rebecca: `(other + 120·cos yaw, y, other − 120·sin yaw)`. Rebecca stood at `(6683, 250, 11)` facing +90°, so Billy went to `(6683, 250, −109)`, outside tr0f's car and in no camera zone. The script had already put him at the right spot. tr0f T6 runs `ChPosSet 0x30000, 6.77, 0, −1.81, 90` (`@0x2E7`) after the guest plays again. On the guest that op moved the parked Billy to world `(6877, 250, 181)` (ChPosSet uses the current scene's translation), the spot the host has. The unpark then overwrote it. The host's own Billy is the puppet there, so the host was fine.
+
+**Fix** (`coop/unpark.h`, `coop.cpp`):
+* The unpark spot is the first that lies in a camera zone of the scene: where a script op put the parked unit (more than 100 units from where the last spectating frame put it), then beside the watched character (as before), then on it. The zone test is `0x53F7A0` with the scene's cut set to −1 first, the cut put back afterwards. Log: `own character back where the script put it at (6877.0, 250.0, 181.0) (camera zone 1; …)`.
+* A guard: both of the demo end's `0x618C10` calls (`0x608596`, `0x60864F`) are hooked. A cut the game would assert on becomes the cut at the partner's position, else cut 0, and is logged (`camera: a demo's end found no camera zone at the controlled unit …`).
+* `coop_game_test` covers the spot choice (the tr0f numbers) and the cut fallback.
+
+**Results** (Jan 28 2025 build, both games under `F:\re0-coop`):
+
+| Test | Result |
+|---|---|
+| `Join-Fast2`, 5 runs in a row (fresh pair each, `Setup-Tr07` → `Join-Fast2` → `Stop-Both`) | 5 of 5: no assert on either PC, both in tr21, phase 1, game-state flags 0. The guest's Billy came back at `(6877, 250, 181)`, the host's spot |
+| Demo 26 unskipped (`Join-Fast2 -PlayDemo26`) | Played in full on both (~50 s), no assert, both in tr21 |
+| The guard (`Start-OutOfZoneProbe B`: the guest's Billy put at the old spot `(6683, 250, −109)` during Demo 26) | `cut 0 (the partner's) instead of -1`, no assert. `Demo_EntryPos` after the demo placed both as usual |
+
+**Main state 0x300 in tr07.** That's the game-state flags (`sGameState+0x50`), and it is the room's start-up load: 0x300 for ~0.4 s right after a new game's tr07 becomes playable. Since M19 the start caption can be skipped by vote. `Setup-Tr07` presses Esc throughout, so phase 1 now comes at once and `Setup-Tr07` returned inside that window. Before M19, the unskippable caption covered it. `Join-Fast2` then warped A while tr07 was still loading. That isn't the cause of the crash (the guest's flags were 0 again in tr0f), but `Setup-Tr07` now waits for flags 0 on both (`Wait-Settled`). No ini or save data changed.
+
+**Harness** (`tools/coop-test.ps1`):
+* `Setup-Tr07` starts the New Game with `CoopTest 11` once both titles are idle, instead of `Goto-NewGame`'s menu keys.
+* It forces the guest's opening skip once the host has left the opening. In 2 runs, started while B's title was still in its logos, the host's one skip decision fell into B's opening fade-in. B's own Esc only voted, so it sat through the whole opening.
+* `Skip-Event` tries a demo's forced skip up to 4 times. Demo 26 often needs the third: two presses 1.5 s apart both fell into its fade-in.
+* New: `Join-Fast2 -PlayDemo26`, `Wait-Settled`, `Set-Pos` and `Start-OutOfZoneProbe`.
+
+| Step | Before | After |
+|---|---|---|
+| `Setup-Tr07` | 31.4 s (`Goto-NewGame` 25.5 s) | 12.1–13.6 s (`CoopTest 11` 6.6–7.8 s) |
+| `Join-Fast2` | 26.0 s (Demo 2 step 9.4 s, Demo 26 skip 2.8 s) | 25.7–27.9 s (Demo 2 step 9.4–9.7 s, Demo 26 skip 3.1–4.7 s) |
+| One cycle (setup, join, close) | 60.4 s | 41.2–44.3 s |
+
+Open: a guest whose opening skip lands in the fade-in watches the whole opening. Its Esc is only a vote, and the host has left the opening. The story skip retries Esc for demos and movies, but the opening doesn't.
 
 ## Open questions (need the game)
 

@@ -478,7 +478,7 @@ Used by the shared-state glue (`src/loader/src/coop/sync_glue.cpp`). Results: [[
 | Address / Offset | What |
 |---|---|
 | `0x401F50` | `fatalAssert(file, line, fmt, ...)` `__cdecl`: formats into a stack buffer, then writes `0x4D2` to address 0 (crash at `0x401F78`; nothing is logged). Starts `81 EC 80 03 00 00` |
-| `0x618C10` / `0x618C94` | Camera setup `__thiscall(sSceneInfo*, u32 cut, bool)`: asserts `cut < 20` (`tsl/array.h:50`) at `0x618C94`. Hit when a save record is loaded with `aInGameStart` mode 1 straight from `aGame` |
+| `0x618C10` / `0x618C94` | Camera setup `__thiscall(sSceneInfo*, u32 cut, bool)`: asserts `cut < 20` (`tsl/array.h:50`) at `0x618C94`. Hit when a save record is loaded with `aInGameStart` mode 1 straight from `aGame`, and at a demo's end with the controlled unit outside every camera zone (the Demo 26 crash, see [Co-op demo 26 crash](#co-op-demo-26-crash-guest-tr0f-join-checked-in-game-jan-28-2025)) |
 | `0x5120B2` | In `0x512080` (player vtable `+0x98`, room-enter reset): `getScene(unit)+8` without a NULL check. Crashed a guest load whose record had the partner wearing a weapon its bag doesn't map to (re-equip `0x4DB430` → `setWeapon` `0x50D870` during `spawnUnit`) |
 | `0x4DB430` / `0x4DB2F0` | `Bag::reequip()` = `Bag::equipSlot(bag+0x3C)`; `equipSlot` maps the item with `0x4DD580` and sets `+0x3C` |
 | `0x4DD580` | `__thiscall(sItem*, i32 charId, i32 item)` → weapon id (the value at unit `+0x6950`, e.g. item 3 → 2, item 6 → 5) or −1 |
@@ -784,7 +784,7 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x601610` | `sGamePause` update: pause mode 3 (bit 3 of the mask at `[0xE2D434]+0x33D8D0`) follows game-state flags (`0xA885B0`) bit 15 (0x8000). Mode 3 is the system-error freeze (every move line but 30), not the pause menu, which is mode 6 (static analysis: [Co-op Steam Invites](Co-op-Steam-Invites#2-freezing-the-game)) |
 | `0x4021E0` | State machine on `+0x2C`, called from `0x402585`: case 1 sets flags bit 0x8000, `0x661090`, `0x5A77F0(0xC, 3, 3, 0, 10, 1)`; case 2 waits for `0x5A74D0`; case 3 clears 0x8000, `0x5A9FB0` (fade), `sArea` vtable `+0x28` |
 | `0x57F61F` | Crash in `EventProc 13` (both games) when tr0f T6 ran with flag 98 set by hand before Demo 2 (tr08 T11, flag 85) |
-| `0x618C94` | `array.h:50` assert (stack `0x61DB59` `0x53F900` `0x60859B`) on the guest at the end of Demo 26 when T6 started before the spectating guest followed into tr0f; the same address as the in-game snapshot load assert (M2) |
+| `0x618C94` | `array.h:50` assert (stack `0x61DB59` `0x53F900` `0x60859B`) on the guest at the end of Demo 26. M15 blamed the warp (T6 starting before the guest followed); the real cause is the guest's unparked Billy outside every camera zone, see [Co-op demo 26 crash](#co-op-demo-26-crash-guest-tr0f-join-checked-in-game-jan-28-2025) |
 | Room phases | 1 main, 2 message, 4 door, 5 sub-screen (inventory, item get), 7 up-cut, 11 map, 12 movie |
 | Keys (keyboard) | F action, C inventory (toggle), Q map (Q/E zoom inside), Backspace closes the map. Esc in DirectInput state closes neither; the buffered Esc does |
 
@@ -842,3 +842,17 @@ Details: [Co-op Steam Invites, M19](Co-op-Steam-Invites#m19-closing-the-game-the
 | `0x522AF0` | the save function's capture (`0x6137E8` …) crashes there (null read) when called from the room start's step (state 0): no capture before the first playable frame |
 | `0x57F61F` | a crash seen only in test instances after bot-forced flag changes (flag 85, see `Join-Fast2`); not related to closing |
 | WM_CLOSE in the first ~2 s | the game (with or without the loader) ignores a close that early in its boot; it closes normally later |
+
+### Co-op Demo 26 crash (guest, tr0f join), checked in game (Jan 28 2025)
+
+The guest asserted at `tsl/array.h:50` from `0x618C94` at the end of Demo 26 (tr0f T6, Billy's join), after a skip and at the demo's natural end alike. Details: [Co-op, Demo 26 crash](Co-op#demo-26-crash-on-the-guest-tr0f-join).
+
+| Address / Offset | What |
+|---|---|
+| `0x6081C0` | `cRoomPhaseEventDemo_update` (`__fastcall(phase*)`, state `+8`). State 1: `getOrLoadScene` of the demo's scene and `0x61D7F0` into it. State 2 (the demo is over, `0x5499E0`): if the controlled unit's scene (`0x526490`) isn't the current one (`0x61A2B0`), `0x61D7F0(unit's scene)`, `0x53F7A0(scene, unit+0x40)`, then `0x618C10(scene+0x10, 0)` at **`0x608596`** without checking that a cut was found. Then, unless game-state flags bit 7 is set, `0x618C10(current+0x10, 0)` again at **`0x60864F`** |
+| `0x61D7F0` | `__thiscall(sSceneInfo*, cScene*)`: makes the scene current (`sSceneInfo+0x20`), sets its cut `+0x10` to −1, and sets a camera only if `0x53F7A0` finds a zone for the controlled unit (when that unit is in the scene) |
+| `0x53F7A0` | Camera zone search `__thiscall(cam (unused), cScene*, float* pos)`, `ret 8`, returns `al`. Camera data: `ResourcePtr` at scene `+0x9908` (none: returns 0). With the scene's cut `+0x10` valid and its zone (`vt+0x24`, `vt+0x18`) still holding pos: returns 0, unchanged. Otherwise it tests every zone (`count = res+0x6C`, zone `i` = `[res+0x78][i]`, hit = zone `vt+0x1C(float seg[8], float* dist)`, a segment from pos to pos + `(*0xD92790..98)`) and sets `+0x10` to the nearest hit's index: returns 1 if it changed the cut. With `+0x10` set to −1 first it is a pure "is pos in a camera zone" test (the loader's `InCameraZone`, the cut put back afterwards) |
+| scene `+0x10` | `i32` current camera cut (index into the `tsl::array<…, 20>` at `+0x38`, stride `0x140`); −1 after `0x61D7F0` until a zone is found |
+| `0x56B4A0` | Op `0x98 ChPosSet(U4 subject, F4 x, F4 y, F4 z, F4 yaw)`: the position is relative to the **current** scene's translation (`0x61A2B0` `+0x20..+0x28`), not the unit's scene, so a unit parked in another room still gets the spot in the current room. tr0f T6 `@0x2E7`: `ChPosSet 0x30000, 6.77, 0, -1.81, 90` = world `(6877, 250, 181)` (Billy before Demo 26) |
+| tr0f camera zones | `(6683, 250, -109)` (120 units to the side of Rebecca at `(6683, 250, 11)` facing +90°) is in none: outside the car |
+| `*0xDCBE9C + 0x50` = `0x300` | Also set for ~0.4 s right after a new game's first room becomes playable (the room's start-up load; seen in tr07 since the M19 start caption can be skipped) |
