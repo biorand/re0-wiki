@@ -2682,6 +2682,55 @@ A resync that comes less than 3 s after a join resumed is dropped by the host on
 | 5 → 6 | a game over ended a cycle (a rejoined B's `Invincible` hit the old bot pipe; grab damage passes it): HP kept up for both players in every wait, the `Invincible` call retried | no lost pair (~50 s each) |
 | 6 → 7 | `ASSERT` matched the start-up line `fatalAssert logger: ok`: `CRASH|GAME ASSERT` | — |
 
+### Mixed door skip: a story trigger during the other player's door load
+
+Branch `t3/coop-mixed-doorskip` (on `coop` `5fc6ed9`), commits `2858203` (fix, tests, harness) and `ee9bc84` (harness). **Bug:** door skip (#138) is per PC. A real door (tr07/tr1f west door, model 117, into tr06 entry 1) takes ~8.3 s with its animation and ~1.0–1.7 s skipped. With the host skipping and the guest on the full door, tr06 T8 (type 6, camera cut 0, guarded by flag 73) went wrong on the guest: Movie 2 started while the guest was still in its door, and T8 ran twice there (`M:\re0-scratch\dsmix-A-A.log` / `dsmix-A-B.log`, 80–92 s).
+
+**tr06 T8** (`trigger-audit dump`): `ResFlag 73` → if set, `exit`; else `scene_disp_off`, `Demo_EntryPos 3`, `CharPause`, `FlagSet 73`, `SetEnemyFlag 3/4/5`, `PlayMovie 2` (`@0x359`), `SetBGMFlag 14`, `CharContinue`, `FadeOut`, `scene_disp_on`, `FadeIn_Wait 0.5`, `PlayerContinue`. A type 6 trigger is started by the game every frame while its camera cut is active and it isn't running.
+
+**Root cause** (the guest; its player's room is the new one ~0.7 s into a door, so the authority accepts a `TriggerFired` from then on):
+1. The replay waited for a playable frame but was dropped after a fixed 5 s (`replay of tr06 T8 dropped (the room never became playable here)`); the host's T8 came ~1.3 s into the guest's 8.3 s door.
+2. The barrier made the guest **ready for a direct playback** once it had been in the event's room for `scriptGraceMs` (6 s): its room was tr06, but it was still loading. The host released Movie 2 and played it alone; the guest's direct playback was queued and ran once its room was playable.
+3. Once playable, the guest's own scanner started T8 as its own run (the replay's record had expired after the 1 s dedupe window, and flag 73 wasn't applied yet). Its run reached Movie 2 (`SkipOp`: already played directly) and ran the rest of the script; then the direct playback's tail (`StartDirectTail`) ran the rest from `0x35E` again; when that ended (the run had lasted > 1 s, so its record had expired), the next restart of T8 went out as a third, new run (it exited on flag 73).
+
+The same two timers (5 s for a replay, 6 s to direct readiness) apply in the reverse direction and to any late player, door skip or not. **Both full doors with the guest ~6 s late hits the same bug** (old build, `Run-DoorCase … -KeepMode`, guest pressed 6.3 s after the host): `replay of tr06 T8 dropped` 7.4 s into the guest's door, `Movie 2 in tr06 plays here directly`, then T8 `runs here` twice on the guest (64.391, 67.047). Movie 2 was released 0.16 s after the guest's door ended there, by chance: the release comes 6 s after the event was announced, whatever the door.
+
+**Fix** (`story_sync.h`, `story_glue.cpp`; pure parts tested in `coop_story_test`):
+* **`ReplayQueue`**: an accepted replay waits for as long as this player is in its room, loading or not (up to 60 s, `ReplayDrop::TooLong`), and runs on the first playable frame there. It is dropped only once the player has been in another room for 5 s (`ReplayDrop::Away`). Log: `trigger tr06 T8 (type 6, PlayerAuto) replayed from the other player (started, after the room load: waited 7045 ms)`.
+* **`EventBarrier::SetLocalPlayable`** (every late frame, from the playable-frame flag): a PC becomes ready for a direct playback only once it has been playable in the event's room for the grace; a frame that isn't (door, room load, menu) starts the grace again. A released direct playback starts on a playable frame and only while that event is still playing.
+* **`TriggerAuthority::KeepReplay`**: while a replay waits or its replayed script (or a direct playback's tail) runs, the peer's record stays recent, so this PC's scanner doesn't start the trigger as its own run meanwhile (`suppressed here: the room owner or the other player runs it`); a suppressed restart renews it, so the streak stays the peer's. **`KeepRunning`**: every running trigger thread (the 8 slots at `*0xDCBEBC + 0x114`, `+0x34` the trigger) keeps its records recent, so a restart right after a long run (T8 held at Movie 2, played, end barrier: ~9 s) is a repeat, not a new run sent to the other PC. Before, the guest that arrived first ran T8, and its restart when the run ended was sent as a second run.
+* Logs: `replay of … dropped after N ms (this player is in another room | the room never became playable here)`, `replay of … not started: the trigger is already running here` (was silent), `direct … not played: event N is over`.
+
+**Results** (Jan 28 2025 build, A host / B guest under `F:\re0-coop`, 127.0.0.1; `Setup-Tr07`, `Join-Fast2`, then `Test-MixedDoorSkip`, one session, final run). Times in seconds from the first press; "released after" is Movie 2's start on the host clock minus the later door's end (the guest's log shifted by the release, which both log within a frame). Each case: T8 once per PC (own run on the first arrival, replay on the other), no dropped replay, no direct playback, no game over, both playable in tr1e after.
+
+| Case | Doors A / B (ms) | Replay waited (ms) | Movie 2 on A / B; both in tr06 | Released after the later door | Pass |
+|---|---|---|---|---|---|
+| Host skips, guest full, same moment | 1312 / 8281 | 7045 (B) | 10.3 / 10.3; 8.9 | 0.53 s | yes |
+| Guest skips, host full, same moment | 8281 / 1015 | 7179 (A) | 10.5 / 10.5; 9.1 | 0.52 s | yes |
+| Both full, guest 6.1 s later | 8359 / 8468 | 6235 (B) | 16.7 / 16.7; 15.4 | 0.53 s | yes |
+| Guest (full) first, host (skips) 1.2 s later overtakes | 1078 / 8438 | 6103 (B) | 10.4 / 10.4; 8.8 | 0.55 s | yes |
+| Host (full) first, guest (skips) 1.1 s later overtakes | 8235 / 1063 | 6093 (A) | 10.6 / 10.6; 9.1 | 0.55 s | yes |
+| Plain door (flag 73 set), host skips | 1500 / 8797 | 7319 (B; T8 exits at once) | — | — | yes: B walks off 257, gap 226 / 290 |
+| Plain door, guest skips | 8719 / 1687 | 7008 (A) | — | — | yes: B walks off 240, gap 223 / 274 |
+
+**Arrival collision** (plain doors): the arrival spot is `(4618, 203)`. The skipping player lands on the other's puppet, which stands there while the other is still in its door animation: `puppet not solid (pass through) (this player arrived on it), 0 apart`. The later player then lands on the first: the same. Neither is pushed or trapped; the later one steps back (S; both face the door's wall, W walks into it) and both PCs log `puppet solid (apart), 57–67 apart`.
+
+**Harness** (`tools/coop-test.ps1`): bot `CoopTest 15` (`i1`: 0 off, 1 always, 2 press, −1 back to start-up) sets the door skip mode at run time (`Set-DoorSkip`), so one session runs every case with no ini written; `DoorSample`, `Reset-Tr07` (both back in tr07, flag 73, HP), `Wait-RoomIn` (tr07 shows as its variant tr1f, 31), `Clear-Enemies`, `Run-DoorCase` (`-Plain`, `-KeepMode` for a build without CoopTest 15), `Test-MixedDoorSkip`. `Me` now picks this PC's controlled character (on the guest the first player unit is the host's Rebecca puppet).
+
+| Cycle | Change | Time |
+|---|---|---|
+| (before) | the scratch script: `door_skip=` in each biorand-debug.ini, a restart per mode | ~45 s setup per mode |
+| 1 | CoopTest 15: every mode from one session | setup 42 s + 7 cases 160 s; 4 failed (3 harness: the late player grabbed by tr1f's zombies, the barrier's 10 s played memory of the last case's Movie 2; 1 real: the own run's restart, fixed by `KeepRunning`) |
+| 2 | tr1f's zombies killed once; a case waits out the played memory | 41 s + 141.5 s, all pass |
+| 3–5 | walk-off check (WalkTo took B through tr1e's other door into tr20; zombies; plain cases first broke the story, below) | — |
+| 6 | the case's counts close before the clean-up; tr1e cleared once after the first Movie 2 (that plays Movie 8, skipped) | 43.6 s + 189.1 s, all pass; slowest steps left: `Join-Fast2` 29 s, the one tr1e clean-up 27.6 s |
+
+**Found on the way:**
+* tr06 T9–T11 (type 38) play **Movie 8** once tr1e's enemies are dead (T10 `@0x41A`). With flag 73 set but T8 never run (only the harness makes that state: a fresh game), they fire at once; there the host played Movie 8 directly, its tail skipped `EventPhaseOut` (`its EventPhaseIn ran on the other PC only`) and the script requested a game over (`0x0056F264`, cause 1). Not reachable in play; not investigated.
+* A type 6 trigger restarted after an unrelated cutscene of more than 1 s (no trigger runs during it) is still sent as a new run: T8 after Movie 8, exits at once on flag 73 on both.
+
+**Not covered:** a `TriggerFired` in the first ~0.7 s of the late player's door (its room is still the old one: `not replayed: this player is in another room`; it then runs T8 as its own run on arrival, which the barrier holds as a script); room loads other than doors (warps, pulls); the direct-playback path in game (every case above went by replay; the playable gating of `Direct` readiness is unit-tested, `TestBarrierDirectWaitsForLoad`); Steam transport and a simulated bad network.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
