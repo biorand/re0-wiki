@@ -548,7 +548,17 @@ Without the state machine (the alternative): on each shot event call steps 1, 2,
 
 ### Puppet collision and enemy targets
 
-**Chara-vs-chara push-out: `0x528760`** (`bool __thiscall(unit, vec4* move)`), called at `0x527A53` from the collision move `0x526DB0` before the stage collision. For each of the unit's 20 hit shapes (`+0x10A0`, `0x50` each: `+0x00` owner, `+0x14`/`+0x24` height range, `+0x30` radius, `+0x44` weight) against every shape in the collision list (`0x5216E0`, count `0x528D10`): overlap → it adds a push to `move`. The two shapes' `+0x44` values decide how much of the overlap this unit takes *(inferred)*; with equal values it takes part of it, except the partner against the controlled player, which takes all of it (the partner gives way). Pushed by two units → `move = 0`. `0x521D20` (`__thiscall(unit, shape)`) is the overlap test that, after the stage collision, puts `pos` back when a shape still overlaps (`0x528569` loop).
+**Chara-vs-chara push-out: `0x528760`** (`bool __thiscall(unit, vec4* move)`, `ret 4`), called once, at `0x527A53`, from the collision move `0x526DB0` before the stage collision. **It only changes `move` of the unit it runs for**: every unit is pushed out of the others by its own collision move, never by theirs. For each of the unit's 20 hit shapes (`+0x10A0`, `0x50` each: `+0x00` owner, `+0x14`/`+0x24` height range, `+0x30` radius, `+0x44` weight) against every shape in the collision list (`0x5216E0`, count `0x528D10`; units with `+0x16EC & 1` skipped): the overlap is `rA + rB − distance`, measured in x/z at the position *after* this frame's move (`pos + move / delta`). Then, with `o` the overlap and `rB` the other shape's radius:
+
+| Weights (`+0x44`, u32) | This unit takes |
+|---|---|
+| this < other | `o − 0.5·rB` (or `0.5·o` when `o < 0.5·rB`) |
+| equal, except the case below | `o − 0.3·rB` (or `0.7·o` when `o < 0.3·rB`) |
+| this > other, **or** this is the partner (`0x96CD30`) and the other the controlled player (`0x4EC780`) | all of `o`; a second such unit in the same frame → `move = 0` (`return true`) |
+
+The amount is capped at `0.8 × unit+0x107C` (Rebecca 30, Billy 35), `+1` is added, and the push, times `delta` (`sMain+0x68`), is added to `move` along the x/z direction between the two shapes. Centres closer than ~0.0003 units have no direction: the push is `(0, 1, 0)`, straight up. The players have one shape each (Rebecca radius 22, Billy 28: contact at 50 units, height 0..135), both weight 10. Zombies grabbing (sub 8) or biting have `+0x16EC = 0`: their own push-out stays on, so a player walking into one nudges it, in single-player too.
+
+**Put-back overlap test: `0x521D20`** (`__thiscall(unit, shape)`, result in `al`), called at `0x5285E8` in `0x526DB0` after the stage collision (the `0x528569` loop) for each of the unit's shapes: `1` when the shape overlaps a shape of another unit in the same scene with a **strictly lower** weight that isn't `+0x16EC & 1` (with own `& 8`, others with `0x200` don't count; with own `0x200`, others with `8` don't). Returns `0` at once for a unit with `& 1`. The other caller, `0x50C2D1` in `0x50BDB0`, tests the partner's shape 1 (unused on the players: owner 0, so it returns 0).
 
 Unit `+0x16EC` (get `0x522B30`, `|=` `0x528EE0`, `&= ~` `0x528EC0`, all `__thiscall` `ret 4`; `=` `0x529260`):
 
@@ -558,7 +568,7 @@ Unit `+0x16EC` (get `0x522B30`, `|=` `0x528EE0`, `&= ~` `0x528EC0`, all `__thisc
 | `0x8`, `0x200` | Own push-out off (`& 0x209`) |
 | `0x100`, `0x200` | Zombies don't start an attack or grab on a target with these (`0x41A14D`, `0x41B1A3`, `0x41BA4C`, `0x41BD46`, `0x422369`, timer `0x41F19F`). The player's damage and grab states set them (`0x4FD022`, `0x4FD07A`, ...) |
 
-**Non-solid puppet**: `0x528EE0(puppet, 1)` while it's driven, `0x528EC0(puppet, 1)` before the AI gets it back. *(inferred)* The floor doesn't depend on it (the stage calls `0x53DA60`, `0x53EDB0`, `0x53B200`, `0x539820`, `0x5395A0` don't read the bit), and the puppet's `pos` is written every frame anyway. Enemies still target and hit it: no target choice or attack seen tests bit 0. The bit is part of the player's record: `+0x94` (`0x512EC0`) saves it (`0x513077`) and `+0x90` (`0x512CF0`) restores it (record `+0x10 & 0x400`). Clear it before a save or snapshot is taken.
+**The players' push ([Player push](#player-push-the-players-collide-again))**: the puppet's own push-out and put-back are hooked off at their call sites (its position is the remote's), and its bit `0x1` is clear except when a push would trap someone, so the local player's push-out blocks it against the puppet. *Before that (M5)*: `0x528EE0(puppet, 1)` all the time it was driven, so the players walked through each other. *(inferred)* The floor doesn't depend on the bit (the stage calls `0x53DA60`, `0x53EDB0`, `0x53B200`, `0x539820`, `0x5395A0` don't read it). Enemies target and hit the puppet either way: no target choice or attack seen tests bit 0. The bit is part of the player's record: `+0x94` (`0x512EC0`) saves it (`0x513077`) and `+0x90` (`0x512CF0`) restores it (record `+0x10 & 0x400`). Clear it before a save or snapshot is taken.
 
 **Enemy targets**: there is no per-unit "not a target" flag. Zombie **`0x421B20`** (every frame) takes the controlled player (`sPlayer+0x2C`, `0x4EC780`) and the partner (`sPlayer+0x3C`, read through `0x96CD30`). The distance to each counts only when its `scene->room` (`+8`) equals the zombie's, otherwise it's `FLT_MAX`, and the nearer one wins (`+0x6B80`). Forced target (`0x4CB4D0(6)`): `attrC & 2` → Billy's unit, else Rebecca's, chosen by character, with no NULL check (`+0x6B84` reads `target+0x44`). The other classes have their own copies (Cerberus `0x4D9010`, crow `0x439E90`, Plague Crawler `0x444470`, Hunter `0x44C8C0`, Eliminator `0x47FC00`, leech `0x49FE90`, Marcus `0x4B15F0`).
 
@@ -1180,6 +1190,7 @@ role=host                   role=guest
 | `puppet_damage=0` | `0` | Hits on the puppet are logged and dropped; its HP is pinned (to the remote HP with `partner=network`) |
 | `puppet_weapon=0` | `1` | Don't copy the remote weapon (`setWeapon` `0x50D870`) |
 | `park=0` | `1` | Don't hide the puppet while the remote player is in another room |
+| `player_collision=0` | `1` | The players walk through each other (M5's non-solid puppet) instead of colliding ([Player push](#player-push-the-players-collide-again)) |
 | `interp_delay=<ms>` | `100` | How far behind the remote clock the puppet plays (0..1000) |
 | `send_hz=<n>` | `30` | `PlayerState` rate (1..60) |
 | `inventory_pause=0\|1` | unset | Unset: the inventory and the map pause only while no other player is in this player's room ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). `1` always pauses (single-player), `0` never (question 3) |
@@ -1285,7 +1296,7 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 
 | | Result | Evidence |
 |---|---|---|
-| Non-solid puppet | The puppet has `+0x16EC` bit `0x1` (`0x528EE0(puppet, 1)`) while the network drives it. Rebecca teleported onto Billy's puppet on A stayed inside it (0.5 units apart after 1.5 s; the push-out would have separated them), on both screens. The bit is cleared (`0x528EC0`) for the join/resync capture and when the AI takes the partner back. | ![](images/coop/m5-nonsolid-overlap.jpg) |
+| Non-solid puppet (*replaced by [Player push](#player-push-the-players-collide-again): the puppet is solid again*) | The puppet has `+0x16EC` bit `0x1` (`0x528EE0(puppet, 1)`) while the network drives it. Rebecca teleported onto Billy's puppet on A stayed inside it (0.5 units apart after 1.5 s; the push-out would have separated them), on both screens. The bit is cleared (`0x528EC0`) for the join/resync capture and when the AI takes the partner back. | ![](images/coop/m5-nonsolid-overlap.jpg) |
 | Enemy puppets (task 24/25) | `sh14` (four zombies): A runs the AI, B's zombies are puppets. Bot snapshots of both PCs at the same moment: same HP (B shows A's rolled HP, not its own), positions within 0.5–6 units (B plays A's states 100 ms late). Status line `AI:me 4` on A, `AI:peer 4` on B. | ![](images/coop/m5-zombies-sync.jpg) |
 | Roster | B entering A's room: `roster of sh14: 4 here, missing 0, extra 0, type mismatch 0 (ok)` | `coop: enemy:` log |
 | Hand-off, owner leaves (task 24) | A warped out of `sh14` with B in it: B took the units over **from A's hand-off** (`take over slot 199: (3585, 3996) -> (3585, 3995)`, slot 201 `(3530, 3932) -> (3530, 3932)`: the puppets were already where A had them, no jump), `setAction` each, and its AI ran them from there (the zombies kept walking at B). | `coop: enemy: took over sh14: 3/4 units (from the hand-off), 3 setAction` (the 4th state is the corpse A had; B had stored it as removed) |
@@ -1309,7 +1320,7 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 * **Player damage** (`+0x88` hook of M1, before the puppet rule): attacker = an arranged enemy → `RoutePlayerHit`. Hit on the puppet by an enemy we run → `PlayerHit` to its PC, **and** the original `0x512570` runs on the puppet so the enemy's attack goes on (a grab only proceeds when `+0x88` accepts it); the puppet's HP is put back and its think state (state, sub, step) restored at once with `changeState` `0x4FB2A0`. Hit on our player by an enemy the other PC runs → dropped (it comes as `PlayerHit`, applied with the original `0x512570(local, enemyPuppet, hitPos, group, index, enemyPuppet)`).
 * **Grabs**: on the owner `DrivePuppet` compares the puppet's `+0x69CC` (grab phase, written by `0x517340`) with the last frame and the HP it wrote with the HP it finds (in a grab); a change → `GrabEvent(phase, damage)` for the enemy at the puppet's `+0x68FC`. The target's PC calls `0x517340(local, phase)` and subtracts the damage.
 * **Shots**: the local think entering `(1, 5)` / `(1, 6)` (or its step going back to 0 in that state) → `ShotFired`. The receiver sets the puppet's aim direction `+0x6954` and calls `changeState(think, 1, 5 | 6, 0)` per event. The puppet's bag calls are blocked: every `call 0x4DB9C0` (ammo −1, 3 sites) and `call 0x4DB6B0` (reload, 1 site) goes through a hook that returns the current rounds / 1 for the puppet's bag (`sItem+0x20 + c*0x40`).
-* **Non-solid puppet**: `DrivePuppet` sets `+0x16EC` bit 1 when it's clear; `CaptureRecord` clears it before the capture (the record keeps it); the AI takeover clears it.
+* **Non-solid puppet**: `DrivePuppet` sets `+0x16EC` bit 1 when it's clear; `CaptureRecord` clears it before the capture (the record keeps it); the AI takeover clears it. *Since [Player push](#player-push-the-players-collide-again) the bit is set only while the puppet passes through (`player_collision=0` keeps the M5 behaviour); the capture, the AI takeover and the session's end still clear it.*
 
 **Problems found on the way**
 
@@ -2524,6 +2535,54 @@ With the unit in no camera zone, the cut is −1 (`0xFFFFFFFF`), out of range.
 | One cycle (setup, join, close) | 60.4 s | 41.2–44.3 s |
 
 ~~Open: a guest whose opening skip lands in the fade-in watches the whole opening.~~ Fixed (review O1, `OpeningSkipRetry`): after a passed vote each PC presses Esc again once a second (10 times at most) while it is still in `aInGameStart`, and its player's own Esc then skips directly. Seen with both votes 0.2 s into `aInGameStart`: both games needed two more presses and left the opening 2.1-2.3 s after the decision ([Co-op Steam Invites, review fixes](Co-op-Steam-Invites#co-op-review-fixes-t3coop-review-fixes)).
+
+### Player push: the players collide again
+
+Branch `t3/coop-player-collision` (on `coop` `1cdfe81`), commit `023b6f7`. **Report:** in co-op the two players walked through each other; with the AI partner they collide.
+
+**Cause.** Since M5, `DrivePuppet` set `+0x16EC` bit `0x1` (not solid) on the network-driven partner every frame, and every push-out skips such a unit. Without the bit the puppet would have been pushed too: the push-out moves only the unit it runs for, and the partner against the controlled player takes the whole overlap ([Puppet collision and enemy targets](#puppet-collision-and-enemy-targets)). The next frame's network write puts it back: jitter, and the local player still not blocked.
+
+**Fix** (`coop/player_push.h`, pure, tested in `coop_game_test`; glue in `coop.cpp`):
+* **The puppet is never moved by a push.** Call-site hooks: `0x527A53` (`call 0x528760`, the push-out) returns `false` for the driven puppet, and `0x5285E8` (`call 0x521D20`, the put-back) returns `0`. Everything else goes to the originals.
+* **Solid by default.** Bit `0x1` is clear, so the **local** player's push-out runs against the puppet with the equal-weights share: blocked at contact, as by a zombie. Each PC blocks only its own character, against where the other one was `interp_delay` ago.
+* **Not solid (bit `0x1` set) only when a push would trap someone,** until the two are apart (touching + 6 units):
+
+| Case | Mode | Why |
+|---|---|---|
+| This player came onto the other one: its first frame with the puppet in the room after entering last (door, warp), or a jump of > 75 units in one frame (teleport) | pass through | A door can't push it back out, and the other PC moves the one already there |
+| The puppet came onto this player (it entered the room last, or jumped) | **give way**: this player's character steps away from it, 6 units a frame (`delta`-scaled, added to its `move` after the push-out, so through the stage collision), until apart; forward (its yaw) when the centres are on top of each other | The AI partner gives way too; the one who stands at the entry spot is moved into the room on its own PC |
+| Giving way gains < 3 units in 0.6 s (a wall) | pass through | Never pushed into a wall, never locked |
+| Centres < 4 units apart without an arrival | pass through | The game's push would go straight up |
+| Either is grabbed or hit: this player's own `+0x16EC & 0x300` or think state 2/3, the other one's `kStateDamage`/`kStateDying` from its `PlayerState` | pass through | A grab or a hit reaction is never shoved |
+| This player pushes for 2.5 s into a puppet in contact that moves < 20 units meanwhile (a doorway) | pass through | A player standing in a doorway can't trap the other for good (unit-tested only) |
+
+* Not the puppet's own `0x300` bits or its grab phase (`+0x69CC`): both stay set on the puppet after its first grab (below), which would keep it non-solid for good.
+* Kept: the record capture clears the bit (the next driven frame sets it again if needed), the AI takeover and the session's end give back a solid partner, a spectating player's units are not driven (`NetDriven()` is false), enemy targeting and hit routing are untouched. `player_collision=0` restores M5's always-non-solid puppet.
+* Log: `coop: puppet solid (apart), 57 apart (contact 50)`, `coop: puppet not solid (giving way) (it arrived on this player), 0 apart (contact 50)`, and so on, one line per change.
+
+**Results** (Jan 28 2025 build, A host / B guest under `F:\re0-coop`, `interp_delay` 100, `Test-PlayerPush` after `Join-Fast2` in 42 s, then `Test-PlayerPushGrab` in tr1e with both `Invincible`). Each screen was sampled every ~30 ms (`Push-Record`, `re0-inspect watch players`); *gap* is the centre distance, contact 50; *reversals* counts a character stepping back and forth within 100 ms (jitter).
+
+| Case | A's screen | B's screen |
+|---|---|---|
+| A walks into a standing B (tr21) | min gap 41, overlap > 4 for 0.14 s, 0 reversals; Rebecca stops at B and slides round him | min gap 49, 0 reversals; Billy nudged ~20 units |
+| B walks into a standing A | min gap 45–51, 0 reversals; Rebecca nudged ~30 units in 2 s along the wall | min gap 46, 0 reversals |
+| Both walk into each other | min gap 45, overlap > 4 for 0.02 s, 0 reversals; they slide past | min gap 47, 0 reversals |
+| A teleported onto B (open floor) | lands 25 apart → pass through; solid again at 57 after 0.6 s | gives way 25 → 57 in 0.33 s, solid |
+| A teleported onto B against the west wall (B pushed towards it) | pass through, 29–30 apart | give way, no progress → pass through after 0.6 s; A walks off: solid again at 59/64 |
+| Door, host first: A in tr22 at entry 0, then B warps to the same entry | Billy appears on Rebecca (0 apart): Rebecca steps forward 0 → 57 in 0.33 s, solid | first frame together already 57 apart, solid |
+| Door, guest first: B in tr21 at entry 0, then A | first frame together 56 apart, solid | Rebecca appears 7 apart: Billy steps away to 56 in 0.3 s, solid |
+| A grabbed or hit (tr1e), B walks in | Rebecca (think 2, bits `0x300`) at (3188, 191) → (3190, 185) over the 2 s | puppet not solid on both PCs while held; Billy min gap 54 |
+| B grabbed (think 2), A walks in | Rebecca passes through (min gap 5) | Billy at (3840, 193) → (3830, 197) over the 2 s: not shoved |
+
+**Trade-offs.**
+* A walker nudges a standing player at ~15 units/s (both shapes weigh 10, so the standing one's own push-out takes 0.7 of the walker's small overlap). The AI partner gives way at walking speed; a real player isn't moved more than that.
+* With lag, two players walking head-on stop up to `speed × delay` inside each other (10 units/frame × 3 frames here) and then separate; running at a high ping can make them slide through each other. Never locked.
+* A player standing in a one-character doorway blocks the other for 2.5 s, then the other passes through. Accepted: the AI gives way, a real player may not.
+* A grabbing zombie still gets nudged by a player who walks into it, exactly as in single-player (its `+0x16EC` is 0 in the grab subs); the puppet never pushes it during a grab.
+
+**Found on the way (not fixed, pre-existing since M5).** After a zombie on the owner's PC grabs the puppet once, the puppet keeps `+0x16EC` bits `0x300` and grab phase 1 (its state machine never leaves the grab while `DrivePuppet` places it), and the target's own character keeps grab phase 1 too. Zombies don't attack or grab a target with `0x100`/`0x200`, so *(inferred)* **on the room owner's PC the zombies stop attacking the other player after its first grab**: seen in tr1e, where B couldn't be grabbed again in 40 s (A was hit repeatedly).
+
+**Harness** (`tools/coop-test.ps1`): `PlayersXZ`, `Gap`, `PushLine`, `Place` (position and facing), `Push-Watch`, `Push-Record` (both screens at ~30 ms, summed up), `GrabState`, `Wait-Grab`, `Key-Toward` (the controls are camera-relative: it taps W/S/A/D and keeps the one that walks towards a point), `Test-PlayerPush` (all the tr21 / door cases, 42 s), `Test-PlayerPushGrab A|B`. Cycle: build 17 s, `Setup-Tr07` + `Join-Fast2` 39–41 s, `Test-PlayerPush` 42 s; the grab case needs a fresh pair (the stuck bits above).
 
 ## Open questions (need the game)
 
