@@ -56,11 +56,11 @@ The numeric file and product versions are `1.0.0.0`: Explorer's "File version" s
 * Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`; all triggers defer without latching while `.text` is still encrypted.
 * Build check: the loader scans the exe's non-executable sections for `MasterRelease `. The Jan 28 2025 exe contains `MasterRelease Jan 28 2025 16:45:59`. If the build differs, the loader shows a message box once the game runs, still forwards DirectInput, and does nothing else.
 * Under Wine it works with `WINEDLLOVERRIDES="dinput8=n,b"`, with the unmodified exe started by the gbe_fork Steam emulator. Tested in [[Linux and Wine]] (#5).
-* At startup (in `DllMain`, before the file hooks go in) the loader loads the mods (see [Mods](#mods)). During deferred init it applies `patches.dat` from the mods (if any), loads `*.asi` files in the game folder, and then installs the [[Item Box]] code patches (`InstallItemBox`, `itembox.cpp`).
+* At startup (in `DllMain`, before the file hooks go in) the loader lists the mods (see [Mods](#mods)): folder listings and each zip's central directory, nothing else. During deferred init it first installs the engine file system hook that serves the zip mods (`InstallZipFileSystem`, [Zip mods](#zip-mods-read-in-place-178)), then reads every mod's `mod.ini`, applies `patches.dat` from the mods (if any), loads `*.asi` files in the game folder, and then installs the [[Item Box]] code patches (`InstallItemBox`, `itembox.cpp`). Nothing of a zip is read before deferred init: deflated entries are inflated with the game's own zlib, which is still encrypted in `DllMain`.
 
 ## Mods
 
-Since [#109](https://github.com/biorand/re0/issues/109) the loader reads everything from `<game>\mods\`. Source: `src/loader/src/mods.cpp` (Windows side) and `src/loader/src/mod_format.h` (zip reader, inflate, load order; tested by `src/loader/test/mod_format_test.cpp`).
+Since [#109](https://github.com/biorand/re0/issues/109) the loader reads everything from `<game>\mods\`. Source: `src/loader/src/mods.cpp` (Windows side), `src/loader/src/overlay.cpp` (file hooks and the engine file system hook) and `src/loader/src/mod_format.h` (zip directory reader, load order, `mod.ini`; tested by `src/loader/test/mod_format_test.cpp`).
 
 A seed zip holds only:
 
@@ -72,7 +72,7 @@ mods/
 
 Installing a seed (extract into the game folder, overwrite) replaces `mods\biorand.zip` as a whole, so no file of an older seed is left behind.
 
-**What is a mod.** Every `.zip` file and every folder in `<game>\mods\`. Names that start with `.` (the `.cache` folder, hidden files) are skipped, and so are loose files that aren't zips (logged as `mods: ignoring <name>`).
+**What is a mod.** Every `.zip` file and every folder in `<game>\mods\`. Names that start with `.` (hidden files, the `.cache` folder of older loaders) are skipped, and so are loose files that aren't zips (logged as `mods: ignoring <name>`).
 
 **Layout of a mod.** It mirrors the game folder:
 
@@ -85,13 +85,33 @@ Installing a seed (extract into the game folder, overwrite) replaces `mods\biora
 
 **Load order.** Mods load in name order: case-insensitive (ASCII), with names that differ only in case ordered ordinally, so the order never depends on the file system. A later mod wins on the same file, and every such conflict is logged: `mods: conflict: nativePC\arc\x.arc is in a.zip and b; using b`. This applies to `patches.dat` too: only the last mod's file is used. `mod.ini` files are merged instead, key by key (see [mod.ini](#modini)). A zip and a folder with the same base name are two mods (`biorand` sorts before `biorand.zip`).
 
-**Zip mods** are extracted to `<game>\mods\.cache\<zip name without .zip>\` and used from there. The cache has a stamp file, `.biorand-cache`, with the zip's size, modified time and a CRC-32 of its central directory (which holds every entry's name, sizes and CRC), plus a cache format version; the cache is rebuilt whenever any of them changes. The CRC matters for seeds: extracting a seed zip gives every `mods\biorand.zip` the same modified time (the seed zip's entries carry a fixed time so the same seed gives the same zip), so two seeds of the same size would otherwise look alike. The stamp is written last, so an extraction that was cut short is redone at the next start. Cache folders of zips that are gone are deleted. Supported: one-disk zips with stored (0) and deflate (8) entries, UTF-8 or code page 437 names, data descriptors. Not supported: zip64, encryption, other methods. Every entry is CRC-checked. Entry names that could land outside the cache or alias another name on Windows (absolute paths, drive letters, `:`, empty, `.` or `..` segments, `<>"|?*` and control characters, segments ending in `.` or space, device names such as `CON` or `NUL`) are skipped with a warning. Any other error (bad zip, CRC mismatch, write failure) drops that mod (logged as `mods: error: ...`) and deletes its partial cache. Limits: 1 GiB per zip, 512 MiB per entry, 4 GiB per zip in total, 100,000 files per mod. The cache needs a writable game folder.
+### Zip mods: read in place (#178)
 
-**Redirection.** The file list of all mods is taken once at startup. When the game reads `<game>\nativePC\<path>` and a mod has `nativePC\<path>`, the mod's file is used (the folder mod's file, or the copy in `mods\.cache\`). Writes are never redirected. Hooked: `CreateFileA`, `CreateFileW`, `GetFileAttributesA`, `FindFirstFileA` (exact names only, no wildcards). A file edited in a folder mod while the game runs is picked up; a file added while it runs is not.
+Since [#178](https://github.com/biorand/re0/issues/178) zip mods are **not extracted**: there is no cache and nothing is written to the game folder. At startup the loader reads each zip's end record and central directory (two reads), checks every entry's local header, and adds the entries to the file index. The zip stays open (one handle, shared for reading, so it can't be replaced while the game runs) and is read with positional reads (`ReadFile` with an `OVERLAPPED` offset), which several game threads can do at once. It is never mapped or loaded as a whole (a 32-bit process).
+
+* **Stored entries** (method 0) are read straight from the zip on every read. Their CRC is not checked (the arcs inside carry their own Adler-32 checksums).
+* **Deflated entries** (method 8) are inflated whole into memory when the game opens them, with the game's own zlib 1.2.1 (`inflateInit2_` with window bits -15, raw deflate; our own `zalloc`/`zfree`, because deferred init runs before the game's C runtime has a heap), and their CRC-32 is checked with the game's `crc32`. The memory is freed when the game closes the file. See [[Executable]] § MtFile file system hook for the addresses.
+* The generator stores every `.arc` in `mods/biorand.zip` (`ModBuilder.GetCompressionLevel`): their entries are zlib streams already, so deflate saved almost nothing, and the loader reads them in place. Other files (`mod.ini`, `patches.dat`, `config.json`, `log.txt`, the item box `.gui`/`.tex` files) are deflated.
+* **How the game gets them.** `MtFile::open` (our old name `cFile::open`) asks an optional table of 8 callbacks before it calls `CreateFileA`. The loader fills it (after checking that it is all zero and that the patched code and the zlib functions have the expected bytes) and patches two engine bugs that otherwise break hooked files. A path is claimed only when the last mod that has it is a zip mod. If anything differs, the log says `zip: error: ...` and `zip: error: zip mods are not loaded`, and no zip mod is used (folder mods still are). Without zip mods nothing is patched.
+* **Existence checks.** The game checks many files with `GetFileAttributesA` (`MtFile::exists`) before it opens them, and never asks the table there. The loader's hook answers `FILE_ATTRIBUTE_NORMAL` for a file that a zip mod serves (`GetFileAttributesA <path> -> zip <mod>`). `FindFirstFileA` with an exact name (no wildcards) gets one synthesized match (name, size, the zip's modified time) on a find handle the loader owns; `FindNextFileA` then says no more files and `FindClose` frees it. (Not called during boot or a new game, so this answer is untested in game.)
+* **The loader's own files** (`mod.ini`, `patches.dat`, `other_box.gui` lookups, `.bscn` reads for warps) are read from the zip into memory (`ReadModFile`), the same way.
+* **Older loaders** extracted zips to `<game>\mods\.cache\`. If that folder exists, it is deleted at startup: `mods: deleted <game>\mods\.cache (zip mods are read in place now; older loaders extracted them there)`.
+
+Supported: one-disk zips with stored (0) and deflate (8) entries, UTF-8 or code page 437 names, data descriptors. Not supported: zip64 (so 4 GiB per zip), encryption, other methods. Entry names that could land outside the mod or alias another name on Windows (absolute paths, drive letters, `:`, empty, `.` or `..` segments, `<>"|?*` and control characters, segments ending in `.` or space, device names such as `CON` or `NUL`) are skipped with a warning. A bad central directory or an entry that can't be read (encrypted, other method, bad local header, stored sizes that differ) drops that mod (`mods: error: ...`, then `mods: error: <mod> is not loaded`). A deflated entry that fails to inflate or its CRC check is logged (`zip <path>: error: could not be read; the game gets an empty file`) and served as an empty file, so the game sees a failed load. Limits: 512 MiB per inflated entry, 100,000 files per mod.
+
+**Redirection.** The file list of all mods is taken once at startup. When the game reads `<game>\nativePC\<path>` and a mod has `nativePC\<path>`, the mod's file is used: a folder mod's file through the `CreateFileA`/`CreateFileW` hooks (`redirect <path> -> <mod file>`), a zip mod's file through the engine hook above (`zip <path> <- <mod> (stored|inflated, N bytes)`). Writes are never redirected. Hooked imports: `CreateFileA`, `CreateFileW`, `GetFileAttributesA`, `FindFirstFileA` (exact names only, no wildcards), `FindNextFileA`, `FindClose`. A file edited in a folder mod while the game runs is picked up; a file added while it runs is not.
+
+**Verified in game (#178).** Jan 28 2025 exe, gbe_fork launcher, loader from `t3/178-zip-in-place`:
+
+| Test | Setup | Result |
+|------|-------|--------|
+| Seed | seed 1234 with `itembox/mode: box` and `health/enemy/random: true` (24 stored arcs; `mod.ini`, `patches.dat`, `other_box.gui`, two `.tex` deflated), `verify-seed.ps1 -Rooms tr04,tr05,tr02,ch05,sh00,pl01,dm03,bt04` | 8/8 rooms in 1 launch, 38 records: 31 ok, 7 gated, 0 mismatched; no crash. `mod.ini` and `patches.dat` (11 patches) read from the zip at deferred init. Every scene arc, `loctbl.arc` and the box model `ia7f.arc` logged as `zip ... <- biorand.zip (stored, ...)`. No `mods\.cache` was created. |
+| Inflate path | the same mod re-zipped with every entry deflated, plus the intro movie `movie\pc\mt10_us.wmv` (13.7 MB) and its sound `sound\movie\eng\SyukyakuDemo.sngw` | A `mods\.cache\biorand\` left there was deleted and logged. Boot without skipping: the intro movie played from the zip (`zip ...mt10_us.wmv <- biorand.zip (inflated, 13765168 bytes)`, screenshots of the movie frames), the sound stream too (audio endpoint peak meter above zero for 212 of 364 samples). New game, warp to `tr04`: `tr04.arc` and `ia7f.arc` inflated, the box stands in the room; the debug menu's Open item box loaded `other_box.gui` and the two `.tex` (inflated) and showed the RE1HD box list. |
+| Folder mod | the stored seed, `mods\zz-folder\nativePC\arc\arrange\loctbl.arc`, and `mods\zz-media.zip` with the movie and sound stored | `mods: conflict: nativePC\arc\arrange\loctbl.arc is in biorand.zip and zz-folder; using zz-folder`; on a new game `redirect ...loctbl.arc -> ...mods\zz-folder\...`. The movie (an `IStream` over `MtFile` that seeks) and the `.sngw` (mode `0x11` opens) played from the stored zip; warp to `sh00` read `sh00.arc` from `biorand.zip`. |
+
+Before #178 (with the pre-#109 `biorand\` overlay, which used the same redirection hooks): a copy of `arc\room\tr\tr07.arc` with every entry recompressed by our ARC writer. The redirect is logged and the first room renders and plays normally.
 
 **Uninstall.** Delete `dinput8.dll` and the `mods` folder.
-
-Verified in game (with the pre-#109 `biorand\` overlay, which used the same redirection hooks): a copy of `arc\room\tr\tr07.arc` with every entry recompressed by our ARC writer. The redirect is logged and the first room renders and plays normally.
 
 ## Memory patches
 
@@ -161,24 +181,26 @@ In every case the patch pass ran at `deferred init (game code running)`, about 0
 Written to the game folder and truncated at each start. Each line has the seconds since load and the thread id.
 
 ```
-[     0.000  1417136] exe build: MasterRelease Jan 28 2025 16:45:59 (supported)
-[     0.000  1417136] mods: biorand.zip: extracting to <game>\mods\.cache\biorand
-[     0.000  1417136] mods: biorand.zip: extracted 3 files (2214805 bytes)
-[     0.000  1417136] mods: 1. biorand.zip (zip, 3 files)
-[     0.000  1417136] mod file: nativePC\arc\arrange\loctbl.arc (biorand.zip)
-[     0.000  1417136] mods: 1 mods, 3 files
-[     0.000  1417136] hook CreateFileA: ok
-[     0.578  1421812] deferred init (game code running)
-[     0.578  1421812] patches: no mod has a patches.dat
-[    39.718  1426708] GetFileAttributesA <game>\nativePC\arc\arrange\loctbl.arc -> overlay <game>\mods\.cache\biorand\nativePC\arc\arrange\loctbl.arc
-[    39.718  1430248] redirect <game>\nativePC\arc\arrange\loctbl.arc -> <game>\mods\.cache\biorand\nativePC\arc\arrange\loctbl.arc
-[    39.734  1421812] room load: tr07
-[    48.422  1421812] room=tr07
+[     0.000 10884] exe build: MasterRelease Jan 28 2025 16:45:59 (supported)
+[     0.000 10884] mods: 1. biorand.zip (zip, read in place, 31 files)
+[     0.000 10884] mod file: mod.ini (biorand.zip, deflated, 203 bytes)
+[     0.000 10884] mod file: nativePC\arc\arrange\loctbl.arc (biorand.zip, stored, 77039 bytes)
+...
+[     0.000 10884] mods: 1 mods, 31 files
+[     0.000 10884] hook CreateFileA: ok
+[     0.188  2996] deferred init (game code running)
+[     0.188  2996] zip: zip mods are served in place through MtFile's file system hook (0x00DD4718; patched 0x0067EC2B, 0x0067F653)
+[     0.188  2996] mods: biorand.zip: name "BioRand RE0 seed 1234"
+[     0.188  2996] patches: patches.dat from biorand.zip
+[     0.188  2996] patches: applied all 11 patches
+[    28.875  2996] GetFileAttributesA <game>\nativePC\arc\arrange\loctbl.arc -> zip biorand.zip
+[    28.875  5568] zip <game>\nativePC\arc\arrange\loctbl.arc <- biorand.zip (stored, 77039 bytes)
+[    42.719  2996] room=tr07
 ```
 
-(Illustrative; the numbers vary. At the next start with the same zip, `mods: biorand.zip: cache is up to date` replaces the two extraction lines.)
+(Abridged; the numbers vary. A folder mod's file shows as `GetFileAttributesA <path> -> overlay <file>` and `redirect <path> -> <file>` instead.)
 
-Lines you can grep for: `exe build:`, `mods:` (mod list, cache, conflicts, errors), `mod file:` (the first 200 files the mods provide), `warning:`, `redirect `, `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `itembox:` ([[Item Box]]), `spawn:` (debug spawn log), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
+Lines you can grep for: `exe build:`, `mods:` (mod list, conflicts, errors), `mod file:` (the first 200 files the mods provide, with stored/deflated for zips), `warning:`, `zip:` (the engine file system hook; `zip: error:`), `zip <path> <- <mod>` (a game file served from a zip), `redirect ` (from a folder mod), `room arc:` (every arc opened under `arc\room\`), `room load: <code>` (a room starts loading; `(variant <code>)` when `bgchange` picked a variant), `room=<code>` (the room is playable; once per room change), `debug:` (debug options, see below), `itembox:` ([[Item Box]]), `spawn:` (debug spawn log), `patches:`, `patch[`, `CreateFileA r|w <path>`, `GetFileAttributesA <path> -> 0x.. | error N`, `DirectInput8Create`. The harness reads it with `Get-Re0Log` / `Wait-Re0Log` / `Wait-Re0Room` (see [[Workflow]]).
 
 ## Room tracking (always on)
 
@@ -222,7 +244,7 @@ allow_leave=0
 * `name`, `description`: describe that mod only and are logged at startup (`mods: biorand.zip: name "BioRand RE0 seed 5"`, then the description). A mod without `mod.ini`, or without `name`, still loads and is named after its file or folder (`biorand` for `biorand.zip`; logged with `(no mod.ini)`).
 * Every other key is a loader setting. Settings are merged over all mods in load order: each key comes from the last mod whose `mod.ini` has it (`ModSettings` in `mod_format.h`).
 * Settings that only make sense together come from one mod: `start`, `partner` and `partner_join` all from the last mod that has `start`; `item_box` and `allow_leave` from the last mod that has `item_box` (`ModSettings::FindInGroup`, `FindModSettingInGroup`). So a Coop seed (only `start`) installed after a Solo seed starts as Coop, instead of picking up the Solo seed's `partner=0` and join room (review of #166).
-* A `mod.ini` over 64 KiB is read up to its last full line within 64 KiB, with a `warning:` log line. A `mod.ini` saved as UTF-16 (a BOM or NUL bytes) is ignored with a `warning: mod.ini is not UTF-8 or ASCII` log line; save it as UTF-8 or ASCII.
+* A `mod.ini` over 64 KiB is read up to its last full line within 64 KiB, with a `warning:` log line (one over 1 MiB is not read; logged as `mods: error: <mod>: mod.ini: ...`). `mod.ini` files are read during deferred init (a zip mod's may need the game's zlib), before anything uses their settings. A `mod.ini` saved as UTF-16 (a BOM or NUL bytes) is ignored with a `warning: mod.ini is not UTF-8 or ASCII` log line; save it as UTF-8 or ASCII.
 
 | Key | Written by | Read by |
 |-----|------------|---------|

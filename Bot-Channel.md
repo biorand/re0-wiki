@@ -6,7 +6,7 @@ The loader provides an opt-in named-pipe automation channel (`\\.\pipe\biorand-r
 
 Everything in the bot channel is strictly **off by default**:
 
-- `<game>\biorand-debug.ini` (or the file the `BIORAND_DEBUG_INI` environment variable names) must explicitly contain `bot=1`. The loader never reads this file from a mod (`mods\` or its cache, see [Loader § Mods](Loader#mods)), so no seed or other mod can enable the channel. Accepted values: case-insensitive `1`, `true`, `yes`.
+- `<game>\biorand-debug.ini` (or the file the `BIORAND_DEBUG_INI` environment variable names) must explicitly contain `bot=1`. The loader never reads this file from a mod (`mods\`, see [Loader § Mods](Loader#mods)), so no seed or other mod can enable the channel. Accepted values: case-insensitive `1`, `true`, `yes`.
 - When `bot=1`, the loader claims `\\.\pipe\biorand-re0-bot` exclusively (`FILE_FLAG_FIRST_PIPE_INSTANCE`), rejects remote SMB clients (`PIPE_REJECT_REMOTE_CLIENTS`), and applies an explicit `SECURITY_ATTRIBUTES` DACL granting access only to the current process token user's SID (`D:P(A;;GA;;;<user SID>)`). If creating the restricted pipe or first instance fails, the server logs an error and refuses to start.
 - When `biorand-debug.ini` is missing or `bot=0`:
   - `InstallBotChannel()` is never called.

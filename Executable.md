@@ -107,35 +107,36 @@ The unpacked exe and the Ghidra project are shared privately. Do not commit them
 
 ## File I/O (Jan 28 2025)
 
-Engine is MT Framework. All game data goes through the resource manager `sResource` (singleton) and a thin file wrapper `cFile`. Names below are ours (MT Framework conventions); addresses are verified by decompiling the unpacked exe.
+Engine is MT Framework. All game data goes through the resource manager `sResource` (singleton) and a thin file wrapper, **`MtFile`** (its `MtDTI` name; we called it `cFile` before #178, and older pages still do). Other names below are ours (MT Framework conventions); addresses are verified by decompiling the unpacked exe.
 
 ### Summary for the loader hook
 
-* **ANSI only.** The game's only `CreateFileA` call is in `cFile::open` (`0x67ED7D`). `CreateFileW` is only used by the C runtime (`__createFile`, console), never for game data.
+* **ANSI only.** The game's only `CreateFileA` call is in `MtFile::open` (`0x67ED7D`). `CreateFileW` is only used by the C runtime (`__createFile`, console), never for game data.
 * **Absolute paths.** Resource paths become `<cwd>\nativePC\<path>.<ext>`, e.g. `C:\...\Resident Evil 0\nativePC\arc\room\ch\ch02.arc`. `<cwd>` is the current directory when `sResource` is constructed (the game then calls `SetCurrentDirectoryA` on it).
 * **Extension is appended by the engine**, from the resource class (`cResource::getExtension`, vtable `+0x18`; for `rArchive` it is `"arc"`). Game code passes paths without extension, e.g. `arc\room\%s\%s%02x`.
 * **Lookup order: loaded resources first, then the loose file.** `sResource::create` looks the resource up by (CRC32 of the normalised path, class hash). If a resource with that path and type is already registered (for example, it was an entry of an `.arc` that is already loaded), that one is returned and no file is opened. Only when it is not registered does the engine open `nativePC\<path>.<ext>`. There is no "loose file overrides arc entry" check. The first registration of a path wins.
 * **Arcs themselves are loose files** under `nativePC\arc\...`, loaded as resources of class `rArchive` through the same path. Entries inside an arc are registered by their internal path (no extension) and class hash.
 * Practical redirect options:
   1. Hook `CreateFileA` (IAT `0xCB1170`) and rewrite paths under `...\nativePC\` to an overlay folder when the overlay file exists. Catches arcs and loose files. Simplest, works on any copy of the exe.
-  2. Use the engine's own path callback: after `sResource` builds a path, it calls `*(sResource+0xC044)` with `(char *path, void *ctx = *(sResource+0xC048))` (cdecl), if non-null. The callback can rewrite `path` in place (buffers are at least 260 bytes). `sResource*` is at `0xE2D740`. No code patching needed: just write the two fields once `sResource` exists.
+  2. Serve files through `MtFile`'s own file system hook (a table of callbacks, null in this build): what the loader does for zip mods since #178. See [MtFile file system hook](#mtfile-file-system-hook-jan-28-2025-178) below.
+  3. Use the engine's own path callback: after `sResource` builds a path, it calls `*(sResource+0xC044)` with `(char *path, void *ctx = *(sResource+0xC048))` (cdecl), if non-null. The callback can rewrite `path` in place (buffers are at least 260 bytes). `sResource*` is at `0xE2D740`. No code patching needed: just write the two fields once `sResource` exists.
 
 ### Functions
 
 | Address | Name (ours) | Signature | Notes |
 |---------|-------------|-----------|-------|
-| `0x67DDC0` | `cFile::cFile` | `cFile* __thiscall(cFile*, const char *path, int mode)` | Opens immediately if `path != NULL` |
-| `0x67EB90` | `cFile::open` | `bool __thiscall(cFile*, const char *path, int mode)` | Only game `CreateFileA` call (`0x67ED7D`). Modes: `0x11` read, `0x12` read overlapped, `0x13` write/CREATE_ALWAYS, `0x14` write/OPEN_ALWAYS, `0x15`/`0x16` read+write. Logs `Failed open file. %s %d` on failure. First asks an optional VFS hook (`*0xDD4718`, set by an unnamed service ctor at `0xC05D20`); if it claims the path, no `CreateFileA` |
-| `0x67DF00` | `cFile::normalizePath` | `char* __thiscall(char buf[0x104], const char *path)` | Copies path; returns empty string if it contains `\\` or `//` after an optional leading `\\` |
-| `0x67E920` | `cFile::exists` | `bool __cdecl(const char *path)` | `GetFileAttributesA` |
-| `0x67F700` | `cFile::setCurrentDirectory` | `void __cdecl(const char *)` | `SetCurrentDirectoryA` |
+| `0x67DDC0` | `MtFile::MtFile` | `MtFile* __thiscall(MtFile*, const char *path, int mode)` | Opens immediately if `path != NULL` |
+| `0x67EB90` | `MtFile::open` | `bool __thiscall(MtFile*, const char *path, int mode)` | Only game `CreateFileA` call (`0x67ED7D`). Modes: `0x11` read, `0x12` read overlapped, `0x13` write/CREATE_ALWAYS, `0x14` write/OPEN_ALWAYS, `0x15`/`0x16` read+write. Logs `Failed open file. %s %d` on failure. First asks an optional file system hook (`*0xDD4718`, filled only by the unused `sDLC` ctor at `0xC05D20`); if it claims the path, no `CreateFileA`. See [below](#mtfile-file-system-hook-jan-28-2025-178) |
+| `0x67DF00` | `MtFile::normalizePath` | `char* __thiscall(char buf[0x104], const char *path)` | Copies path; returns empty string if it contains `\\` or `//` after an optional leading `\\` |
+| `0x67E920` | `MtFile::exists` | `bool __cdecl(const char *path)` | `GetFileAttributesA` |
+| `0x67F700` | `MtFile::setCurrentDirectory` | `void __cdecl(const char *)` | `SetCurrentDirectoryA` |
 | `0x74C7D0` | `sResource::sResource` | ctor | Sets `+0x4024` root = `GetCurrentDirectoryA()`, `+0x4028` = `<root>\resource`, `+0x402C` = `<root>\nativePC`; stores `this` at `0xE2D740`; starts loader threads |
 | `0x74EAF0` | `sResource::getResourcePath` | `void __thiscall(sResource*, char *out, cResource *res)` | `sprintf(out, "%s\\%s.%s", root, res->path, res->getExtension())`. Root is `+0x402C` (nativePC) when `res+0x4C` bit 4 (`0x10`) is set, else `+0x4028`. `rArchive` sets that bit. Then calls the `+0xC044` callback |
 | `0x74EA40` | `sResource::getResourcePath` (by DTI) | `void __thiscall(sResource*, char *out, MtDTI *type, const char *path)` | Same format, for a class + path |
 | `0x74D5E0` | `sResource::create` (vtable `+0x30`) | `cResource* __thiscall(sResource*, MtDTI *type, const char *path, uint flags)` | Hash lookup (`0x74E980`), else load: flags `1` sync (`0x74EF40`), `2` async (`0x74EDE0`), `0x200` create empty (`0x74F620`), `0x80` lookup only |
 | `0x74F5D0` | `sResource::normalizePath` | `void(const char *in, char out[0x40])` | Strips leading `\`, collapses `\\`. Paths are max 64 chars |
 | `0x74E980` | `sResource::find` | `cResource* __thiscall(sResource*, uint pathCrc, uint typeHash, uint)` | 2048-bucket hash table at `+0x4038` |
-| `0x74EF40` | `sResource::loadSync` | `__thiscall(sResource*, MtDTI*, const char *path, uint crc, uint typeHash, uint flags)` | Builds path, `cFile(path, 0x11)`, calls `res->load(stream)` (vtable `+0x24/+0x28`) |
+| `0x74EF40` | `sResource::loadSync` | `__thiscall(sResource*, MtDTI*, const char *path, uint crc, uint typeHash, uint flags)` | Builds path, `MtFile(path, 0x11)`, calls `res->load(stream)` (vtable `+0x24/+0x28`) |
 | `0x74EDE0` | `sResource::loadAsync` | same | Queues to the loader thread (`0x74F200`), which uses the same path code |
 | `0x74F620` | `sResource::getOrCreate` | `cResource* __thiscall(sResource*, MtDTI*, const char *path, uint size, int quality)` | Used for arc entries; returns the existing resource if already registered |
 | `0x74ED10` | `sResource::exists` | `bool(MtDTI*, const char *path)` | Registered, or loose file exists |
@@ -155,11 +156,58 @@ room load (0x611480 / 0x549480): sprintf("arc\room\%s\%s%02x", "ch", "ch", 2)
        ├ sResource::find 0x74E980  → hit: return existing
        └ loadAsync 0x74EDE0 → loader thread → getResourcePath 0x74EAF0
             → "<cwd>\nativePC\arc\room\ch\ch02.arc"  (+0xC044 callback)
-          └ cFile::cFile 0x67DDC0 → cFile::open 0x67EB90 → CreateFileA
+          └ MtFile::MtFile 0x67DDC0 → MtFile::open 0x67EB90 → (file system hook | CreateFileA)
           └ rArchive::load 0x7616E0 → per entry sResource::getOrCreate 0x74F620
 ```
 
 Other path templates in the exe: `arc\game\%s` (items, see below), `arc\game\em\em%02x\em%02x`, `arc\game\d\d%02x`, `arc\room\%s\%s\%sc%02x%02x0`, `arc\scene\%s%02x`, `arc\message\msg_%s`, `arc\arrange\loctbl`, `arc\effect\sdl\water_%s%02x`.
+
+### MtFile file system hook (Jan 28 2025, #178)
+
+`MtFile` (DTI `0xDD475C`, name `"MtFile"`, vtable `0xCF8680`, size `0x138`) asks a table of 8 `__cdecl` callbacks at **`0xDD4718..0xDD4734`** before it calls `CreateFileA`. The table belongs to **`sDLC`** (a `cSystem`, DTI `0xE32DD8`, vtable `0xD3A71C`, ctor `0xC05D20`, dtor `0xC05DD0` clears the slots, singleton `0xE32DD4`). Nothing creates `sDLC` (only `MtDTI::newInstance` `0xC060B0` could; nothing writes `0xE32DD4`), and nothing else writes the table, so it is null: checked statically and in two memory dumps (main menu, first room of a new game). Don't confuse it with `sDlcManager` (`0xCD2B14`), the real DLC handler. The [[Loader]] fills the table to serve zip mods in place (`overlay.cpp`, `InstallZipFileSystem`). Verified in game.
+
+```c
+// Jan 28 2025 build. Names are ours. A handle is any value except -1; MtFile keeps it at +0x134 (-1 = not hooked).
+typedef bool     (__cdecl *MtFsClaimFn)    (const char *path);                  // [0xDD4718] only AL is tested
+typedef int      (__cdecl *MtFsOpenFn)     (const char *path);                  // [0xDD471C] handle
+typedef uint32_t (__cdecl *MtFsSizeFn)     (int h);                             // [0xDD4720]
+typedef uint32_t (__cdecl *MtFsReadFn)     (int h, void *buf, uint32_t size);   // [0xDD4724] bytes read
+typedef uint32_t (__cdecl *MtFsSeekFn)     (int h, int32_t offset, int origin); // [0xDD4728] new position (__stdcall with the patch below)
+typedef void     (__cdecl *MtFsCloseFn)    (int h);                             // [0xDD472C]
+typedef void     (__cdecl *MtFsReadAsyncFn)(int h, void *buf, uint32_t size);   // [0xDD4730] result ignored
+typedef int      (__cdecl *MtFsWaitFn)     (int h);                             // [0xDD4734] result ignored
+```
+
+* **Claim** (`0x67EC1E`, every `open` while the slot is set) gets the raw path and no mode. If it returns true, `open` copies the path to `+0x14`, calls **open** (`0x67EC4D`), sets `+0x8` mode, `+0x10` pos = 0, `+0xC` = **size**(handle) (called even if open returned -1), allocates the unused `0x800` buffer for mode `0x12`, and returns **true whatever open returned**. Claiming a write mode (`0x13`..`0x16`) makes `open` fail silently. So claim only what open will serve.
+* **Seek origins** are `MtFile`'s: `1` set, `2` current (clamped to the size), `3` from the end (`size - offset`, clamped to 0). `MtFileStream::seek` (`0x6FB000`) maps `MtStream` origins 0/1/2 to them.
+* `MtFile` keeps its own position at `+0x10`: `read` clamps the count to `size - pos` before calling read and adds the result; `readAsync` calls wait, then readAsync, and adds the count it asked for; `tell` (`0x67E870`) returns `+0x10` without asking the table. `write`, `setSize`, `isPending` and `tell` never call the table.
+* Call sites: claim `0x67EC1E`, open `0x67EC4D`, size `0x67EC6B` and `0x67E9FA` (`getSize`, modes other than `0x12`), read `0x67EE8F`, seek `0x67F64D`, close `0x67E0DF` (`close`, also run at the start of `open` and by the dtor), wait `0x67F196` and `0x67F3B5`, readAsync `0x67F1A7`.
+* The callbacks run on several threads at once: the main thread (sync loads), the `sResource` loader thread (`0x74F200`), the movie reader's threads and the sound streaming code.
+
+**Two engine bugs, patched by the loader** (all bytes checked first):
+
+| Address | Original | Patched | Why |
+|---------|----------|---------|-----|
+| `0x67EC2B` (`open`, after a claim) | `83 FD 11 74 09 83 FD 12 0F 85 94 01 00 00` (`cmp ebp,0x11; je; cmp ebp,0x12; jne fail`) | `83 FD 13 0F 83 99 01 00 00 6A 12 5D 90 90` (`cmp ebp,0x13; jae fail; push 0x12; pop ebp; nop; nop`) | `read`, `seek` and `tell` look at the hook only in their mode-`0x12` branch. A claimed mode-`0x11` open would `ReadFile(INVALID_HANDLE_VALUE)`. Mode `0x11` is used by synchronous resource loads (`sResource::loadSync`), movies (`rMovieOnDisk` plays through a COM `IStream` over its own `MtFile`, opened at `0x8A6BE0`), `.sngw` streams (`rSoundSourceOggVorbis`, `0xAAC180`) and DLC `KEY.DAT`. Write modes still fail. Side effects: `isAsync()` is true for those files and each gets the unused 2 KB buffer |
+| `0x67F653` (`seek`, after the callback) | `83 C4 0C` (`add esp,0xC`) | `89 46 10` (`mov [esi+0x10],eax`) | `seek` returns the callback's position but doesn't store it, so `tell` and the next `read`'s clamp use a stale `+0x10`. `rArchive::load` and the movie `IStream` seek. With the patch the seek callback must be `__stdcall` (it pops its own 12 bytes) |
+
+Verified in game: arcs (async loader thread), `.gui`/`.tex` (the item box screen), the intro movie `mt10_us.wmv` and its `SyukyakuDemo.sngw` (mode `0x11`, the movie seeks) all load and play through the hook, stored and inflated ([[Loader]] § Zip mods).
+
+**Existence checks never ask the table.** `MtFile::exists` (`0x67E920`, `GetFileAttributesA`) is used by `sResource::exists` (`0x74ED10`, which `sGameResource::createIfExists` `0x604440`/`0x604480` call: the game checks most resources before loading them), `sa\%s\%s` and `sc\%s\%s` shader archives (`0x719160`, `0x75F790`), costumes (`0x54F9C0`) and DLC. `MtFile::FileInfo::find` (`0x67E560`, `FindFirstFileA`/`FindNextFileA`) is used by `cResource::getFileTime` (`0x71C160`), the dev folder scan (`0x74D090`) and DLC scans. A hooked file that isn't also on disk must be reported by `GetFileAttributesA` (and `FindFirstFileA`), or the game treats it as missing.
+
+**zlib 1.2.1** (inflate only, all `__cdecl`, standard 56-byte `z_stream`; run in an emulator from a dump, and used by the loader in game):
+
+| Function | Address | Notes |
+|----------|---------|-------|
+| `inflate(strm, flush)` | `0xC34FB0` | |
+| `inflateEnd(strm)` | `0xC36390` | |
+| `inflateReset(strm)` | `0xC366C0` | |
+| `inflateInit_(strm, ver, size)` | `0xC36740` | `inflateInit2_(strm, 15, ...)` |
+| `inflateInit2_(strm, windowBits, ver, size)` | `0xC36760` | checks `ver[0] == '1'` and `size == 0x38`; `windowBits < 0` = raw deflate (zip method 8). Null `zalloc`/`zfree` become `zcalloc` `0xC37160` / `zcfree` `0xC37180` (the game's CRT `malloc`/`free`, whose heap exists only once the CRT has started) |
+| `crc32(crc, buf, len)` | `0xC36B60` | IEEE CRC-32, static tables at `0xD3BE68`; `crc32(0, buf, len)` = zip's CRC. Raw inflate computes no checksum, so zip CRCs are checked with this |
+| `zlibVersion()` | `0xC37120` | `"1.2.1"` |
+
+Users: `sResource::DecompressStream` (`z_stream` at `+0x14`, `inflateInit_` `0x74C751`) and `rArchive::DecompressStream` (compressed `.arc` entries, `z_stream` at `+0x3C`, `inflateInit_` `0x761E69`, double-buffered `readAsync`/`wait`). zlib 1.2.1 predates the fixes for CVE-2004-0797 and CVE-2005-2096; fine for mods the user installed.
 
 ## Stage items and enemy spawns (Jan 28 2025, static analysis)
 
