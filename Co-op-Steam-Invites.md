@@ -88,7 +88,7 @@ Invite dialog boxes (group `0x11`, the rotating ids; `Box::Invite`):
 
 #### The knock: a private lobby needs a lobby invite
 
-*Invite to Play* sends no lobby invite, and `k_ELobbyTypePrivate` is documented as "the only way to join the lobby is from an invite". So a guest that isn't let in (`LobbyEnter_t` response other than 1 and 4, e.g. 3 *not allowed*) **knocks**: its own rich presence `biorand_knock = <lobby id64>` (rich presence reaches friends in the same game), and `JoinLobby` again every 2 s for up to 30 s, then *Couldn't join*. The host, while a friend can join, reads each friend's `biorand_knock` once a second (`GetFriendCount(4)`, `GetFriendByIndex`, `GetFriendRichPresence`); a friend whose knock names its lobby gets `InviteUserToLobby(lobby, friend)` (at most once in 10 s each), and the guest's next try gets in. The knock is deleted once the guest is in or gives up. Pure logic: `GuestJoin` (`EnterResponse`, `Knocking`), `BuildKnock` / `KnockMatches` (`coop_invite_test`).
+*Invite to Play* sends no lobby invite, and `k_ELobbyTypePrivate` is documented as "the only way to join the lobby is from an invite". So a guest that isn't let in (`LobbyEnter_t` response other than 1 and 4, e.g. 3 *not allowed*) **knocks**: its own rich presence `biorand_knock = <lobby id64>` (rich presence reaches friends in the same game), and `JoinLobby` again every 2 s for up to 30 s, then *Couldn't join*. The host, while a friend can join and its `connect_private` is set (nobody else has its lobby id to knock with), reads the knocks once a second: only friends that play this game (`GetFriendGamePlayed`, `ISteamFriends014` index 8, app 339340) get a `GetFriendRichPresence` call (review finding 6: the scan used to read every friend's presence; its cost is logged once and whenever it takes over 2 ms). **The host's player decides** (review finding 8, `KnockGate`): a knock opens the Yes/No box "*<name> wants to join your game. Allow?*" (No first; the game freezes as for the guest's question, in room phase 1 only). **Yes** sends `InviteUserToLobby(lobby, friend)` (again at most every 10 s while that friend still knocks), and the guest's next try gets in. **No** sends nothing, and that friend's knocks are ignored for 2 minutes. No answer in 30 s (the friend stopped knocking) closes the question; a box closed by something else asks again on a later knock (5 s). One question at a time, at most 64 friends remembered; asked only while no box of ours or the game's is up (a status box that has closed by itself no longer counts). The knock is deleted once the guest is in or gives up. Pure logic: `GuestJoin` (`EnterResponse`, `Knocking`), `BuildKnock` / `KnockMatches` (`coop_invite_test`).
 
 Logs: guest `not let in (a private lobby needs a lobby invite): knocking …`, `rich presence biorand_knock = lobby #xxxx: SetRichPresence true`; host `friend #xxxx knocked on our lobby #yyyy: InviteUserToLobby true`.
 
@@ -114,12 +114,12 @@ Greying the items out wasn't done (no "disabled" animation found).
 
 ### The join freeze
 
-Messages (protocol 7, still in 8): `JoinHold 0x18D`, `JoinReady 0x18E`, `JoinResume 0x18F`, each `JoinSignal { u32 serial (≠ 0), u16 delayMs (≤ 1000), u16 0 }`.
+Messages (protocol 7, unchanged through 10): `JoinHold 0x18D`, `JoinReady 0x18E`, `JoinResume 0x18F`, each `JoinSignal { u32 serial (≠ 0), u16 delayMs (≤ 1000), u16 0 }`.
 
 1. The host freezes and sends `JoinHold` just before the save record (the join snapshot and the hard resync both).
 2. The guest loads the record from its title. At its first playable frame it freezes too, waits until its frames have settled (5 frames under 50 ms in a row, at least 400 ms, 3 s at most: the first frames after a load stalled up to 190 ms) and sends `JoinReady` with `delayMs` = half its frame time.
 3. The host sends `JoinResume` and resumes after RTT/2 + `delayMs` (500 ms at most); the guest resumes when `JoinResume` arrives.
-4. Timeouts: host 90 s, guest 20 s after Ready. A disconnect unfreezes at once.
+4. Timeouts: host 90 s, guest 20 s after Ready. A disconnect unfreezes at once. A second `JoinHold` while the guest is frozen for the first record (review S7) waits for its own record: no `JoinReady` goes out until that one loaded and settled, a `JoinResume` counts only for the serial loaded, and the wait uses the host's 90 s.
 5. After the resume the host drops asks for its game for 3 s (`SyncSession::HoldSaveRequests`): a guest on its title asks for the host's game as soon as it sees the host's room, and that ask can cross the join record (seen: the guest loaded the host's game a second time; with the fix the ask at `42.188` before the hold at `42.266` was dropped).
 
 The freeze (`FreezeGame` / `UnfreezeGame`):
@@ -167,6 +167,7 @@ A box that can't open yet (`+connect_lobby` is handled at start, before the dial
 | Waiting (guest at the title, 6 s after linking) | Joined <name>. Waiting for them to start a game. |
 | Joined (host at the title) | <name> joined. Start or load a game to play together. |
 | Declined | <name> didn't join. |
+| Knock (host, Yes/No, No first) | <name> wants to join your game. / Allow? |
 | Left | <name> left the game. (M19: then the session ends: see [M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)) |
 | Invite key (F6) as a guest | Steam invite: you are in a friend's game. / You can invite once it ends. |
 
@@ -188,7 +189,7 @@ SteamIDs are logged as `#xxxx` (an FNV hash), Steam names not at all (`<name>`),
 | `BiorandDebugState` v2 (0x100 bytes) | `+0xE0` invite stage, `+0xE4` runtime session (0 none, 1 armed, 2 live), `+0xE8` frozen, `+0xEC` freeze serial, `+0xF0` u64 own lobby, `+0xF8` invites on, `+0xFC` box; `re0-inspect coop` shows them |
 | `lobby=local` | lobby `lobby-<id>.ini` (data, `pid`) and members `lobby-<id>-member-<id>.ini` in `lobby_dir`; a dead pid's files are ignored; lobby id `0x0186000000000000 \| pid`, self id `0x0110000100000000 \| pid` |
 | `lobby_invite_only=1` | a local lobby that needs a lobby invite: `lobby-<id>-knock-<player>.ini` (the guest's knock), `lobby-<id>-invited-<player>.ini` (the host's lobby invite) |
-| `tools/coop-test.ps1` | `Set-InviteInis [-Extra "lobby_invite_only=1"]` / `Restore-InviteInis`, `InviteDialog`, `Start-Dormant`, `Invite`, `Answer`, `InviteState`, `Solo-NewGame2`, `TitlePick`, `Title-Continue`, `TitleTimer`, `Rejoin-B`, `JoinSkew`, `AudioPeak`, `ScreenMotion`, `TestFreeze`; M19: `Close-Check`, `Wait-Titles -Insts`, `Link`, `Link-BA`, `SessionLeft`, `Wait-SessionEnd`, `Host-NewGame`, `Start-DormantI`, `Caption-Times [-Votes]`, `CaptionState`, `CaptionSkew`, `StatusOf` |
+| `tools/coop-test.ps1` | `Set-InviteInis [-Extra "lobby_invite_only=1"]` / `Restore-InviteInis`, `InviteDialog`, `Start-Dormant`, `Invite`, `Answer`, `InviteState`, `Solo-NewGame2`, `TitlePick`, `Title-Continue`, `TitleTimer`, `Rejoin-B`, `JoinSkew`, `AudioPeak`, `ScreenMotion`, `TestFreeze`; M19: `Close-Check`, `Wait-Titles -Insts`, `Link`, `Link-BA`, `SessionLeft`, `Wait-SessionEnd`, `Host-NewGame`, `Start-DormantI`, `Caption-Times [-Votes]`, `CaptionState`, `CaptionSkew`, `StatusOf`; review fixes: `Knock-Ask`, `Rejoin-BKnock [-NoWait]`, `SlotHash`, `Quit-HostMidLoad`, `Suspend-I` / `Resume-I`, `Set-DebugLine` / `Restore-DebugIni`, `Test-OpeningSkip` |
 
 Cycle times: mid-game join 51.5 s → 33.7 s (a New Game by CoopTest 11 instead of the menu keys); both players in their own games 32 s → 20 s (`Solo-NewGame2`); another join with the host playing on 19 s (`Rejoin-B`).
 
@@ -337,11 +338,32 @@ Addresses: [Executable](Executable#co-op-176-m19-closing-the-sessions-end-load-g
 * A guest already in its own game when the host loads.
 * The pad's skip buttons on the caption (the keyboard's Esc and the bot's skip input were used).
 
+### Co-op review fixes (`t3/coop-review-fixes`)
+
+Checked in game on the Jan 28 2025 `re0hd.exe` with two instances (`F:\re0-coop\A` host, `B` guest, `lobby=local`, `lobby_invite_only=1`, `invite_presence=0`), loader at `1cdfe81`.
+
+| Finding | Fix | Seen |
+|---|---|---|
+| 8: a knock let anyone in | the Yes/No above (`KnockGate`, `coop_invite_test` `TestKnockGate`) | B knocked; A asked 0.3-0.9 s later and froze (`freeze: on (the knock's question …)`). **No**: unfrozen, B kept knocking every 2 s and A didn't ask again; B gave up after 30 s. **Yes** (a new B): `lobby invite written`, B in and joined mid-game 14.1 s after its start, host frozen 3.5 s, resume skew 31 ms. |
+| Found while testing 8 | a timed status box of ours (*<name> left*, 5 s) stayed recorded after it closed and kept every later knock unasked (`BoxBlocks`) | after a session ended on *left*, the next knock was asked 0.5 s later |
+| 6: `menu=0`, the knock scan | `menu=0` in `biorand-debug.ini` keeps the debug menu and its invincibility off with co-op on (the input hooks stay for co-op's Esc); the cheap scan above | `debug menu: off (menu=0)`; F5 opened nothing. The Steam scan's cost needs Steam (the log line reports it) |
+| 2: a session that ends while the guest loads the host's record left that record in the borrowed slot's mirror (the next save wrote it) | the borrowed slot goes back by itself every frame once the load is over, whatever the session (`BorrowedSlotReturns`, `SyncSlotTick`) | B suspended as its load started, A closed, B resumed (`Quit-HostMidLoad`): `session as guest ended` at 11.44 s, `borrowed save slot 20 restored` at 12.45 s; slot 20's mirror hash the same before and after (`SlotHash`) |
+| 5: a session that ended on the 20 s settle timeout left the partner parked below the floor (or this player's own character, spectating) and not solid | the session end marks a hand-back; the next playable frame unparks it in a camera zone (`unpark::Choose`), or in its own room, and makes it solid (`HandBackAfterSession`) | A in the inventory while B (in another room) closed: `the characters weren't handed back within 20 s: the session ends anyway`, `the session ended with the partner parked: handed back on the next playable frame`; inventory closed: `puppet shown in tr21 at (6907.8, 250.0, 27.9)`, `the partner is solid again` |
+| S7: a second `JoinHold` while the guest still settles the first record | readiness and the resume are per serial: no `JoinReady` while a newer hold waits for its record, a resume only for the serial loaded; the guest's wait for that record uses the host's 90 s | `coop_invite_test` `TestFreezeSecondHold` |
+| S4: the host skipped the join freeze for a followed Load Game once the record was sent, even if the guest never loaded it | it needs the guest's `CaptionReady` for that serial (sent at the guest's caption, after its load) | `coop_sync_test` `TestLoadFollow` |
+| S9: the guest opens its caption as `CaptionGo` arrives, the host `delayMs` later; a guest vote from that gap was lost | the host takes a vote once its `CaptionGo` is out; its own vote can only come once it shows | `TestCaptionSync` |
+| O1: the opening's one skip could fall into the movie's fade-in and not take; the host had left the opening, so the guest's Esc only voted and it sat through the whole opening | after a passed vote, Esc again once a second (10 times at most) while this game is still in `aInGameStart`, and this player's own Esc then skips directly (`OpeningSkipRetry`, both PCs) | `Test-OpeningSkip` (both vote 0.2 s into `aInGameStart`): both games pressed again twice and left the opening 2.1-2.3 s after the decision; both in tr07 12.7 s after the New Game, without the harness's direct skip (`Setup-Tr07` no longer needs it) |
+
+Normal join (`Join-Fast2`): 25.9 s and 27.0 s, Billy joined on both. Real `RoomNodes` (2) and a bag passed the new checks; no remote motion or weapon was refused.
+
+Cycle times: launch → O1 → both in tr07 13.6 s; finding 2 runs 45 s each (`Solo-NewGame` 17 s dominates); `Quit-HostMidLoad`'s first two versions missed the ~1 s load window (WM_CLOSE → Disconnect takes ~1.1 s), the third suspends the guest instead.
+
 ### Known limits
 
 * ~~Once live, the role is fixed until the game restarts~~ (M19: a live invite session ends when the other player is gone; either player can host or join again, at the title or in a game, without a restart). An ini session (`role=`) keeps its role, as before.
 * The menu items aren't greyed out.
 * The sound goes on during the freeze (as in the inventory).
+* The knock's Yes/No needs `lobby_invite_only=1` locally; with Steam it needs a private lobby that refuses friends without a lobby invite (not seen with two accounts).
 * A **mid-game** join still waits for the guest's load (the game's own ~10 s, its start caption included) with the host frozen. A Load Game or New Game from the title is in step (M19).
 * Not tested: the friends list's *Invite to Play* from `connect_private` (Steam's code says it should show), accepting it, the knock against Steam, two accounts, languages other than English. The overlay invite dialog opens (seen on one account).
 * The friends list offers *Invite to Play*, not *Join Game*, by design: a friend can't join without being invited.

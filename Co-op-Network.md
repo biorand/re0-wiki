@@ -33,6 +33,7 @@ The `[debug]` keys and the bot's `CoopTest` 2–4 (simulate, cut the link, reset
 
 * **`bind` defaults to `127.0.0.1`** for now, so only games on the same PC can connect. A socket bound to every interface makes Windows Firewall show an "allow access" prompt, which takes the focus from the game windows during automated testing. For LAN or internet play, set `bind=0.0.0.0` (on both PCs) and allow the prompt.
 * Keys and section names are case-insensitive. `;` and `#` start comments, also after a value (after a space).
+* Ports are decimal: `port=0100` is 100, not octal 64 (review S12).
 * Bad values (an unknown role, a port out of range) are logged as `coop: biorand-coop.ini: ...` and the default is used.
 * **`role=` is all a session needs** (plus `peer=` on the guest): the host plays Rebecca, the guest Billy, zapping is off, the partner is the other player's network puppet, hits on the puppet are dropped and the game keeps running unfocused. Each of these has its own key that overrides the default; the in-game keys are listed in [[Co-op#co-op-settings-biorand-coopini]]. Without `role=` the network is off.
 * The file is parsed once, from `DllMain`, by `ParseCoopIni` (`config.h`): the network fields plus `CoopConfig::game` (`GameOptions`, the typed in-game settings). Unknown keys are logged. `GetConfig()` gives the result to both the network and the game side.
@@ -54,7 +55,7 @@ All integers are little-endian. Structs are written field by field, so there is 
 
 ### Packet header (24 bytes)
 
-**Protocol 5** (M13, `coop-m13-robustness`): the header is unchanged; `TimerState` `0x209` grows to 20 bytes (`u32 hostMs` at `0x10`). **Protocol 4** (M8, `t3/coop-m8-shared-timers`): the header is unchanged; it adds `TimerState` `0x209` and `TimerOp` `0x20A`. **Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
+**Protocol 10** (the co-op review fixes, `t3/coop-review-fixes`): the header is unchanged; HelloReply gets reject reason 9 StillConnected (review S6), and `EnemyDied` `0x1CA` grows to 88 bytes with a `u32 seq` (protocol 9, review S10). **Protocol 5** (M13, `coop-m13-robustness`): the header is unchanged; `TimerState` `0x209` grows to 20 bytes (`u32 hostMs` at `0x10`). **Protocol 4** (M8, `t3/coop-m8-shared-timers`): the header is unchanged; it adds `TimerState` `0x209` and `TimerOp` `0x20A`. **Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
 
 ```c
 struct PacketHeader {      // every datagram
@@ -123,7 +124,7 @@ struct HelloReply {        // 136 bytes; host -> guest
 };
 ```
 
-Reject reasons: 1 protocol version, 2 exe build, 3 loader version, 4 mods, 5 host full (it already has a guest), 6 role conflict (both set to host, or both to guest), 7 malformed, 8 stale session (the Hello's session was accepted before; the guest doesn't stop, it retries with a new session).
+Reject reasons: 1 protocol version, 2 exe build, 3 loader version, 4 mods, 5 host full (it already has a guest), 6 role conflict (both set to host, or both to guest), 7 malformed, 8 stale session (the Hello's session was accepted before; the guest doesn't stop, it retries with a new session), 9 still connected (the host has an active connection from this IP or SteamID; the guest retries, see below).
 
 * **Loader version**: `dll-` + 8 hex digits of an FNV-1a hash of the `dinput8.dll` file. The git sha is known only to the generator (the Docker build of the DLL has no `.git`), and the hash is exact: two copies of the same DLL always match, and any other build doesn't.
 * **Mods hash**: FNV-1a 64 over the loaded mods in load order: each mod's lowercased name; for a zip, its size and the CRC of its central directory (which holds every file's CRC, so another seed in the same `biorand.zip` name differs); for a folder, each file's lowercased path and size.
@@ -135,7 +136,9 @@ Reject reasons: 1 protocol version, 2 exe build, 3 loader version, 4 mods, 5 hos
 3. The host checks, in order: protocol version, role, exe build, loader version, mods hash, and whether it already has a guest. It answers HelloReply. A repeated Hello of the current session (the reply was lost) gets the same answer again.
 4. Accepted: the host picks the connection's **epoch** (random, never 0, never the previous one) and sends it in the HelloReply header. Both sides are **connected** with that session id and epoch, and Data packets flow. Refused: the guest goes to **rejected** and stops; both logs say why, e.g. `coop: net: the host refused us: different game exe: host has MasterRelease Jan 28 2025, guest has ... (exe build)`.
 
-One guest only. A Hello from a new session is refused as "host full" while the current guest is active. If it comes from the current guest's IP and the current connection has been silent for 1.5 s, it is the same player whose game restarted, and it replaces the old connection.
+One guest only. A Hello from a new session from another IP or SteamID is refused as "host full" while the current guest is active. If it comes from the current guest's IP or SteamID and the current connection has been silent for 1.5 s, it is the same player whose game restarted, and it replaces the old connection. If the old connection is still active (a restart within 1.5 s), the host answers **StillConnected** (reason 9) instead of "host full" (review S6: a fast restart used to give up for good). The guest keeps sending Hellos of the same attempt, and once the old connection has been silent 1.5 s the next Hello replaces it (about 2 s in the tests). After 5 s of StillConnected (`kStillConnectedRetryMs`) the guest gives up as rejected ("the host still has an active connection from this address"), so a real second game on the same address is refused after 5 s instead of at once.
+
+**A reset's Disconnect** (`Endpoint::Reset`, a protocol error) is sent 3 times, and the resetting side remembers the connection: Data of it from the peer is answered with another Disconnect (at most every 100 ms, for the 10 s timeout; logged once, "the other player still sends on the connection we reset: telling it again"). Before (review S5), one lost Disconnect left the peer on the dead connection until its 10 s timeout, longer than an invite session's 5 s reconnect grace. Now a reconnect takes 2.1-2.4 s in `coop_link_test` (`TestResetDisconnectLost`, all three Disconnects dropped).
 
 **Stale packets across a reconnect.** A connection is (session, epoch). Every Data and Disconnect carries both, and one that doesn't match the current connection (or comes from another address) is dropped before the reliable or unreliable channel sees it, so a packet still in flight from connection N can't be delivered on N+1: not its reliable fragments (the new connection's message numbers start at 0 again) and not its unreliable messages (the per-type sequence restarts too). The host's epoch covers a guest that picks the same session id again. The host also remembers the last 16 sessions it accepted: a Hello of one of them (a late copy of the guest's previous attempt) can't start or replace a connection; it gets reject reason 8, which a guest still on that session (it never got the accepting reply, and the host's connection timed out) answers by retrying with a new session. A guest never reuses the previous attempt's session. Tests: `coop_net_test` (two connections with the same session and different epochs over 20% loss, the old one's in-flight packets fed to the new one), `coop_link_test` (a reconnect with the first connection's packets still in flight, some delayed past the reconnect, and its messages never taken, over 20% loss; a late Hello; the stale-session retry), `coop_transport_test` (`gameFrames` across a reset).
 
@@ -148,6 +151,7 @@ One guest only. A Hello from a new session is refused as "host full" while the c
 * **Retransmit**: a fragment not acked within the RTO is sent again, in a new packet. RTO = SRTT + 4 × RTTVAR (RFC 6298 smoothing), from 30 ms to 2 s, 250 ms before the first sample. It doubles on each resend of the same fragment, up to 16×, capped at 2 s.
 * **RTT**: sampled when the newest ack in a packet acks a pending, non-AckOnly packet.
 * **Order**: the receiver buffers out-of-order fragments and delivers whole messages in order. A fragment of a message already delivered or already held is a duplicate and is dropped.
+* **Packing order** (review S8): each update packs due reliable fragments (new and resent) into up to `reliablePacketsPerUpdate` (16) of its 32 packets first, then unreliable messages (what doesn't fit is dropped, as before), then more reliable fragments in the room left. Before, unreliable messages went first and could take every packet: under 40 full-size unreliable messages per millisecond no reliable message arrived at all. `coop_net_test` `TestReliableUnderUnreliableLoad`: 3 s of that load at 5 % loss, all 125 reliable messages arrive in order both ways, worst wait 28 ms.
 * **Flow control**: at most 32 KiB of fragment data sent and not acked; at most 256 messages and 1 MiB from the oldest unacked message on (which bounds the receiver's buffer); at most 32 packets per update, since one ack covers 33.
 * **Send queue**: at most 8 MiB and **16384 messages** queued (`QueueReliable` fails past either). The message limit matters for empty or tiny messages: past 32768 queued messages the 16-bit message numbers would alias, and a late ack of a finished message could ack a queued one that was never sent.
 * **Keepalive**: a packet at least every 100 ms.
@@ -295,7 +299,27 @@ A player's room comes from `PlayerRoom` (`kNoRoom` `0xFFFF` while loading). Both
 * Every **2 s** each PC sends `StateHashes`: FNV-1a 64 (seeded with the block kind) of the flag shadow, both bag shadows, both HPs (the M2 glue sends 0: the puppet's HP lags), and every non-empty room neither player is in (node bytes `+0x4C..+0x57` left out).
 * **Quiescence:** each side counts the sync messages it sent and received (StateHashes excluded). The receiver compares only if `hashes.recvCount == my sentCount` (the peer had applied everything I sent). Because the channel is ordered, the hashes arrive after everything the peer sent before them. Flags and bags are hashed from the shadows, so game changes not yet diffed don't count.
 * **Hysteresis:** a block must differ in 2 comparisons in a row, and a block is resynced at most once per 3 s.
-* **Fix:** the block's authority sends a `ResyncBlock`, and the other side sends a `ResyncRequest` (which the authority ignores within the cooldown if it just sent that block). Authorities: flags and save → host, bag and HP *c* → the PC controlling *c*, room → its owner.
+* **Fix:** the block's authority sends a `ResyncBlock`, and the other side sends a `ResyncRequest` (which the authority ignores within the cooldown if it just sent that block). Authorities: flags and save → host, bag and HP *c* → the PC controlling *c*, room → its owner. A `ResyncBlock` from a PC that isn't the block's authority is dropped (`SyncStats::blocksRefused`; review finding 7: a guest could overwrite the host's flags or send a save record).
+
+### Validation of remote values
+
+The other PC's values are checked before the game sees them (review finding 3; ranges from [[Item IDs]], [[Item Placement Format]] and [[Co-op#snapshots-save-record]]). A message that fails is malformed and dropped whole, except where noted.
+
+| What | Check | Where |
+|---|---|---|
+| Room ids | below 175 (`kRoomCount`) in every room and enemy message, `EnemyHit` included; the room view's own lookup returns nothing past 175 | `sync_format.h`, `enemy_format.h`, `combat_format.h`, `room_sync.h` |
+| Bags (`BagState`, a `BagProposal`'s new value, a save record's two bags) | item ids 0..180 (180 is the second slot of a two-slot item), counts -1..`0xFFFF`, the personal item likewise, equipped index -1..5, the per-character byte 0..255; word 0 is not checked | `BagData::Valid`, `ValidBagWord` |
+| sArrange nodes (`RoomNodes`, `NodeEvent` Drop/DropRequest/Update) | record type (node `+0x0C`) 0 (removed pickup), `0x02`/`0x05` (Rebecca's / Billy's spawn), `0x10`..`0x6F` (enemies), `0x70` (fixed objects), `0x71` (items) or `0x78` (script items), so `sArrange::spawnUnit` (`0x410BB0`) never makes a unit of a class that doesn't exist; `0x71`/`0x78` carry an item id (node `+0x10`) 0..180 | `Node::Valid` |
+| `NodeEvent` PickupRejected | `item` 0..180 (it is taken back out of the bag) | `Read(NodeEvent)` |
+| Save record (`ResyncBlock` Save) | exactly `0x1C850` bytes; the `sItem` block (`+0x1C78C`: both bags without their first word, `0x3C` bytes each) passes the bag check. The rest is the game's own format, loaded as a save from disk is | `SaveRecordValid` |
+| Resync block ids | as above (`ValidBlock`), and only from the block's authority | `sync_format.h`, `SyncSession::ApplyBlock` |
+| Puppet motions (`PlayerState`, the spectator copy) | packed `(bank << 8) \| index`, bank below 16, the unit's bank loaded (`unit +0xEF4 + bank*4`) and index below its motion count (`u16 [[bank]+0x68]+6`, the check script op `0x579A90` makes); layer 1 may be `0xFFFF` (none). A bad one isn't played (logged, at most 20 times) | `RemoteMotionOk` (`coop.cpp`) |
+| Weapons (`PlayerState`, the spectator copy) | 0..24 (`WeaponDataTable` `0xD90B38`); a bad one isn't set | `RemoteWeaponOk` |
+| Enemy puppets | layer 0 and 1 motions as for players; a zombie's variant (`+0x6AB0`) 0..2; routine ≤ 4 (decoder) | `enemy_glue.cpp` |
+
+Not checked: an enemy's `attr`, `sub` and mesh bits (no per-class bounds are known; they are written into the enemy's own fields only).
+
+**Bounded state** (review finding 4): at most `kMaxBatchEnemies` (112: 8 parts of 14) remote enemies per room, and at most 8 pending hand-offs, each dropped after 5 s.
 
 ### Messages
 
@@ -315,7 +339,7 @@ A player's room comes from `PlayerRoom` (`kNoRoom` `0xFFFF` while loading). Both
 
 `BagProposal` `0x183` (12 + 12n bytes): `0x00` u8 character, `0x01` u8 count *n* (1..17), `0x02` u16 reserved, `0x04` u32 id (≠0), `0x08` u32 baseVersion, `0x0C` n × {u8 word 0..16; u8[3]; u32 old; u32 new}.
 
-`RoomNodes` `0x184` (8 + `0x60`n bytes): `0x00` u16 room (<175), `0x02` u8 reason (1 Handoff, 2 Resync, 3 Request), `0x03` u8, `0x04` u16 count, `0x06` u16, `0x08` n × {u16 slot; u16; u8[`0x5C`] node}. The entries are sorted by slot, with node `next` set to -1. The receiver frees its other nodes of that room, takes the slots off its free list and relinks the list in slot order.
+`RoomNodes` `0x184` (8 + `0x60`n bytes; every node must pass the [record check](#validation-of-remote-values)): `0x00` u16 room (<175), `0x02` u8 reason (1 Handoff, 2 Resync, 3 Request), `0x03` u8, `0x04` u16 count, `0x06` u16, `0x08` n × {u16 slot; u16; u8[`0x5C`] node}. The entries are sorted by slot, with node `next` set to -1. The receiver frees its other nodes of that room, takes the slots off its free list and relinks the list in slot order.
 
 `NodeEvent` `0x185` (`0x6C` bytes): `0x00` u16 room, `0x02` u16 slot, `0x04` u8 kind (1 Pickup, 2 PickupRejected, 3 Drop, 4 DropRequest, 5 Update, 6 Free), `0x05` u8, `0x06` u16 tempSlot (`0xFFFF` unless a Drop answers a DropRequest), `0x08` i32 item, `0x0C` i32 amount, `0x10` u8[`0x5C`] node (Drop/DropRequest/Update).
 
@@ -323,9 +347,9 @@ A player's room comes from `PlayerRoom` (`kNoRoom` `0xFFFF` while loading). Both
 
 `StateHashes` `0x187` (`0x2C` + 12n bytes): `0x00` u32 sentCount, `0x04` u32 recvCount, `0x08` u64 flags, `0x10` u64 bag[2], `0x20` i32 hp[2], `0x28` u16 room count, `0x2A` u16, `0x2C` n × {u16 room; u16; u64 hash}. A room missing from the list counts as empty.
 
-`ResyncRequest` `0x188` (4 + 4n bytes): `0x00` u16 count, `0x02` u16, then n × {u8 kind; u8 index; u16 room}. Kinds: 1 Flags, 2 Bag (index = character), 3 Room, 4 Hp (index = character), 5 Save.
+`ResyncRequest` `0x188` (4 + 4n bytes): `0x00` u16 count, `0x02` u16, then n × {u8 kind; u8 index; u16 room}. Kinds: 1 Flags, 2 Bag (index = character), 3 Room, 4 Hp (index = character), 5 Save. Checked (review S1): Flags and Save have index 0 and room 0, Bag and Hp an index below 2 and room 0, Room index 0 and a room below 175; anything else makes the message malformed.
 
-`ResyncBlock` `0x189` (8 + length bytes, up to the 512 KiB reliable limit): `0x00` u8 kind, `0x01` u8 index, `0x02` u16 room, `0x04` u32 length, `0x08` payload: an encoded `FlagFull` / `BagState` / `RoomNodes`, an i32 life, or a `0x1C850`-byte save record.
+`ResyncBlock` `0x189` (8 + length bytes, up to the 512 KiB reliable limit): `0x00` u8 kind, `0x01` u8 index, `0x02` u16 room, `0x04` u32 length, `0x08` payload: an encoded `FlagFull` / `BagState` / `RoomNodes`, an i32 life, or a `0x1C850`-byte save record (exactly that size, and its bags must pass the [bag check](#validation-of-remote-values)). The block id is checked as in `ResyncRequest`.
 
 ### Glue API (`SyncSession`)
 
@@ -442,7 +466,7 @@ A state with a non-finite float, a slot ≥ `0x4E8` or a routine > 4 makes its m
 
 `EnemyHandoff` `0x1C9` (16 + 80n): `0x00` u16 room, `0x02` u16 count, `0x04` u32 seq, `0x08` u32 timeMs, `0x0C` u32 hitAck, `0x10` n × `EnemyState`.
 
-`EnemyDied` `0x1CA` (84): `0x00` u16 room, `0x02` u16, `0x04` `EnemyState` (the death sample).
+`EnemyDied` `0x1CA` (88, protocol 9): `0x00` u16 room, `0x02` u16, `0x04` u32 seq (the sender's batch seq when it died), `0x08` `EnemyState` (the death sample). A death whose seq is older than the last batch received for that enemy is stale and dropped (`deathsStale`; review S10: a late `EnemyDied` killed an enemy that had revived).
 
 `EnemySpawnRequest` `0x1CB` (4): `0x00` u16 room, `0x02` u16.
 
@@ -518,7 +542,7 @@ The host coordinates. Per kind (`PolicyOf`): **Demo** and **Movie** hold both PC
 1. A script reaches `Demo_Start` / `PlayMovie`. The glue calls `OnLocalOp` at the handler entry, but only while the thread's step (`+0x38`) is 0. **Hold** → return 0, and the op runs again next frame. On the host this creates the event: a serial, then `EventStart`. On the guest it sends a proposal (`EventStart` with serial 0), and the host answers with the event. If both scripts reach the same op at once (same room, id and script position), the guest's proposal joins the host's event.
 2. **Pull:** if the other player isn't in the event's room, the host sends `PullRequest(room, pos, yaw)` to the guest, or pulls itself (`apply.pulls`). The glue warps with `sDoorLoad::request`.
 3. **Ready:** a PC is ready when its own script is held at the op (`Script`), or when it has been in the room for `directGraceMs` (500 ms) without one (`Direct`). The grace is `scriptGraceMs` (5 s) if this PC ran or replayed the event's trigger, because its script copy should arrive. The guest sends `EventReady`.
-4. **Start:** once both PCs are ready, the host sends `EventRelease(Start)` and applies it at the same moment. A held script gets `Run` on its next call. A `Direct` PC gets `apply.playDirect`, and the glue plays the demo or movie itself. If its script reaches the op later, it gets `SkipOp` (return 1 without the original). A PC that was released before it was ready doesn't play the event: it gets `SkipOp`, and the guest sends `EventDone(skipped)`. **Start timeout** 30 s: the host releases without the guest (`timedOut`).
+4. **Start:** once both PCs are ready, the host sends `EventRelease(Start)` and applies it at the same moment. A held script gets `Run` on its next call. A `Direct` PC gets `apply.playDirect`, and the glue plays the demo or movie itself. If its script reaches the op later, it gets `SkipOp` (return 1 without the original). A PC that was released before it was ready doesn't play the event: it gets `SkipOp`, and the guest sends `EventDone(skipped)`. **Start timeout** 30 s: the host releases without the guest (`timedOut`). The host's own readiness has the same deadline (review S2): when the guest is ready and the host never is (an event the guest started that the host's script never reaches), the host releases Start after 30 s anyway (`hostStartTimeouts`); before, both waited forever. Readiness times are wrap-safe: the time in the room counts from the later of entering the room and the event's creation, taken as the smaller of the two elapsed times (review S11: `max()` of two tick values picked the wrong one across the 32-bit clock's wrap).
 5. **Skip:** `VoteSkip`, then `SkipVote`. In game the vote is keyboard Esc during a Demo/Movie this PC plays; the game doesn't see that Esc, and on `EventRelease(Skip)` each PC presses Esc itself ([[Co-op#m6-story]]). Both votes → `EventRelease(Skip)`. A host vote alone passes after `skipTimeoutMs` (5 s; 0 = both must vote). A guest vote alone never forces a skip. `apply.peerVotes` is for the UI.
 6. **End:** when the op (or the direct playback) finishes, the glue calls `OnLocalEnd`, and while it returns true the player stays paused. The guest sends `EventDone`. Once both are done, the host sends `EventRelease(End)`. **End timeout** 15 s.
 7. **Disconnect:** `EventRelease(Cancel)` locally. Every hold is freed, and from then on everything runs as single-player.

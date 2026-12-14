@@ -2513,7 +2513,7 @@ With the unit in no camera zone, the cut is −1 (`0xFFFFFFFF`), out of range.
 
 **Harness** (`tools/coop-test.ps1`):
 * `Setup-Tr07` starts the New Game with `CoopTest 11` once both titles are idle, instead of `Goto-NewGame`'s menu keys.
-* It forces the guest's opening skip once the host has left the opening. In 2 runs, started while B's title was still in its logos, the host's one skip decision fell into B's opening fade-in. B's own Esc only voted, so it sat through the whole opening.
+* It forced the guest's opening skip once the host had left the opening (removed with the O1 fix below). In 2 runs, started while B's title was still in its logos, the host's one skip decision fell into B's opening fade-in. B's own Esc only voted, so it sat through the whole opening.
 * `Skip-Event` tries a demo's forced skip up to 4 times. Demo 26 often needs the third: two presses 1.5 s apart both fell into its fade-in.
 * New: `Join-Fast2 -PlayDemo26`, `Wait-Settled`, `Set-Pos` and `Start-OutOfZoneProbe`.
 
@@ -2523,7 +2523,7 @@ With the unit in no camera zone, the cut is −1 (`0xFFFFFFFF`), out of range.
 | `Join-Fast2` | 26.0 s (Demo 2 step 9.4 s, Demo 26 skip 2.8 s) | 25.7–27.9 s (Demo 2 step 9.4–9.7 s, Demo 26 skip 3.1–4.7 s) |
 | One cycle (setup, join, close) | 60.4 s | 41.2–44.3 s |
 
-Open: a guest whose opening skip lands in the fade-in watches the whole opening. Its Esc is only a vote, and the host has left the opening. The story skip retries Esc for demos and movies, but the opening doesn't.
+~~Open: a guest whose opening skip lands in the fade-in watches the whole opening.~~ Fixed (review O1, `OpeningSkipRetry`): after a passed vote each PC presses Esc again once a second (10 times at most) while it is still in `aInGameStart`, and its player's own Esc then skips directly. Seen with both votes 0.2 s into `aInGameStart`: both games needed two more presses and left the opening 2.1-2.3 s after the decision ([Co-op Steam Invites, review fixes](Co-op-Steam-Invites#co-op-review-fixes-t3coop-review-fixes)).
 
 ## Open questions (need the game)
 
