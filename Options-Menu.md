@@ -60,10 +60,47 @@ Title → Options, with the list object found in memory (vtable `0xCDF788`) and 
 * After the next scroll, "Auto Upload" showed above Back with its own band, and the list scrolled through 8 entries. Its help line was empty (help id −1).
 * Choosing it faded the menu out and left a black screen; Esc did nothing. The manager has no case for id 6.
 
-## Adding a setting: what it takes
+## Enhanced settings (the loader)
 
-* **Entry**: hook the builder (`0x5C8980`, or the vtable slot that calls `0x5C8970`) to add an id before Back. Id 6 is free on PC and has a band in `op_wd00`.
-* **Choosing it**: catch the id at `0x5CBAE5` (the call to `0x5C7C00`) and open a page, or change the value and go back to the list (state 2). Changing it in place, without a page, needs the list's input hooked instead, so that it doesn't fade out.
-* **Showing the value**: the help line is text, so it can say "Door skip: On" in any language with `0x893F80`. A page reusing the Bonus page would show the game's own On/Off pictures, but needs its title and row label as pictures too.
-* **Label**: a "Door Skip" picture in the menu's style, per language or English for all, in band 6 of `op_wd00` (and on `op_wd06` for a page). Delivered as a replaced `option_sub_<lang>.arc` (about 1.2 MB each; which of `option.arc` / `option_sub_<lang>.arc` the game reads the texture from is not checked) or as our own texture swapped in at run time.
-* **Saving**: a file of the loader's own. The game's options block (`[0xDCC06C]`, saved in `data0.bin`) is not checked for spare room.
+The loader's own settings ([#138](https://github.com/biorand/re0/issues/138), [#177](https://github.com/biorand/re0/pull/177)) are an **Enhanced** entry, first in the top list above Display, from the title and in game (status screen → Options). It opens a page built on the Video page, with text rows. The first setting is **Door skip** ([[Door Skip]]).
+
+### The entry (`optionsmenu.cpp`)
+
+* The builder's vtable slot (`0xCDF79C`, `0x5C8970`) is hooked: after the game's list, id 6 is put first (at most 8 of the 10 slots are used, so it always fits).
+* Its help line: id 6's help id is −1, so the hooks on the two help calls (`0x5C866B`, `0x5C8C04`, `0x5F2070`) write "Enhanced settings." through the help object's vtable `+0x5C` (text, length, −1); messages can carry tags such as `<CNTR>`. `0x5F2070` skips a message it set last (file `+0x184`, id `+0x188`), so after writing text the loader sets `+0x188` to −2; otherwise the game's next help line with that id would leave ours on screen.
+* Choosing it: the hook on `0x5C7C00` at `0x5CBAE5` turns id 6 into 5 (Video) and marks the Video page as ours until it closes.
+* All the menu's hooks are checked before any is written (and put back if a write fails), and the entry is only added when the door skip's hooks are in.
+
+### The page (the Video page in our mode)
+
+* `uGUIOptionPcSetup`'s update (`0xCDF450`, `0x5C6390`) is hooked. In our mode the loader runs state 3 itself (the unit's own `0x5EFB50`, then our input: buttons from `0x5EF420` / `0x5EF340` filtered by the manager's `0x5CC570`; Confirm / Cancel masks `sPad+0xB6C` / `+0xB70`; sounds `0x5EECC0` 0x800 / 0x801 / 0x802; fade `0x5AA410`, then state 4), and clears `+0x268` before state 4, so the display settings are never applied.
+* The page's own fields, set when its GUI is bound (`0x5C6CD0`): `+0x294` the title instance, `+0x298` the cursor bar, `+0x29C`/`+0x2A0` the arrows, `+0x2A4` the help line, `+0x2A8`/`+0x2C8 + 4n` the row and value instances, `+0x2E8 + 4n` the row labels (child 1 of a row; set to messages 86–106 there), `+0x308 + 4n` the values (child 1 of a value instance), `+0x328`/`+0x32C`/`+0x330 + 4n` the mouse areas of the arrows and rows (children 2).
+* Rows: labels and values are value message objects (vtable `0xCE3668`). Text goes in with `0x5F2E40(obj, const char*)`, which keeps the pointer (the strings are static). Unused rows are hidden (`0x5F0030` on `+0x2A8 + 4n` and `+0x2C8 + 4n`). The cursor, highlight and help line use the page's own `0x5C7020`, then our help text.
+* Title: `title_pc` is child 1 of the title instance (`+0x294`; a `cGUIObjTexture`, vtable `0xD26138`, texture `op_word06`, rect (0, 0, 400, 54) = "Video"); in our mode its `mTextureRect` (`+0xEC`, setter `0x894C60`) points at (0, 420, 400, 474), where the loader draws "Enhanced", but only when the label was drawn into `op_wd06`.
+* Input as the page's own (`0x5C6540`): an arrow's flash (sequence 5) is set back to 1 when it ends (`0x5EF650`), and a click (`0x5EF9F0`, position `0x5EF170`) on an arrow or a row is found with `0x5EF730(unit, instance, area, pos, 1)`. Clicks were not checked in game.
+* The state (title object, saved labels) belongs to one page object: the manager can release the page (`0x5CB4FA`) and make another, so it starts again for a different page.
+* When the page closes, the labels get their messages back (`0x5F2CF0` with the saved file and id, forced), the rows are shown and the title rect is put back, so the real Video page is as before.
+
+### The label (`optionstex.cpp`)
+
+The labels are pictures, so "Enhanced" is drawn into the textures as they load, in memory. Nothing is written to disk.
+
+* The picture: glyphs of the game's own labels (E from "English", n c h e from "French", a from "Language" in `op_wd05`; d from "Video" in `op_wd00`), each kept to its own connected shape (the "r" of "French" touches the "e"), composed on the baseline, and encoded as DXT5 blocks: `tools/enhanced-label/make_label.py` writes `src/loader/src/enhanced_label.h`. The title copy is scaled 36/33 to the title's font. The same picture is used in every language.
+* Where: band 6 of `op_wd00_<lang>_ID` (rows 264–307, the "Auto Upload" band no PC player sees) and rows 420–475 of `op_wd06_<lang>_ID` (empty in every language). The game reads them from `arc\ui\option.arc` (all languages; `option_sub_<lang>.arc` was not opened).
+* How: `rTexture::load` (`0x895DC0`, `__thiscall(rTexture*, MtStream*)`, `ret 4`; rTexture vtable `0xD26620`, slot 10 at `0xD26648`) reads a 2D texture's pixel data into one buffer with the reader's read (`0x684270`, `ret 8`) at `0x8961AD`, then makes the Direct3D texture (`0x81F360`). The loader hooks the load to note the texture (thread-local: textures load on loader threads) and the read to copy its blocks into the buffer when the resource's path (`cResource::mPath`, a char array at `+0x08`) is one of those textures and its size (`+0xE0` / `+0xE4`) is 512×512.
+* A mod that ships `nativePC\arc\ui\option.arc` keeps its pictures (logged); the entry then shows whatever that mod has in band 6.
+
+### Saving
+
+The settings are in an `[ENHANCED]` section of the game's own `config.ini` (`%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini`), in the file's style:
+
+```ini
+[ENHANCED]
+DoorSkip=ON
+```
+
+The game builds that path with `SHGetFolderPathA(CSIDL_LOCAL_APPDATA)` (kept at `0xDC1FA4`) and reads and writes the file one key at a time (`GetPrivateProfileStringA` / `WritePrivateProfileStringA`), so it keeps a section it doesn't know: checked by changing Shadow Quality on the Video page and leaving the game, after which `[ENHANCED]` was still there. The loader reads the section at startup and writes it when the Enhanced page closes.
+
+### Checked in game (Windows, December 2026)
+
+From the title and in game: the entry, its help line, the page with its title, Door skip changed with left/right and kept by Confirm or Cancel, the setting read back after a restart, and the real Video page (labels, values, help, title) unchanged afterwards.

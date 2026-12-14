@@ -191,6 +191,8 @@ Lines you can grep for: `exe build:`, `mods:` (mod list, cache, conflicts, error
 |------|---------|------|
 | `cRoomPhaseMain::update` | the vtable `0xCE6B90` slot 7, i.e. the pointer at `.rdata 0xCE6BAC` (`0x608AD0`) | `__thiscall(this, int)`, `ret 4`. Runs on the game thread every frame while a room is played. `this+0x08` is the sub-state, and **2** is normal play (`0x608A70` checks it). The hook calls the original first and then does its own work, so it runs at the same point as the room scripts. |
 | `sRoomControl::loadRoom` | `0x611480`, called at `0x60F7EE` and `0x610047` (both `call rel32` are rewritten) | `__thiscall(sRoomControl*, int room)`, `ret 4`. Loads a room's arcs and stores the room it actually loaded (after `bgchange`) at `sRoomControl+0x114`. Logs `room load:`. |
+| `uGUIOptionTop` list builder, `uOptionManager`'s choice, `uGUIOptionPcSetup` update | the pointers at `.rdata 0xCDF79C` (`0x5C8970`) and `0xCDF450` (`0x5C6390`), the call at `0x5CBAE5` (`0x5C7C00`) and the help-line calls at `0x5C866B` / `0x5C8C04` (`0x5F2070`) | `optionsmenu.cpp`: the Options menu's **Enhanced** entry and page ([[Options Menu]] § Enhanced settings). |
+| `rTexture::load` and its pixel read | the pointer at `.rdata 0xD26648` (`0x895DC0`) and the call at `0x8961AD` (`0x684270`) | `optionstex.cpp`: draws the "Enhanced" picture into `op_wd00` / `op_wd06` as they load ([[Options Menu]]). |
 | `sDoorLoad` update | the vtable `0xCD3120` slot 6, i.e. the pointer at `.rdata 0xCD3138` (`0x552300`), plus the calls at `0x552629` (`0x551C70`, the door's motion is over) and `0x552548` (`0x552720`, `changeRoom`) | `__thiscall(sDoorLoad*)`. The door transition, every frame of room phase 4. `doorskip.cpp`: the door skip and the `door:` timing lines ([[Door Skip]]). |
 
 `room=<code>` is logged at the first `cRoomPhaseMain` update in sub-state 2 after each `loadRoom`, when no phase change is pending. Room codes come from the game's own tables (stage codes at `0xDB1110`, base indices at `0xDB0B70`, see [[Room IDs]]).
@@ -230,7 +232,6 @@ allow_leave=0
 | `start=<room>:<entry>` | door randomizer | [Seed start room](#seed-start-room) |
 | `partner=0\|1`, `partner_join=<room>:<entry>` | door randomizer, Solo ([#164](https://github.com/biorand/re0/issues/164)) | [Solo](#solo-partner0-partner_join) |
 | `item_box=none\|typewriter\|box`, `allow_leave=0\|1` | item box | [[Item Box]] § Settings |
-| `door_skip=off\|always\|press` | door skip (`doors/skip`, [#138](https://github.com/biorand/re0/issues/138)) | [[Door Skip]] |
 
 The generator always writes `name` and `description` (`Re0Randomizer.CreateModIni`), and the other keys only when the seed uses them. Before #147 the start keys were in `start.ini` and the item box keys in `seed.ini`; when no mod has a `mod.ini` at all, the loader still reads those old files, logged as `start: start.ini from <mod> (a seed made before mod.ini)`.
 
@@ -278,7 +279,7 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` are ignore
 | `menu` | `0` or `1` | Default `1`: the in-game debug menu ([[Debug Menu]]). |
 | `menu_key` | virtual-key code | Default `0x74` (F5). |
 | `bot` | `0` or `1` | Default `0`: enables the `\\.\pipe\biorand-re0-bot` channel (`bot.cpp`), transition entry hook (`0x610C99`), unfocused input injection, and test-setup debug queue ([[Bot Channel]]). |
-| `door_skip` | `off`, `always` or `press` | Overrides the mods' `door_skip` ([[Door Skip]]), so a test can skip doors without a seed. |
+| `door_skip` | `off`, `always` or `press` | Overrides the door skip ([[Door Skip]]): the press that cuts a door short and the Enhanced menu's Door skip setting. |
 | `bot_speed` | `0`, `1`, or float (`0.25`–`8.0`) | Default `0` (`1.0x`): enables `sMain+0x74` (`mGlobalSpeed`) speed scaling and `SetSpeedMultiplier` requests (`bot=1` required). |
 
 The log shows each step, e.g. `debug: warp=tr05:0 (room 5) ...`, `debug: gave item 43 x1 (Rebecca's bag slot 2)`, `debug: warp to tr05:0`, then `room load: tr05` and `room=tr05`.
