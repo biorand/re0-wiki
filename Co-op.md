@@ -572,7 +572,17 @@ Unit `+0x16EC` (get `0x522B30`, `|=` `0x528EE0`, `&= ~` `0x528EC0`, all `__thisc
 
 **The players' push ([Player push](#player-push-the-players-collide-again))**: the puppet's own push-out and put-back are hooked off at their call sites (its position is the remote's), and its bit `0x1` is clear except when a push would trap someone, so the local player's push-out blocks it against the puppet. *Before that (M5)*: `0x528EE0(puppet, 1)` all the time it was driven, so the players walked through each other. *(inferred)* The floor doesn't depend on the bit (the stage calls `0x53DA60`, `0x53EDB0`, `0x53B200`, `0x539820`, `0x5395A0` don't read it). Enemies target and hit the puppet either way: no target choice or attack seen tests bit 0. The bit is part of the player's record: `+0x94` (`0x512EC0`) saves it (`0x513077`) and `+0x90` (`0x512CF0`) restores it (record `+0x10 & 0x400`). Clear it before a save or snapshot is taken.
 
-**Enemy targets**: there is no per-unit "not a target" flag. Zombie **`0x421B20`** (every frame) takes the controlled player (`sPlayer+0x2C`, `0x4EC780`) and the partner (`sPlayer+0x3C`, read through `0x96CD30`). The distance to each counts only when its `scene->room` (`+8`) equals the zombie's, otherwise it's `FLT_MAX`, and the nearer one wins (`+0x6B80`). Forced target (`0x4CB4D0(6)`): `attrC & 2` → Billy's unit, else Rebecca's, chosen by character, with no NULL check (`+0x6B84` reads `target+0x44`). The other classes have their own copies (Cerberus `0x4D9010`, crow `0x439E90`, Plague Crawler `0x444470`, Hunter `0x44C8C0`, Eliminator `0x47FC00`, leech `0x49FE90`, Marcus `0x4B15F0`).
+**Enemy targets**: there is no per-unit "not a target" flag. Zombie **`0x421B20`** (every frame) takes the controlled player (`sPlayer+0x2C`, `0x4EC780`) and the partner (`sPlayer+0x3C`, read through `0x96CD30`). The distance to each counts only when its `scene->room` (`+8`) equals the zombie's, otherwise it's `FLT_MAX`, and the nearer one wins (`+0x6B80`). Forced target: `0x4CB4D0(mask)` is `(attrC & mask) != 0` (a mask, not a bit index). With `attrC & 6` the target is forced by character: `attrC & 2` → Rebecca's unit, else (`& 4`) Billy's, taken as the controlled unit when it is that character (char id `0x522AF0`: 1..3 Rebecca, 5 and 7 Billy), else the partner, with no NULL check (`+0x6B84` reads `target+0x44` at `0x421D27`). The zombie's attack and grab subs set these bits. The other classes have their own copies (Cerberus `0x4D9010`, crow `0x439E90`, Plague Crawler `0x444470`, Hunter `0x44C8C0`, Eliminator `0x47FC00`, leech `0x49FE90`, Marcus `0x4B15F0`):
+
+| Class (types) | Forced bits | Rebecca bit | A missing forced unit |
+|---|---|---|---|
+| Zombies (`0x10..0x1A`, `0x50..0x6B`) `0x421B20` | attrC `& 6` | `& 2` | read `NULL+0x44` (crash) |
+| Plague Crawler (`0x2C..0x2E`) `0x444470` | attrC `& 6` | `& 2` (Billy: char 5/7) | `fatalAssert("mpTarget != nullptr")`, `uEnemy2c.cpp` |
+| Cerberus `0x2A` `0x4D9010`, crow `0x2B` `0x439E90`, Marcus `0x43` `0x4B15F0` | attrC `& 3` | `& 1` | stored only |
+| Leeches (`0x40..0x42`) `0x49FE90` | attrB (`+0x6844`) `& 0xC` | `& 4` | stored only |
+| Hunter `0x44C8C0`, Eliminator `0x47FC00` | — | — | NULL-checked |
+
+See [Resync or join during a grab](#resync-or-join-during-a-grab) for how a puppet could get these bits with the named unit missing.
 
 | Situation | What to do *(inferred)* |
 |-----------|--------------------------|
@@ -803,6 +813,8 @@ struct ArrangeNode {     // 0x5C
 ```
 
 **Saved when a room is left**: `teardownScene` `0x61DDE0` → `0x61D2C0(scene)` → for every non-player chara `sArrange::saveRoomOnExit(unit)` **`0x412C30`** (`__thiscall(sArrange*, unit)`, `ret 4`; reached through the callback at `0x61D510`). It writes type, id, pos, rot, `+0x44`, `saved = 1`, then calls the unit's vtable **`+0x94`(record)** (zombie `0x420DB0`: HP, state `+0x67C8`, variant). Return 1 → `removed = 1`; 2 → frees the node and sets `arrangeSlot = -1`. The capture `0x6136D0` does the same for every loaded scene first (`0x61D460(1)`).
+
+**The players' nodes.** The players are arrange records too (types 1..3 Rebecca, 5..7 Billy; `0x61D510` saves them with `0x412C30` in the capture's pass 0, which writes the node's contents but never moves it to another room's list). A record's room init `0x60EC90` spawns the lists of the two rooms `0x4124A0` stored: `+0x24FB0` / `+0x24FB4` are the controlled unit's and the partner's scene `+8` (an arrange room index, not the room id: tr1e is list 6, tr21 list 15), `+0x24FB8` / `+0x24FBC` their node slots. Only the lists of those rooms are spawned (one when both are the same), so a player node left in another room's list doesn't spawn at all. The game moves a player's node on its own room changes. The co-op puppet is moved by the loader (Unpark, `addChara`) and the bot's `WarpRoom` doesn't move the guest's own node, so they kept the list of an earlier room ([Resync or join during a grab](#resync-or-join-during-a-grab)).
 
 Room-local state lives in three places:
 
@@ -2613,9 +2625,62 @@ Seen before the fix (`Test-RepeatGrab B A`, A owns tr1e): round 1 B grabbed at 3
 | Hard resync during a grab (CoopTest 14 on B) | `capture: the puppet's damage bits 0x300 and status 0x180 cleared for the record` (B then crashed: below, also on the baseline) |
 | Guest-owned room | None with both players in it: a shared room is the host's (`RoomOwnership`), the guest owns one only alone or while the host spectates, so no guest zombie targets the host's puppet. On B the mirror follows A's state: `puppet held (the remote player is in a damage state)` / `free` lines while A was grabbed |
 
-**Found on the way (not fixed, pre-existing).** A hard resync while a zombie grabs a player crashes the guest during the room init: `CRASH access violation at 0x00421D27 (read 0x00000044)`, stack `0x421017 0x42101E 0x526C7D 0x727B0E`, right after `swapPlayer(1) from 0x0060F115 -> swapPlayer(2)`. That is the zombie update's target code (`0x421B20` reads `target+0x44` without a NULL check). The same happens with the baseline (`023b6f7` plus only the bot action). A plain join into the same room with no grab going on loads fine.
+**Found on the way (pre-existing; fixed in [Resync or join during a grab](#resync-or-join-during-a-grab)).** A hard resync while a zombie grabs a player crashes the guest during the room init: `CRASH access violation at 0x00421D27 (read 0x00000044)`, stack `0x421017 0x42101E 0x526C7D 0x727B0E`, right after `swapPlayer(1) from 0x0060F115 -> swapPlayer(2)`. That is the zombie update's target code (`0x421B20` reads `target+0x44` without a NULL check). The same happens with the baseline (`023b6f7` plus only the bot action). A plain join into the same room with no grab going on loads fine.
 
 **Harness** (`tools/coop-test.ps1`): `HeldState` (own think, grab phase, `+0x16EC`, HP and the partner's grab phase, `+0x16EC`, status in one read), `Test-RepeatGrab [-Grabbed] [-Owner] [-Count]`, `Test-PuppetHit`, `Resync`. Cycle times: incremental build 5–10 s (full 45 s), stop and deploy 1.3–2.4 s, `Setup-Tr07` 14–17 s, `Join-Fast2` 27–31 s, warps into tr1e 5.5 s, `Test-RepeatGrab` 4 rounds 26–30 s, `Test-PuppetHit` 2 hits 3.7 s. A game over after a test (the grabbed player's HP ran out while it waited) cost a cycle: keep both `Invincible` between steps.
+
+### Resync or join during a grab
+
+Branch `t3/coop-resync-grab-crash` (on `coop` `bf52657`), commit `91079a3`. **Bug** (found in [Puppet damage and grab bits](#puppet-damage-and-grab-bits-zombies-grab-the-other-player-again), pre-existing, also on `023b6f7`): a hard resync (bot `CoopTest 14`) while a zombie grabbed a player crashed the guest while it loaded the room: `CRASH access violation at 0x00421D27 (read 0x00000044)`, right after `swapPlayer(1) from 0x0060F115 -> swapPlayer(2)`.
+
+**What was NULL.** `0x421D27` reads `target+0x44` with `+0x6B80` = NULL. The crash registers (`ecx = 1`) put it on the forced path for Billy (`attrC & 4`) with the controlled unit's char id in 1..3 (Rebecca): the target was the partner, `sPlayer+0x3C` = NULL. A guard that let the choice run without the forced bits (below) showed what the guest really had after the load: **Rebecca controlled and no partner, for good**, with no crash, but the session was broken (the host rejected every packet, `rejected 137` per 5 s; its AI took Billy over and shot the zombies). A resync **with no grab** gave the same: `PlayerNodes B` → `controlled scene room 6, node 43 in list 6; partner none`. The grab only made it fatal: the guest's zombies are puppets that take the owner's attr words, and a zombie grabbing (or attacking) Billy has `attrC & 4`.
+
+**Root cause: the puppet's arrange node** ([Room state](#room-state-sarrange), "The players' nodes"). The record's room init spawns only the stored rooms' lists. On the host (`PlayerNodes A`, after `Join-Fast2` and the warps into tr1e):
+
+| When | Rebecca (controlled) | Billy (the puppet) |
+|---|---|---|
+| After `Join-Fast2` (both in tr21) | scene list 15, node 43 in list 15 | scene list 15, node 46 in list 15 |
+| A warped to tr1e | scene 6, node 43 in list 6 | parked in scene 6, node 46 in list **15** |
+| B warped to tr1e | scene 6, node 43 in list 6 | scene 6 (unparked), node 46 in list **15** |
+| Capture (resync) | stored room 6 | stored room 6, but its node in list 15: never spawned |
+
+So the guest's `swapPlayer(2)` found no Billy, the controlled unit stayed Rebecca, the partner stayed NULL, and the first puppet zombie forced onto Billy crashed. Any room change of the puppet by the loader leaves its node behind, and the host's own saves (`0x6136D0` from the save op) had the same partner missing.
+
+**Fix** (`91079a3`):
+* **The nodes** (`sync_glue.cpp` `FixPlayerNodes`, `room_sync.h` `ArrangeView::MoveToRoom`, tested in `coop_sync_test`): before every capture, each player's node goes into the list of the room its unit is in (scene `+8`, unlinked and relinked in slot order; contents untouched). That covers `CaptureRecord` (resync, mid-game join) and the game's own save, whose two `0x6136D0` calls (`0x6131E1`, `0x6131F9`) are hooked. A unit the loader hides (the parked puppet, a spectating player's own character) is left as it is. Log: `coop: sync: capture: Billy's arrange node 46 moved from room list 15 to 6, the room it is in (partner)`.
+* **Puppets with a missing forced target** (`enemy_target.h`, pure, `coop_enemy_test`; `enemy_glue.cpp`): the table above as `TargetRuleOf`. `WriteState` leaves a puppet's forced bits out of the attr it writes while the forced character has no unit here, so the class picks the nearer player until a later sample finds the unit. Log: `coop: enemy: puppet slot 33 (type 0x51, routine 1/13) is forced onto Billy by the owner, who has no unit here (controlled Rebecca, no partner): its target bits 0x4 left out until there is one`.
+* **Last-resort guards** at the two unchecked reads: the zombie's call `0x421019` (`call 0x421B20` in its update `0x420F70`) and the Plague Crawler's `0x4436B7` (`call 0x444470`). When the forced unit is missing, the choice runs with the forced bits cleared and they are put back after (`coop: enemy: zombie slot … forces Billy …, who has no unit here …: it chose the nearer player instead`). Not seen since the node fix.
+* **The room start's camera cut** (`coop.cpp`, hook at `0x60E0DF`, `call 0x60E290`): with Billy now spawned where the grab held him, `(3169, 222)` at tr1e's west end, outside every camera zone, a mid-game join asserted at `0x618C94` (`tsl/array.h:50`, from `0x60E3A0`): `0x60E290` takes the scene's cut `+0x10` once (here −1) for `0x413540`, `0x618C10` and `0x626630`. Before the call, a cut outside 0..19 becomes the cut at the controlled unit's position, else the partner's, else 0 (`SafeCameraCut`, as at a demo's end). Log: `coop: camera: the room starts with no camera zone at the controlled unit (3167.1, -0.0, 223.4): cut 3 (the partner's) instead of -1`.
+* **The AI's partner in a grab when the network drives it again** (`coop.cpp` `ResetDamageThink`): a guest that quits during a grab hands Billy to the host's AI, and a zombie then grabs the AI's Billy for real (think 2/6). When the guest joins again the puppet's first driven frame releases it (attacker null, grab phase 0) but its think stayed in the grab state; the host crashed once at `0x4FD370` (read `[0+8]`, from the player update `0x513570`) 80 ms after the join resumed. Grab state 6 (`0x4FD160`) with grab phase 1 (`0x50DFC0`, written again by the zombie) looks the unit's motion (`+0x4A4`) up in its character's grab motion table (`0x4F9700`: `0xCCB788` Rebecca, `0xCCB7E0` Billy) and reads `+8` of the result, NULL for the network's motions. Now a think state 2 or 3 is put back to 0 at the AI → network edge, as `Park` already did: `coop: puppet think state 2/6 reset to 0 for the network (the AI's partner was hit or grabbed)`.
+
+**Results** (Jan 28 2025 build, A host / B guest under `F:\re0-coop`; `Setup-Tr07`, `Join-Fast2`, both warped to tr1e with A first, so A owns the zombies; both `Invincible`, HP put back at half (`GrabEvent` damage passes `Invincible`)). The final run was one fresh pair on the final build:
+
+| Test | Result |
+|---|---|
+| Before (`bf52657`), resync during a grab on B | crash at `0x421D27` on B (the guest), as reported |
+| Guard only (first cycles), resync during a grab | no crash, but B back as Rebecca with no Billy, the session broken (above) |
+| `Test-ResyncGrab B A 5`: resync during a grab on B (sub 6) | **5/5**, 67.7 s: no crash on either PC; B back in tr1e 4.3–4.5 s after the trigger, as Billy with Rebecca as its partner; B free 5.6–5.8 s after the trigger; A's puppet of B clear; the grab after the last round started 0.9 s later and ended after 2.6 s. Node moved once (round 1) |
+| `Test-ResyncGrab B A 3 -Attack`: resync while a zombie in sub 13 forces its target onto B (`attrC & 4`), B not grabbed | **3/3**, 53.4 s, as above; the next grab ended after 3.1 s |
+| `Test-ResyncGrab A A 2`: resync during a grab on A (the host) | **2/2**, 41.7 s: A free 10.9–11.4 s after the trigger (the host is frozen ~5 s for the record); the next grab ended after 6.3 s |
+| Join with B at `(3169, 222)`, no grab (`Rejoin-BLan`) | no assert; `cut 3 (the partner's) instead of -1`; B is Billy at `(3167, 223)` |
+| `Test-ResyncGrab B A 3 -Join`: B restarted with `--join` during a grab on it (a mid-game join from its title) | **3/3**, 63.3 s: B back in 11.5–11.9 s, Billy with Rebecca; free 13.2–15.6 s after the trigger; A's puppet clear; the next grab ended after 4.3 s |
+| `Test-JoinAiGrabbed 3`: B quits; the AI's Billy is put by a zombie until grabbed (think 2/6); B joins again | **3/3**, 48.4 s: host alive, the reset logged in all 3 |
+| Baseline for the last one (the reset taken out) | 3/3 alive: the crash needs the zombie to write grab phase 1 after the release (seen once before the fix, in the second join round of a pair) |
+
+A resync that comes less than 3 s after a join resumed is dropped by the host on purpose (`SyncJoinResumed`: the guest already has its game); the guest's menu item then does nothing, without a message. The harness waits 3.5 s.
+
+**Open.**
+* The guest's own node: the bot's `WarpRoom` on B left B's controlled Billy in list 15 too. Only the guest's saves would see it, and the guest never writes one.
+* A parked puppet (the players in different rooms) keeps its node where it is: a resync then still places Billy by the host's record, not where the guest is ([Open questions](#open-questions-need-the-game), question 5). Not tried.
+
+**Harness** (`tools/coop-test.ps1`): `PlayerNodes` (the stored rooms and nodes, and each unit's scene list and node list), `ForcedOnto` (owner zombies whose attrC forces the target onto a player), `Rejoin-BLan` (the guest restarted with `--join`, ~11 s), `Test-ResyncGrab [-Attack] [-Join]`, `Test-JoinAiGrabbed`. Cycle times: incremental build 2.5–17.6 s (clean 45 s), stop and deploy 1.2–2.3 s, `Setup-Tr07` 13.0–13.6 s, `Join-Fast2` 26–28 s, warps into tr1e 6.0–6.2 s.
+
+| Cycle | Change | Time |
+|---|---|---|
+| 1 → 3 | `Test-ResyncGrab` put the grabbed player 100 units from the zombies: they kept to the other player, round 5 timed out after 40 s. Now 60 units in front of the westmost standing zombie, placed again every 8 s | a grab within 0.3–12 s instead of up to 40 s |
+| 4 → 5 | a resync 1.7 s after a resume was dropped (the 3 s hold above): the harness waits 3.5 s | no 40 s wait for a load that never came |
+| 5 → 6 | a game over ended a cycle (a rejoined B's `Invincible` hit the old bot pipe; grab damage passes it): HP kept up for both players in every wait, the `Invincible` call retried | no lost pair (~50 s each) |
+| 6 → 7 | `ASSERT` matched the start-up line `fatalAssert logger: ok`: `CRASH|GAME ASSERT` | — |
 
 ## Open questions (need the game)
 
