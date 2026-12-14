@@ -17,6 +17,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Linux and Wine]] | Running the game on Linux under plain Wine without Steam (gbe_fork, GStreamer, `tools/re0-wine.sh`) (#5) |
 | [[Executable]] | `re0hd.exe` facts and known addresses |
 | [[Loader]] | `dinput8.dll` proxy: hooks, the `mods\` folder (install layout, load order, zip mods read in place), `patches.dat` memory patches, `biorand.log`, how the engine opens files |
+| [[Loader Code Layout]] | How the loader's sources are laid out (`interop`, `game`, `mt`, `enhanced`), wrappers and doc comments (#184) |
 | [[Game Data Layout]] | `nativePC` structure |
 | [[ARC Format]] | MT Framework `.arc` v7 |
 | [[Scene Format]] | `.bscn` (`rSceneInfo`) and MT Framework XFS v15 container, `mEntry`, cameras |

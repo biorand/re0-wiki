@@ -105,6 +105,65 @@ public class ImportLabels extends GhidraScript {
 
 The unpacked exe and the Ghidra project are shared privately. Do not commit them.
 
+## Original source tree
+
+The exe still holds the paths of some of its source files: `__FILE__` strings from asserts, the PDB path, and the paths of a few headers whose inline functions assert. They are in `.rdata`, so the packed exe shows them too (`strings`). All of them (Jan 28 2025): 55 `.cpp` files, 3 `.inl`, 10 headers and the PDB.
+
+```
+D:\BH0_PC_KANTAIJI\                 BH0 = Biohazard 0, PC; KANTAIJI (簡体字) = Simplified Chinese
+  Game\
+    buildout\MasterReleaseWin32\re0hd.pdb      configuration MasterRelease, platform Win32 (PDB not shipped)
+    lib\tsl\                        header-only templates: array.h optional.h scoped_array.h scoped_ptr.h
+                                     unique_ptr.h tiny_timer.h
+    prog\game\
+      archive\          sArchiveManager
+      camera\           sGameCamera
+      chara\            cCharaResource  sGameChara  uCharaBase
+        anim\           cAnimControl
+        enemy\          sEnemy  uEnemyBase  uEnemy10  uEnemy10Sub  uEnemy2a  uEnemy2b  uEnemy2c
+                        uEnemy34  uEnemy3a  uEnemy3bRebecca  uEnemy40
+        item\           uSubItem
+        player\         sPlayer  uPlayerBase  uPlayerDemo  pl_damage.inl
+          think\        cPlayerThink  cPlayerSubThink  cPlayerThinkDamage.inl  cPlayerThinkWeapon.inl
+        weapon\         sWeapon
+      collision\        sEventCollision  sGameCollision
+      demo\             uEventDemoScheduler
+      door\             sDoorLoad
+      effect\           sGameEffect
+      event\            cEventCmd
+      excel_tool_table\ rExcelToolTable
+      game_id\          chartype.h  scenedef.h
+      game_systems\     sInGameSystem  sResidentSystem
+      gui\              sGameGUI
+        file\           uGUIFile
+        save\           uGUISave
+        sub\            sSubMenu  uGUISubMenu
+      item\             rItemAngle
+      movie\            cEventMoviePlayer  sEventMovie
+      pad\              cPlayerPad  sGamePad
+      resource\         sGameResource
+      room\             sRoomControl  cRoomScheduler
+        cut\            rRoomCutList
+        phase\          cRoomPhaseManager
+      scene\            sSceneInfo
+      scheduler\        uCharaCreator
+      scr\              rCutScrParam
+      sound\            SoundData
+      unit\             uAttachModel  uGameModel
+      upcut\            sUpCut
+      utility\          ResourcePtr.h  cScopedResource.h
+```
+
+Names without an extension are `.cpp` files. What it shows:
+
+* One class per file, named after the class, in a lower-case folder per game module. A class we only know by its `MtDTI` name can be given a file with confidence, and a folder by guess.
+* The GameCube code shows through: enemies are named by their hex enemy ids (`uEnemy10`, `uEnemy2a`, `uEnemy3bRebecca`, like the old `emXX` files), and `pl_damage.inl` keeps a C-style name. Big classes (the player) are split into `.inl` files included by one `.cpp`.
+* `prog\game\` suggests other folders under `prog\` (the application, the platform); the exe doesn't name them.
+* MT Framework isn't under `Game\`, and none of its paths are left. Its class names are (`MtDTI`, above): the `nDraw::`, `nNetwork::`, `nPhysics::`, `nCollision::`, `nZone::` and `nGUI::` namespaces show it's MT Framework 2.x.
+* The game code uses a `game` namespace: one class name is `game::rPrefetchListPS3::cPrefetchData`, which also shows the code is shared with the PS3 HD version.
+
+The [[Loader Code Layout]] follows this tree.
+
 ## File I/O (Jan 28 2025)
 
 Engine is MT Framework. All game data goes through the resource manager `sResource` (singleton) and a thin file wrapper, **`MtFile`** (its `MtDTI` name; we called it `cFile` before #178, and older pages still do). Other names below are ours (MT Framework conventions); addresses are verified by decompiling the unpacked exe.

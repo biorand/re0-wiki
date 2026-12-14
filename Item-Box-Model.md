@@ -110,7 +110,7 @@ The setup copies the entry to unit `+0x68B0` (max) and `+0x68C0` (min), the shap
 
 A subtype in neither table has no collision, whatever `Param5` is. That was the box at first (`na1f`, then `ia7f`): Rebecca walked through it with `0x00`, `0x07` and `0x08`.
 
-So the loader adds the box to table 2 (`src/loader/src/itembox.cpp`, `item_box=box` only). It copies the game's 22 entries, appends one for subtype `0x9F`, ends the copy with `-1`, and points the setup at the copy:
+So the loader adds the box to table 2 (`src/loader/src/enhanced/itembox.cpp`, `item_box=box` only). It copies the game's 22 entries, appends one for subtype `0x9F`, ends the copy with `-1`, and points the setup at the copy:
 
 | Address | Original | Patched |
 | --- | --- | --- |

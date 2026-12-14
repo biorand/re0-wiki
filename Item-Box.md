@@ -1,6 +1,6 @@
 # Item Box
 
-A box shared by Billy and Rebecca, opened from any typewriter ([#129](https://github.com/biorand/re0/issues/129)). It does what descawed's [re0box](https://github.com/descawed/re0box) does, and reads and writes re0box's save layout, but it is our own code in the loader (`src/loader/src/itembox.cpp`, `itembox_logic.h`, `x86emit.h`). re0box has no license file, so none of its code is used: it was only read for the approach and the addresses, and every address below was checked against the Jan 28 2025 `re0hd.exe` (unpacked with Steamless).
+A box shared by Billy and Rebecca, opened from any typewriter ([#129](https://github.com/biorand/re0/issues/129)). It does what descawed's [re0box](https://github.com/descawed/re0box) does, and reads and writes re0box's save layout, but it is our own code in the loader (`src/loader/src/enhanced/itembox.cpp`, `itembox_logic.h`, `x86emit.h`). re0box has no license file, so none of its code is used: it was only read for the approach and the addresses, and every address below was checked against the Jan 28 2025 `re0hd.exe` (unpacked with Steamless).
 
 Later work: a box placed in rooms ([#132](https://github.com/biorand/re0/issues/132), in progress: [[Item Box Model]]), and key-item logic for the box ([#131](https://github.com/biorand/re0/issues/131), see [Key-item logic](#key-item-logic)).
 

@@ -1,6 +1,6 @@
 # Loader (`dinput8.dll`)
 
-Source: `src/loader` (C++, CMake, 32-bit). The shipped DLL is a MinGW-w64 build made by the `Dockerfile` (see [Building](#building)). CI uploads it as the `dinput8` artifact.
+Source: `src/loader` (C++, CMake, 32-bit), laid out like a decompilation: see [[Loader Code Layout]]. The shipped DLL is a MinGW-w64 build made by the `Dockerfile` (see [Building](#building)). CI uploads it as the `dinput8` artifact.
 
 All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR).
 
@@ -37,9 +37,9 @@ The numeric file and product versions are `1.0.0.0`: Explorer's "File version" s
 * `-fno-strict-aliasing -fno-delete-null-pointer-checks`: the casts into game memory and the null checks follow MSVC rules.
 
 **Things that differ from MSVC:**
-* **SEH guards.** GCC has no `__try`/`__except`, and clang's i686-mingw target crashes on them. Every guarded game read (`bot.cpp`, `room.cpp`, `spawn.cpp`, `debugdraw.cpp`) calls `biorand::Guarded`, `GuardedOr` or `GuardedResult` (`src/guard.h`).
+* **SEH guards.** GCC has no `__try`/`__except`, and clang's i686-mingw target crashes on them. Every guarded game read (`bot.cpp`, `room.cpp`, `spawn.cpp`, `debugdraw.cpp`) calls `enhanced::Guarded`, `GuardedOr` or `GuardedResult` (`src/enhanced/guard.h`).
   * Under MSVC, `GuardedCall` is a plain `__try`/`__except (EXCEPTION_EXECUTE_HANDLER)`.
-  * Under GCC (`src/guard.cpp`), it pushes an x86 `EXCEPTION_REGISTRATION_RECORD` on `fs:[0]`. On a fault the handler calls `RtlUnwind`, which runs and pops the unwind handlers of any game frames above it, then `__builtin_longjmp`s back into `GuardedCall`.
+  * Under GCC (`src/enhanced/guard.cpp`), it pushes an x86 `EXCEPTION_REGISTRATION_RECORD` on `fs:[0]`. On a fault the handler calls `RtlUnwind`, which runs and pops the unwind handlers of any game frames above it, then `__builtin_longjmp`s back into `GuardedCall`.
   * In both cases destructors inside the guarded lambda are skipped on a fault, so guarded code holds no C++ objects with destructors.
   * `test/guard_test.cpp` covers faults, exception codes, nested guards, `RaiseException`, unwinding through an inner SEH frame and, under GCC, a guard entered at each 4-byte stack offset.
 * **`DllMain` is `extern "C"`.** Otherwise MinGW silently links its own empty `DllMain` and the loader never initialises.
@@ -52,7 +52,7 @@ The numeric file and product versions are `1.0.0.0`: Explorer's "File version" s
 ## How it hooks into a SteamStub exe
 
 * `re0hd.exe` imports `dinput8.dll`, so Windows loads our proxy before the SteamStub stub runs. The exports (`DirectInput8Create`, `DllCanUnloadNow`, `DllGetClassObject`, `DllRegisterServer`, `DllUnregisterServer`, `GetdfDIJoystick`) forward to `<system dir>\dinput8.dll`, which is loaded on first use.
-* SteamStub encrypts only `.text`. The **import table is intact**, so import (IAT) hooks can go in from `DllMain`. All hooks are IAT hooks on the exe (`src/loader/src/hook.cpp`).
+* SteamStub encrypts only `.text`. The **import table is intact**, so import (IAT) hooks can go in from `DllMain`. All hooks are IAT hooks on the exe (`src/loader/src/enhanced/hook.cpp`).
 * Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`; all triggers defer without latching while `.text` is still encrypted.
 * Build check: the loader scans the exe's non-executable sections for `MasterRelease `. The Jan 28 2025 exe contains `MasterRelease Jan 28 2025 16:45:59`. If the build differs, the loader shows a message box once the game runs, still forwards DirectInput, and does nothing else.
 * Under Wine it works with `WINEDLLOVERRIDES="dinput8=n,b"`, with the unmodified exe started by the gbe_fork Steam emulator. Tested in [[Linux and Wine]] (#5).
@@ -60,7 +60,7 @@ The numeric file and product versions are `1.0.0.0`: Explorer's "File version" s
 
 ## Mods
 
-Since [#109](https://github.com/biorand/re0/issues/109) the loader reads everything from `<game>\mods\`. Source: `src/loader/src/mods.cpp` (Windows side), `src/loader/src/overlay.cpp` (file hooks and the engine file system hook) and `src/loader/src/mod_format.h` (zip directory reader, load order, `mod.ini`; tested by `src/loader/test/mod_format_test.cpp`).
+Since [#109](https://github.com/biorand/re0/issues/109) the loader reads everything from `<game>\mods\`. Source: `src/loader/src/enhanced/mods.cpp` (Windows side), `src/loader/src/enhanced/overlay.cpp` (file hooks and the engine file system hook) and `src/loader/src/enhanced/mod_format.h` (zip directory reader, load order, `mod.ini`; tested by `src/loader/test/mod_format_test.cpp`).
 
 A seed zip holds only:
 
@@ -116,7 +116,7 @@ Before #178 (with the pre-#109 `biorand\` overlay, which used the same redirecti
 
 ## Memory patches
 
-For data or code that lives inside `re0hd.exe` (Jan 28 2025, image base `0x00400000`, no ASLR), the generator writes `patches.dat` at the root of the mod (`mods/biorand.zip`) via `MemoryPatchFile` / `ModBuilder.MemoryPatches` (`src/BioRand.RE0/Mod/`) and the loader applies it from `src/loader/src/patches.cpp` during `RunDeferredInit()` (after SteamStub unpacks `.text`, before `*.asi` plugins load).
+For data or code that lives inside `re0hd.exe` (Jan 28 2025, image base `0x00400000`, no ASLR), the generator writes `patches.dat` at the root of the mod (`mods/biorand.zip`) via `MemoryPatchFile` / `ModBuilder.MemoryPatches` (`src/BioRand.RE0/Mod/`) and the loader applies it from `src/loader/src/enhanced/patches.cpp` during `RunDeferredInit()` (after SteamStub unpacks `.text`, before `*.asi` plugins load).
 
 **Status:** verified in game ([#22](https://github.com/biorand/re0/issues/22)); see [Verified in game](#verified-in-game-22) below.
 
@@ -143,7 +143,7 @@ struct PatchEntry {
 };
 ```
 
-Validation limits (enforced identically by `src/loader/src/patch_format.h` and `MemoryPatchFile.cs`):
+Validation limits (enforced identically by `src/loader/src/enhanced/patch_format.h` and `MemoryPatchFile.cs`):
 
 * Max file size: `16 MiB` (`16,777,216` bytes)
 * Max patch size: `1 MiB` (`1,048,576` bytes), min `1` byte
@@ -205,7 +205,7 @@ Lines you can grep for: `exe build:`, `mods:` (mod list, conflicts, errors), `mo
 
 ## Room tracking (always on)
 
-`src/loader/src/room.cpp` hooks two places in the game. The hooks go in during the deferred init, after the loader checks the original bytes.
+`src/loader/src/enhanced/room.cpp` hooks two places in the game. The hooks go in during the deferred init, after the loader checks the original bytes.
 
 | Hook | Address | What |
 |------|---------|------|
@@ -321,7 +321,7 @@ The door load then calls `sRoomControl::changeRoom` (`0x610C60`, `__thiscall(sRo
 **Variant ids** ([#83](https://github.com/biorand/re0/issues/83)): a warp to a `bgchange` variant id (`tr1f:4`) is sent to its base room (`0x61FF70`, logged as `debug: tr1f is a bgchange variant of tr07; warping to tr07:4`), the way doors target rooms. Passing the variant id to `sDoorLoad::request` crashed in `0x401F50` when that variant was already loaded. A warp into the room being played is refused when a flag change since it loaded selects another variant (`skipped (tr07 is loaded as tr07; warp to another room first)`). Details: [Debug Menu § Variant ids](Debug-Menu#variant-ids-83).
 
 **Entry check** ([#71](https://github.com/biorand/re0/issues/71), [#75](https://github.com/biorand/re0/issues/75)): an entry index the room doesn't have used to crash the game. `pl11:1` hit the fatal-error routine `0x401F50` ("array index out of range"; `APPCRASH` at `re0hd.exe+0x1F78`), because `0x61ED50` only checks `entry < 16`. Warps (`warp`, `warp_list`, the debug menu's room jump) now check the entry in two places:
-* **Before `sDoorLoad::request`.** `RequestRoomWarp` first resolves the active `bgchange.bct2` variant via `0x61FE90` (`int __cdecl(int room)`) under SEH, gated on `*0xDCFFFC` (`+0x28` RB-tree head → `+0x04` root) and `*0xDCC014` (`sFlag*`). It checks `WarpRoomProblem` (rejecting missing scene archives such as stub `tr03` → `tr14`) and `SceneEntryCount` (`nativePC\scene\<resolved>.bscn` from the mods, else from the game folder, `src/loader/src/scene_format.h`) against that resolved variant, then still passes the canonical `room` to `sDoorLoad::request` (`0x552AE0`). This allows valid entries in expanded variants (`tr07:3..4` via `tr1f`, `sh07:4..5` via `sh20`) and catches out-of-range entries in shrunk variants (`bt02` → `bt06`) even on `0x61E2C0`'s same-room fast path. When `resolved != room`, logs include `(variant <code>)` (for example `debug: warp to tr07:3 (variant tr1f)` or `debug: entry 3 out of range for bt02 (variant bt06, 2 entries in scene\bt06.bscn); using entry 0`).
+* **Before `sDoorLoad::request`.** `RequestRoomWarp` first resolves the active `bgchange.bct2` variant via `0x61FE90` (`int __cdecl(int room)`) under SEH, gated on `*0xDCFFFC` (`+0x28` RB-tree head → `+0x04` root) and `*0xDCC014` (`sFlag*`). It checks `WarpRoomProblem` (rejecting missing scene archives such as stub `tr03` → `tr14`) and `SceneEntryCount` (`nativePC\scene\<resolved>.bscn` from the mods, else from the game folder, `src/loader/src/enhanced/scene_format.h`) against that resolved variant, then still passes the canonical `room` to `sDoorLoad::request` (`0x552AE0`). This allows valid entries in expanded variants (`tr07:3..4` via `tr1f`, `sh07:4..5` via `sh20`) and catches out-of-range entries in shrunk variants (`bt02` → `bt06`) even on `0x61E2C0`'s same-room fast path. When `resolved != room`, logs include `(variant <code>)` (for example `debug: warp to tr07:3 (variant tr1f)` or `debug: entry 3 out of range for bt02 (variant bt06, 2 entries in scene\bt06.bscn); using entry 0`).
 * **In the room transition.** After the target scene is loaded, the entry is checked against the loaded scene's count. That count is at `scene+0x9F24` and also catches `bgchange` variants or mod `.bscn` mismatches on cross-room transitions.
 
 Where the entry list lives, and how the second check hooks the transition: [Debug Menu § Entry points](Debug-Menu#entry-points-71). Verified: `warp=pl11:1` now loads `pl11:0` and the game keeps running.
@@ -331,7 +331,7 @@ Where the entry list lives, and how the second check hooks the transition: [Debu
 
 ## Debug menu (always on)
 
-F5 opens a menu over the game in every seed, with or without `biorand-debug.ini`: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/debugmenu.cpp` and `debugdraw.cpp`. For it, the loader always installs:
+F5 opens a menu over the game in every seed, with or without `biorand-debug.ini`: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/enhanced/debugmenu.cpp` and `debugdraw.cpp`. For it, the loader always installs:
 
 * the `sGameTool::move` slot (`0xCB4CB4 + 0x24`), for the menu logic;
 * `IDirect3DDevice9::Present` and `Reset`, for drawing;
@@ -343,7 +343,7 @@ The log shows `debug menu: on (key 0x74) ...` and one line per hook, then one `d
 
 ## Spawn log (debug only)
 
-With `biorand-debug.ini`, the loader logs what the game placed in each room: once per room load, after the room has been playable for `spawn_log_delay_ms` (default 1000; time in events doesn't count), so that enemies a room script turns on at entry are included. `spawn_log=0` turns it off. Source: `src/loader/src/spawn.cpp`, called from the `cRoomPhaseMain::update` hook on the game thread. Without `biorand-debug.ini` nothing of this runs.
+With `biorand-debug.ini`, the loader logs what the game placed in each room: once per room load, after the room has been playable for `spawn_log_delay_ms` (default 1000; time in events doesn't count), so that enemies a room script turns on at entry are included. `spawn_log=0` turns it off. Source: `src/loader/src/enhanced/spawn.cpp`, called from the `cRoomPhaseMain::update` hook on the game thread. Without `biorand-debug.ini` nothing of this runs.
 
 ```
 spawn: begin tr05 records=7 units=5 table_units=4 other_units=0

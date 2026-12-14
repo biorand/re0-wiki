@@ -1,6 +1,6 @@
 # Bot Channel
 
-The loader provides an opt-in named-pipe automation channel (`\\.\pipe\biorand-re0-bot`) implemented in `src/loader/src/bot.cpp` and `src/loader/src/bot_format.h` with a typed .NET client in `tools/bot/Channel/` (`BioRand.RE0.BotChannel`) and PowerShell helpers in `tools/Re0Harness.psm1` (#95, Step 3 of [[Room Data and Bot Plan]]).
+The loader provides an opt-in named-pipe automation channel (`\\.\pipe\biorand-re0-bot`) implemented in `src/loader/src/enhanced/bot.cpp` and `src/loader/src/enhanced/bot_format.h` with a typed .NET client in `tools/bot/Channel/` (`BioRand.RE0.BotChannel`) and PowerShell helpers in `tools/Re0Harness.psm1` (#95, Step 3 of [[Room Data and Bot Plan]]).
 
 ## Security Gating (`biorand-debug.ini`)
 
@@ -19,7 +19,7 @@ Everything in the bot channel is strictly **off by default**:
 
 ## Wire Protocol (`RBOT` v1)
 
-Every message on `\\.\pipe\biorand-re0-bot` starts with a 16-byte `MessageHeader` followed immediately by `payloadSize` little-endian packed bytes (`#pragma pack(push, 1)` in `src/loader/src/bot_format.h`, `[StructLayout(LayoutKind.Sequential, Pack = 1)]` in `tools/bot/Channel/BotProtocol.cs`):
+Every message on `\\.\pipe\biorand-re0-bot` starts with a 16-byte `MessageHeader` followed immediately by `payloadSize` little-endian packed bytes (`#pragma pack(push, 1)` in `src/loader/src/enhanced/bot_format.h`, `[StructLayout(LayoutKind.Sequential, Pack = 1)]` in `tools/bot/Channel/BotProtocol.cs`):
 
 | Offset | Type | Field | Notes |
 |---|---|---|---|
@@ -65,7 +65,7 @@ Snapshot fields are only appended; the protocol version stays `1`. Clients accep
 
 ## Snapshot Capture & Phases
 
-Snapshots are captured under POD-only SEH guards (`biorand::Guarded` in `src/loader/src/guard.h`: `__try / __except` under MSVC, a hand-registered x86 SEH frame under MinGW; see [Loader § Building](Loader#building)) from **both**:
+Snapshots are captured under POD-only SEH guards (`enhanced::Guarded` in `src/loader/src/enhanced/guard.h`: `__try / __except` under MSVC, a hand-registered x86 SEH frame under MinGW; see [Loader § Building](Loader#building)) from **both**:
 
 1. `cRoomPhaseMain::update` (`0xCE6BAC` / `0x608AD0`): drains room-playable queued debug setup actions, refreshes invincibility, and publishes the room snapshot.
 2. `sGameTool::move` (`0xCB4CB4 + 0x24 = 0xCB4CD8`, called late every frame at `0x67CF09`): runs across **every** game area and phase (startup, logos, title, menus, doors, loading, events, movies, pause, game over). When `cRoomPhaseMain` did not already publish in the current frame, `BotOnLateFrame()` advances `frameNumber` and wakes any `WaitNextFrame` caller; when `cRoomPhaseMain` already ran, `BotOnLateFrame()` refreshes UI/phase fields without double-incrementing `frameNumber`.

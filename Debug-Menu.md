@@ -1,6 +1,6 @@
 # Debug menu
 
-The loader has an in-game debug menu for testing ([#68](https://github.com/biorand/re0/issues/68)). Source: `src/loader/src/debugmenu.cpp` and `debugdraw.cpp`. All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR).
+The loader has an in-game debug menu for testing ([#68](https://github.com/biorand/re0/issues/68)). Source: `src/loader/src/enhanced/debugmenu.cpp` and `debugdraw.cpp`. All addresses are for the **Jan 28 2025** build (image base `0x400000`, no ASLR).
 
 ## Using it
 
@@ -95,7 +95,7 @@ Why (Jan 28 2025):
 
 `0x61FF70` (`int __cdecl(int room)`) walks the `bgchange.bct2` map (`*(0xDCFFFC)+0x28`, through `0x59FA50`). Each node has the base room at `+0x10` and a vector of 8-byte `{u16 flag, …; int variant}` rules at `+0x14`..`+0x18`. It returns the key of the first rule whose variant (`+4`) is `room`, or `room` itself. It doesn't read flags. No variant id is also a base room (51 variants, from [[Room IDs]]), so one lookup is enough.
 
-**Fix** ([`RequestRoomWarp`](https://github.com/biorand/re0/blob/staging/src/loader/src/room.cpp), shared by `warp=`, `warp_list` and the menu):
+**Fix** ([`RequestRoomWarp`](https://github.com/biorand/re0/blob/staging/src/loader/src/enhanced/room.cpp), shared by `warp=`, `warp_list` and the menu):
 1. A variant id is replaced with its base room (`0x61FF70`, under SEH like the `0x61FE90` call) and logged: `debug: tr1f is a bgchange variant of tr07; warping to tr07:4`. The usual checks then run on the active variant, so `tr1f:4` goes to the active variant's entry 4, as a door to `tr07` would.
 2. If the base room is the room being played (`sRoomControl+0x114`, mapped with `0x61FF70`) but a flag change since it loaded selects another variant, the warp is refused: `debug: warp to tr07:4 (variant tr1f) skipped (tr07 is loaded as tr07; warp to another room first)`. With the base room, the transition would take the same-room path, keep the old scene and load the other variant's room arcs (the black screen in #83). Warp to another room first.
 

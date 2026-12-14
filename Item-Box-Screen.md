@@ -1,6 +1,6 @@
 RE1HD's item box screen in RE0 ([#133](https://github.com/biorand/re0/issues/133), laid out as RE1HD's in [#160](https://github.com/biorand/re0/issues/160), polished in [#172](https://github.com/biorand/re0/issues/172)). RE0 loads RE1HD's own list GUI, `other_box`, after two changes to the file. The loader shows it with a GUI unit of its own and lays its objects out as RE1HD's item box screen, with a sheet texture the generator builds from RE1HD's art and pieces of RE0's sub menu background. It covers the inventory's left side while the item box is open ([[Item Box]]). Addresses are for the Jan 28 2025 build.
 
-Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `ItemBoxSheet.cs` and `Dxt5.cs` (the sheet texture), `src/loader/src/itemboxscreen.cpp` (the unit and its layout), `src/loader/src/itembox.cpp` (rows, keys), `src/loader/src/itembox_list.h` (what each line shows).
+Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `ItemBoxSheet.cs` and `Dxt5.cs` (the sheet texture), `src/loader/src/enhanced/itemboxscreen.cpp` (the unit and its layout), `src/loader/src/enhanced/itembox.cpp` (rows, keys), `src/loader/src/enhanced/itembox_list.h` (what each line shows).
 
 ![RE0 (left) and RE1HD (right)](images/item-box-screen/compare.jpg)
 

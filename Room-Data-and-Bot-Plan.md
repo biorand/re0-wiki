@@ -77,14 +77,14 @@ seed zip + spoiler ──► tools/bot (steps 4, 5) ◄──► loader bot chan
 | Piece | Where | Use it for |
 |-------|-------|------------|
 | `.sbc` collision parser: vertices, faces with normals, layer masks (`PrimaryWallMask 0x1`, `EnemyWallMask 0x4`), clearance measurement | `IntelOrca.Biohazard.Mt.Collision.RoomCollision` in `lib/biohazard-utils` (`FromSceneArc`, entry `scene\scr\<room>a.sbc`); the RE0 copy `src/BioRand.RE0/Randomization/RoomCollision.cs` was removed in `biorand/re0#104` | Step 1 floor and walls |
-| `.bscn` XFS reader that only counts `mEntry` | `src/loader/src/scene_format.h`, `src/loader/test/scene_format_test.cpp` | Step 1 (extend it, or port it to C#) |
+| `.bscn` XFS reader that only counts `mEntry` | `src/loader/src/enhanced/scene_format.h`, `src/loader/test/scene_format_test.cpp` | Step 1 (extend it, or port it to C#) |
 | `mEntry` layout: three `(trans, rot)` pairs of `0x20` bytes (`float trans[3], u32 1, float rot[3], u32`), heading `= -rot0.y`, `trans2` = partner | wiki `Door-Target-Patching` §5 and the "`.bscn` mEntry in the file" note | Step 1 entries |
 | Door tables and rules | `src/BioRand.RE0/Doors/DoorTable.cs`, `DoorRules.cs` | Steps 1 and 4 expected targets |
 | `.bes2` header, trigger table, opcodes (`door 0x038`, `door_camera 0x039`, `door_no_fade_out 0x0CD`, `key_check 0x040`, flags), trigger conditions (`2` examine, `4` enter zone, `6` entry, `8` use item, `14` either character, `30` Hookshot, `31` door, `35` camera cut) | wiki `Room-Script-Format` §3–§5 | Step 1 zones |
 | `.evc2` (XFS, triangles of 3 padded `vec4`; suffixes `b`, `c`, `d`, `f`; `b` = interaction and door zones), `.mloc`, `bgchange.bct2`, multi-zone rooms | wiki `Room-Script-Format` §7–§9 | Step 1 |
 | Room graph: doors, locks, keys, splits, one-way doors, character-only areas | `src/BioRand.RE0/data/map.json` from `tools/map` (`overrides.jsonc`) | Steps 1, 4, 5 |
 | Pickups and enemies (`loctbl0100`, record type `0x71` = item) | `ArrangeFile` / `LocTbl` in `lib/biohazard-utils` (`re0` branch, `src/IntelOrca.Biohazard/Mt/Arrange`) | Step 1 pickups |
-| Loader room hooks: `room load: <code>`, `room=<code>` when playable; `cRoomPhaseMain::update` hook (sub-state `+0x08 == 2` = normal play) | `src/loader/src/room.cpp`, wiki `Loader` | Step 3 |
+| Loader room hooks: `room load: <code>`, `room=<code>` when playable; `cRoomPhaseMain::update` hook (sub-state `+0x08 == 2` = normal play) | `src/loader/src/enhanced/room.cpp`, wiki `Loader` | Step 3 |
 | Debug options: `warp`, `warp_list` + F9, `warp_delay_ms`, `give`, spawn log (`spawn: rec <room>/<i> ... pos=x,y,z unit=...`) | `room.cpp`, `spawn.cpp`, wiki `Loader` § Debug options | Steps 3, 4 |
 | F5 debug menu: room jump with entry check, save anywhere, invincibility, inventory edit | `debugmenu.cpp`, wiki `Debug-Menu` | Steps 3, 5 |
 | Addresses already used: `sPlayer* 0xDCBF3C` (`+0x2C` controlled unit, `+0x3C` partner), unit `+0x40` position `float[3]`, `+0x1030` HP, `+0x68C4` flags; `sItem* 0xDCBF44` (bags `+0x20` Rebecca, `+0x60` Billy, items at bag `+4`); `sFlag* 0xDCC014` (`getFlag 0x59B8D0`); `sArrange* 0xDCC010`; `sGameChara* 0xDCC0D0`; `sRoomControl* 0xDCBEB4`; `sSaveManager* 0xDCC018` | `debugmenu.cpp`, `spawn.cpp`, wiki `Loader`, `Executable` | Step 3 snapshot |
@@ -258,7 +258,7 @@ Tasks:
 1. **Channel**: a named pipe `\\.\pipe\biorand-re0-bot`, opened only when `biorand-debug.ini` has `bot=1`. The game
    thread writes one snapshot per frame from the `cRoomPhaseMain::update` hook and from a hook that runs in
    every phase (title, menus, events, door scenes), so the bot always knows what is on screen. Use a binary
-   format with a version and a frame counter, documented in `src/loader/src/bot_format.h` and on the wiki page
+   format with a version and a frame counter, documented in `src/loader/src/enhanced/bot_format.h` and on the wiki page
    `Bot-Channel`.
 2. **Snapshot fields**:
    * frame number, game phase, room phase sub-state, and whether the player is in control
