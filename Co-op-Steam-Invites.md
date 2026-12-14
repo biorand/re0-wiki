@@ -2,7 +2,7 @@
 
 Research for joining a co-op game through a Steam invite ([Co-op](Co-op), [Co-op Network](Co-op-Network)). The host invites a friend; the friend's game either starts with a connect string or gets a join callback; the guest's title menu is locked while the link is up; a host already in a game freezes behind the game's own status box while its game is sent to the guest; a guest already in a game gets a Yes/No box first.
 
-**Status: static analysis only.** Nothing on this page was checked in game. Sources: the Jan 28 2025 `re0hd.exe` (packed SHA-256 `67418c3a…bc14b`, unpacked with Steamless 3.1.0.5, Ghidra 12.2 headless and capstone scripts), the game's `steam_api.dll` (FileVersion `02.19.34.93`), the message archives `nativePC\arc\message\msg_<lang>.arc`, the public Steamworks SDK 1.29 headers (`isteamfriends.h`, `isteammatchmaking.h`, `isteamutils.h`, `steam_api.h` from the [rlabrecque/SteamworksSDK](https://github.com/rlabrecque/SteamworksSDK) mirror) and the Steamworks documentation pages read in Dec 2026. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
+**Status: built (#176, branch `t3/coop-steam-invite`) and tested in game over UDP on one PC.** Sections 1-4 below are the static research it started from; [Implementation](#implementation-176) is what was built and what the game showed. The two-account Steam cases are untested: see the [checklist](#two-account-checklist-untested). Research sources: the Jan 28 2025 `re0hd.exe` (packed SHA-256 `67418c3a…bc14b`, unpacked with Steamless 3.1.0.5, Ghidra 12.2 headless and capstone scripts), the game's `steam_api.dll` (FileVersion `02.19.34.93`), the message archives `nativePC\arc\message\msg_<lang>.arc`, the public Steamworks SDK 1.29 headers (`isteamfriends.h`, `isteammatchmaking.h`, `isteamutils.h`, `steam_api.h` from the [rlabrecque/SteamworksSDK](https://github.com/rlabrecque/SteamworksSDK) mirror) and the Steamworks documentation pages read in Dec 2026. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
 
 ## Summary
 
@@ -17,6 +17,147 @@ Research for joining a co-op game through a Steam invite ([Co-op](Co-op), [Co-op
 | Title menu | Main menu = title state 0x20 (`0x5ED690`). Cursor `+0x288`: 0 Load Game → state 0x23, 1 New Game → state 0x21. Refusing them is a check in the title update hook, which co-op already has. The attract movies start when the 15 s idle timer of state 7 (*Press any key*) runs out (cTimer at `title +0x28C`). Its own pause bit (`title +0x29C` bit `0x4`) stops it. Greying the items out is not solved. |
 | Steam | The DLL matches SDK 1.29: `SteamFriends014`, `SteamMatchMaking009`, `SteamUtils007`. The vtable indices are in the tables below. Call results use the same `CCallbackBase` as callbacks; the game itself does this (`0x7121B0`). **The game registers `GameLobbyJoinRequested_t` (333) and `LobbyDataUpdate_t` (505) itself** (an MT Framework lobby helper). It doesn't register `GameRichPresenceJoinRequested_t` (337) or `GameOverlayActivated_t` (331), and doesn't set rich presence. |
 | Invite-only | **Documented:** `InviteUserToGame(friend, connect)` needs neither a lobby nor the `connect` key, and the friend gets the string on the command line or in callback 337. The `connect` rich presence key enables *Join Game* for **every** friend. A `k_ELobbyTypePrivate` lobby can only be joined by invite. **Not documented:** what makes the friends list's own *Invite to Game* entry appear. *(inferred)* Steam shows it when the inviter is in a lobby (it invites to the lobby) or has `connect` set. Recommendation: no `connect` key; either our own friend picker + `InviteUserToGame`, or a private lobby + `ActivateGameOverlayInviteDialog`. See [Invites](#invites-connect-string-or-lobby). |
+
+## Implementation (#176)
+
+Loader files: `src/coop/invite.h` (pure logic, `coop_invite_test`), `lobby.h/.cpp` (the Steam and local lobby backends, callback 333), `invite_glue.cpp` (boxes, the freeze, going live), with hooks in `sync_glue.cpp` (the title, the join record) and `config.cpp` (the runtime session).
+
+### Setup
+
+A `biorand-coop.ini` without `role=` (and no `--host` / `--join`) turns invites on. A file with only these keys and `name=` leaves the game **single-player until someone joins**: no co-op hook is installed before then, only the multi-instance support and the lobby. A file with `role=` (or the command line) sets up a session the old way, and invites are off.
+
+| Key | Default | |
+|---|---|---|
+| `invites` | `1` | `0`: no lobby; invites are ignored |
+| `lobby` | `steam` | `steam`: a private Steam lobby. `local`: tests on one PC (files in `lobby_dir`, UDP on 127.0.0.1, bot CoopTest 9 stands in for an invite) |
+| `lobby_dir` | `%TEMP%\biorand-coop-lobbies` | `local` only |
+| `lobby_port` | `27350` | `local` only: the UDP port a host listens on |
+
+### Flow
+
+1. **Every player** opens a private lobby of two at start (`CreateLobby(k_ELobbyTypePrivate = 0, 2)`), the inviter's own. It waits for `ISteamUser::BLoggedOn` (checked once a second): an offline client answers `EResult 3` at once. Lobby data: `biorand_coop=1`, `host=<SteamID64>`, `loader=<LoaderVersionText, dll-xxxxxxxx>`, `protocol=7`. The log reads the data back once (`read back: marker 1, host us, loader ours, protocol 7; owner us, members 1 of 2`). Never public or friends-visible.
+2. **Inviting**: Steam's own *Invite to Game* (the friends list, or the overlay; `InviteOpenOverlay` calls `ActivateGameOverlayInviteDialog(lobby)`, not yet on a menu).
+3. **The friend accepts**: with the game closed, Steam starts it with `+connect_lobby <id>` (parsed from `GetCommandLineW` at start); with it running, callback 333 `GameLobbyJoinRequested_t` arrives. The loader registers its own `CallbackBase` for 333 on the game thread and **replaces the game's handler** `0x682680` (bytes `56 8B 74 24 08` checked) with a `jmp`, so the game's MT lobby helper doesn't act on it. The same request twice within 5 s is ignored.
+4. **The guest** enters the lobby (`JoinLobby`, `LobbyEnter_t`, response 1 = ok, 4 = full) and checks the data: the marker, then `loader` equal to its own (else the box *Can't join … your BioRand loader is a different version*, member state `mismatch`, and it leaves; nothing connects), then `protocol`. A guest in its own game first gets the Yes/No (below). Then it sets the member data `biorand_state=joining` and arms the network as guest with `peer_steamid` = the lobby's `host`.
+5. **The host** polls the members every 500 ms. A member in state `joining` arms its network as host; `declined` / `mismatch` / `busy` show a box and nothing starts.
+6. **Going live**: when the connection is up, `GoLiveRuntimeSession` puts in the co-op hooks (`InstallGameHooks`, `EnsureCoopRoomHooks`) and the role is fixed for the rest of the process. A later invite with the same role restarts only the network (seen: a guest whose host quit took a new host's invite).
+
+Member data `biorand_state`: `joining`, `declined`, `mismatch`, `busy`.
+
+### The guest at the title while linked
+
+| What | How | Seen |
+|---|---|---|
+| New Game, Load Game refused | the title update hook (`0x5EBAD0`) sets the state back from `0x21` / `0x23` to `0x20` and plays `0x805` (`0x5EECC0`, `cdecl`) | both refused, logged; New Game works again once the link drops |
+| No attract demo | `title +0x29C \|= 4` (the idle timer's pause bit) while linked in state 7; cleared in **any** state when the link drops (it can drop in the main menu) | timer flags 1 → 5 → 1 |
+| A host in a game | the host sends its record at once (the join freeze below) | — |
+| A host at the title | the guest follows its New Game (the opening by vote, both fresh) or, for a Load Game, the join freeze runs when the host's first room is playable | both seen; Load Game → Continue loaded tr04 on the host and the guest followed |
+| A record that arrives during the logos or a title movie | `StartGuestLoad` waits for title state ≥ 6, pressing Esc through the story's injection every 800 ms | loads ~0.4 s after the record |
+
+Greying the items out wasn't done (no "disabled" animation found).
+
+### The join freeze
+
+Messages (protocol 7): `JoinHold 0x18D`, `JoinReady 0x18E`, `JoinResume 0x18F`, each `JoinSignal { u32 serial (≠ 0), u16 delayMs (≤ 1000), u16 0 }`.
+
+1. The host freezes and sends `JoinHold` just before the save record (the join snapshot and the hard resync both).
+2. The guest loads the record from its title. At its first playable frame it freezes too, waits until its frames have settled (5 frames under 50 ms in a row, at least 400 ms, 3 s at most: the first frames after a load stalled up to 190 ms) and sends `JoinReady` with `delayMs` = half its frame time.
+3. The host sends `JoinResume` and resumes after RTT/2 + `delayMs` (500 ms at most); the guest resumes when `JoinResume` arrives.
+4. Timeouts: host 90 s, guest 20 s after Ready. A disconnect unfreezes at once.
+5. After the resume the host drops asks for its game for 3 s (`SyncSession::HoldSaveRequests`): a guest on its title asks for the host's game as soon as it sees the host's room, and that ask can cross the join record (seen: the guest loaded the host's game a second time; with the fix the ask at `42.188` before the hold at `42.266` was dropped).
+
+The freeze (`FreezeGame` / `UnfreezeGame`):
+
+| What | How |
+|---|---|
+| All units but the dialog | the game-state flags pointer from `0xA885B0(sGameState *0xDCBE9C)` (`sGameState +0x50`): `\|= 0x8000 \| 0x10` (only the bits that weren't set are cleared again), and `setPauseMode` `0x652CE0` on `sGameUnit *0xE2D434` with `(3, 1)` in the same frame |
+| Room scripts, triggers, timers | the two `0x402550` call sites `0x610C1E` and `0x65DC0A` go to a hook that returns true while frozen |
+| The pause menu | its open call `0x600FF0` at `0x6017E1` and `0x601815` is skipped while frozen |
+
+These hooks go in at the first freeze, not at start.
+
+**Seen in game** (bot CoopTest 12 freezes by itself; `AudioPeak` is the process's Windows session meter, `ScreenMotion` diffs two PrintWindow frames):
+
+| | Picture | Sound |
+|---|---|---|
+| In a room (tr07) | stops (Rebecca's idle animation: 0.001-0.003 → 0) | **goes on** (ambient 0.018 frozen vs 0.018 running), as in the game's own inventory pause |
+| During a movie (the opening) | stops | **goes on** (0.11-0.30): the movie's sound isn't a unit, so picture and sound would come apart |
+
+So the host never freezes during a movie (its join record is only sent on playable frames), and the guest's Yes/No only freezes in room phase 1. Play time stops (`sGameState +0x3C` held at 344.143 over 2 s); the players don't move.
+
+**Timing** (one PC, UDP on 127.0.0.1): the host freezes 0.8-0.9 s after the invite. The guest's load is the game's own: ~10 s from the record to the first playable frame (9.4 s from `room load` to `room=`, the same as the host's own Continue). Four joins in a row resumed 15-16 ms apart, the guest first: one `GetTickCount64` tick.
+
+### The guest already in its own game
+
+`openYesNo(0x11, id, defaultNo = 1, 0, 1)`: *Leave your game and join <host>? Progress since your last save will be lost.* While it is open the game is frozen (room phase 1 only). **No**: unfreezes, member state `declined`, the host gets *<name> didn't join*. **Yes**: `SyncGoToTitle`, then the record load and the join freeze as above. Both seen with bot CoopTest 10.
+
+A second invite while connected: *You are already in a co-op game.*, the session isn't touched (seen).
+
+### The boxes and their text
+
+The status box is `sDialog::open(0x11, id, 1, seconds, 0, 1)` (`0x5A77F0`); the text goes into group `0x11` (`hd_saveload`): `sGUIMessage *0xE2DAA4`, its resource for the group at `+0x158 + 0x11*4` (loaded when `+0x1A4 + 0x11*4` ≠ 0), the `char*[]` table at resource `+0x98` (count `+0x88`). The ids rotate through 6-11 and 23-26 (`HARDUMMY` in all eight languages). The dialog text caches (group, id): `uGUIDialog (sDialog +0x20) +0x29C → +0x260 → +0x1A8 = -1` makes it read again. Every language shows the English text (never garbage: an id beyond a table's count isn't used).
+
+A box that can't open yet (`+connect_lobby` is handled at start, before the dialog and group `0x11` exist) waits up to a minute and opens when they do. Seen: *Couldn't join your friend.* over the Capcom logo.
+
+| Box | Text |
+|---|---|
+| Joining (guest, until resumed) | Joining game... |
+| Host joining (until resumed) | <name> is joining... |
+| Question | Leave your game and join <name>? / Progress since your last save will be lost. |
+| Mismatch / host | Can't join <name>: your BioRand loader is a different version. / <name> can't join: their BioRand loader is a different version. |
+| Full | Can't join <name>: someone else has joined already. |
+| Failed | Couldn't join <name>. |
+| Busy | You are already in a co-op game. |
+| Waiting (guest at the title, 6 s after linking) | Joined <name>. Waiting for them to start a game. |
+| Joined (host at the title) | <name> joined. Start or load a game to play together. |
+| Declined | <name> didn't join. |
+| Left | <name> left the game. |
+
+Names are Steam persona names cut to printable ASCII, `<` `>` → `(` `)`, at most 24 characters; without one, "your friend".
+
+### Privacy
+
+SteamIDs are logged as `#xxxx` (an FNV hash), Steam names not at all (`<name>`), in the invite logs, `steam_link` and the endpoint's connect logs. `steam: ready …; our SteamID is #xxxx`: the full id is on the player's own Steam profile page.
+
+### Debug and tests
+
+| | |
+|---|---|
+| Bot `CoopTest` 9 | a join request exactly as callback 333 delivers it: lobby = `i1 \| i2 << 32`, friend = `i3` |
+| 10 | answer the open Yes/No (`i1` 1 Yes, 2 No) |
+| 11 | a New Game at once from an idle title, difficulty `i1` |
+| 12 | the join freeze by itself (`i1` 1 on, 0 off) |
+| `BiorandDebugState` v2 (0x100 bytes) | `+0xE0` invite stage, `+0xE4` runtime session (0 none, 1 armed, 2 live), `+0xE8` frozen, `+0xEC` freeze serial, `+0xF0` u64 own lobby, `+0xF8` invites on, `+0xFC` box; `re0-inspect coop` shows them |
+| `lobby=local` | lobby `lobby-<id>.ini` (data, `pid`) and members `lobby-<id>-member-<id>.ini` in `lobby_dir`; a dead pid's files are ignored; lobby id `0x0186000000000000 \| pid`, self id `0x0110000100000000 \| pid` |
+| `tools/coop-test.ps1` | `Set-InviteInis` / `Restore-InviteInis`, `Start-Dormant`, `Invite`, `Answer`, `InviteState`, `Solo-NewGame2`, `TitlePick`, `Title-Continue`, `TitleTimer`, `Rejoin-B`, `JoinSkew`, `AudioPeak`, `ScreenMotion`, `TestFreeze` |
+
+Cycle times: mid-game join 51.5 s → 33.7 s (a New Game by CoopTest 11 instead of the menu keys); both players in their own games 32 s → 20 s (`Solo-NewGame2`); another join with the host playing on 19 s (`Rejoin-B`).
+
+### One-account Steam check
+
+The test instance started Steam (`Steam is up (app 339340, overlay enabled …)`) but Steam reported **not logged on** in that process, and `CreateLobby` failed with `EResult 3` both times; the lobby now waits for the logon. So the lobby's creation and read-back on Steam's servers are untested. A cold start with `+connect_lobby <a made-up id>` parsed it (`#d9ac`), tried to enter (`response 5`) and showed *Couldn't join your friend.* once the dialog existed.
+
+### Two-account checklist (untested)
+
+Two Steam accounts that are friends, both with this loader and a `biorand-coop.ini` holding only `[coop]` (or nothing but invite keys). Check each log for `invite:` lines.
+
+1. Both start: each log shows `our private lobby #xxxx is open: data 4/4 set; read back: marker 1, host us, loader ours, protocol 7; owner us, members 1 of 2`.
+2. Host: Shift+Tab → Friends → the friend → *Invite to Game*. Does the entry exist with only a private lobby? Does the friend get the invite?
+3. **Friend's game closed**: accept. Does Steam start RE0 with `+connect_lobby` (log: `started by an accepted invite`), and does a launch-options warning appear? The friend should see *Joining game...*, then follow the host.
+4. **Friend at the title**: accept. Live at once; New Game / Load Game refused with the fail sound; no attract demo; the host's New Game or Load Game is followed.
+5. **Friend in a game**: accept. The Yes/No; No → the host sees *<name> didn't join*; invite again, Yes → the friend's game goes to the title and loads the host's; both resume together.
+6. **A second invite while connected**: the friend sees *You are already in a co-op game.*; the game goes on.
+7. **Loader mismatch**: one player with another loader build. The guest sees *Can't join … different version*, the host *… can't join …*; nothing connects.
+8. Either quits: the other sees *<name> left the game.*; at the title New Game works again.
+9. Privacy: no SteamID or name in either log (only `#xxxx` and `<name>`).
+
+### Known limits
+
+* Once live, the role is fixed until the game restarts; the co-op hooks stay after a disconnect (as with an ini session).
+* The menu items aren't greyed out.
+* The sound goes on during the freeze (as in the inventory).
+* The guest's load is the game's own ~10 s, during which the host is frozen.
+* Not tested: Steam's *Invite to Game* for a private lobby, the overlay invite dialog, two accounts, languages other than English.
 
 ## 1. The status box (`sDialog` / `uGUIDialog`)
 
@@ -273,6 +414,8 @@ ISteamFriends calls in the exe: `GetFriendPersonaName` (`0x711E0F`, MT network),
 * Either way, put the loader hash in the connect string or the lobby data, so a mismatched guest is refused before it connects (the handshake checks it again).
 
 ## Open questions (need the game)
+
+Answered in game (see [Implementation](#implementation-176)): the box draws during gameplay (also while flag `0x8000` is set) and over the logos; under the freeze the picture, the players and play time stop, the sound goes on, and a movie keeps its sound. Still open:
 
 * Does a type-1 box opened during gameplay (room phase 1) draw above the HUD and fade, and does it animate while flag `0x8000` is set?
 * Under flag `0x8000` + the room-control stop + flag `0x10`: do BGM, sound effects, effects and the camera stop? Does anything still advance (the game timer shown in the results, the enemies' AI timers)?

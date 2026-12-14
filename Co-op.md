@@ -41,7 +41,7 @@ re0hd.exe --join 192.168.0.4:27350          (guest: the host's address; :port is
 ```
 
 `--host`/`--join` turn co-op on without `biorand-coop.ini`, and `--join` binds `0.0.0.0`. A value can also follow `=` (`--join=192.168.0.4`). If the file is there too, the switches come after its keys, so they win (role, peer, bind, port, name) and its other keys still apply. Without the switches (and without the file) the game is single-player as usual. The log shows `coop: command line: [coop] role=... (after biorand-coop.ini...)`. Checked on one PC: two instances connected with only the switches, and with the switches overriding an ini's port (`coop` f149ea1, `CoopArgsToIni` in `config.h`).
-**Steam instead of UDP** (not tested yet): add `transport=steam` to both files. On the guest, also add `peer_steamid=<the host's SteamID64>`. The host's log shows its own id as `steam: ready (...); our SteamID is ...`. The host may leave `peer_steamid` out and then accepts the first caller. `steam_api=auto|messages|p2p` and `steam_channel=` are on [[Co-op Network#steam-transport]]. Steam relays the packets, so no port forwarding is needed. Lobbies and invites aren't implemented.
+**Steam instead of UDP** (not tested yet): add `transport=steam` to both files. On the guest, also add `peer_steamid=<the host's SteamID64>`. The log shows only a short tag of the id (`steam: ready (...); our SteamID is #xxxx`, #176); the full SteamID64 is on the player's own Steam profile page. The host may leave `peer_steamid` out and then accepts the first caller. `steam_api=auto|messages|p2p` and `steam_channel=` are on [[Co-op Network#steam-transport]]. Steam relays the packets, so no port forwarding is needed. **Steam invites** replace all of this for most players: a `biorand-coop.ini` without `role=` keeps the game single-player until a friend accepts an invite ([Co-op Steam Invites](Co-op-Steam-Invites#implementation-176), #176).
 
 **Playing.**
 
@@ -625,7 +625,9 @@ How it was checked: `coop_steam_probe.exe` (source `src/loader/tools/coop_steam_
 
 The co-op Steam transport built on this: [[Co-op-Network#steam-transport]].
 
-### Lobby and invites (design, not implemented)
+### Lobby and invites (built in #176)
+
+**Built:** a private lobby per player, Steam's *Invite to Game*, callback 333 / `+connect_lobby`, the loader check, the guest's title lock, the join freeze and the Yes/No for a guest in its own game. What was built, the addresses, what the game showed and the two-account checklist are on [Co-op Steam Invites](Co-op-Steam-Invites#implementation-176). The design notes below are the earlier plan (the lobby became private, not friends-only).
 
 The Steam invite research for this (the native status box, freezing both games, locking the title menu, the `ISteamFriends014`/`ISteamMatchmaking009`/`ISteamUtils007` vtables, and `connect` versus a lobby) is on [Co-op Steam Invites](Co-op-Steam-Invites). It answers the risk below: the game **does** register `GameLobbyJoinRequested_t` (333) and `LobbyDataUpdate_t` (505) itself (`0x682240`).
 

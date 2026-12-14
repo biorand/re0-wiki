@@ -758,3 +758,22 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x5037F1` | The `startGameOver` call when the player's death animation ends (in game: 4 s after the killing bite) |
 | sGameState `+0x50` bit `0x8000` | Written by hand: pause mode 3 on (mask `0x8`), everything frozen, no menu shown (it is the system-error state of `0x4021E0`, not the pause menu) |
 | `dinput8.dll` `BiorandDebugState` `+0x38` / `+0x3C` | M16: menu state (0 none, 1 paused, 2 running, 3 closing) / enemy inbox size |
+
+### Co-op #176 (Steam invites), checked in game (Jan 28 2025)
+
+Details: [Co-op Steam Invites](Co-op-Steam-Invites#implementation-176).
+
+| Address | What |
+|---|---|
+| `0x682680` | The game's `GameLobbyJoinRequested_t` (333) handler (MT lobby helper). Starts `56 8B 74 24 08`; the loader replaces it with a `jmp` and registers its own 333 callback |
+| `0x5A77F0` / `0x5A78F0` / `0x5A7130` / `0x5A74D0` on `sDialog *0xDCBEA0` | Open (type 1 = status box), openYesNo, close, result (0 waiting, 1 Yes, 2 No). Draws in game, under game-state flag `0x8000`, and over the logos |
+| `sDialog +0x20` (uGUIDialog) `+0x280` / `+0x290` / `+0x294` | open, message group, message id; `+0x29C → +0x260 → +0x1A8` the text's cached id (-1 = read again) |
+| `sGUIMessage *0xE2DAA4` `+0x158 + g*4` / `+0x1A4 + g*4` | group `g`'s rGUIMessage (table `+0x98`, count `+0x88`) / its reference count (0 = not loaded). Group `0x11` ids 6-11, 23-26 are free |
+| `0xA885B0` (`sGameState *0xDCBE9C`) | game-state flags pointer (`+0x50`): `0x8000` the full freeze, `0x10` play time stops. Under them the picture, players and play time stop; sound and a playing movie's sound go on |
+| `0x652CE0` on `sGameUnit *0xE2D434` | `setPauseMode(mode, on)`; `(3, 1)` freezes in the same frame |
+| `0x402550` at `0x610C1E`, `0x65DC0A` | "is busy" checks of `sRoomControl::move` and the up-cut timer (patched to true while frozen) |
+| `0x600FF0` at `0x6017E1`, `0x601815` | `sGamePause` opens the pause menu (skipped while frozen) |
+| `0x5EECC0` | play a system sound (`cdecl`, id); `0x805` the fail sound |
+| `title +0x29C` | the idle timer's flags (1 running, 2 expired, 4 paused): 4 keeps the attract demo off |
+| title states `0x24` / `0x25` | Load Game: `0x25` = Continue / Restart / Back (Continue highlighted on entry, `+0x2A0` = 0); Continue loads the profile's latest save at once |
+| title states `0x08..0x10`, `0x1F` | the save notice (Enter), "Load successful" (Enter opens the main menu) |
