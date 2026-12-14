@@ -38,7 +38,7 @@ A `biorand-coop.ini` without `role=` (and no `--host` / `--join`) turns invites 
 
 ### Flow
 
-1. **Every player** opens a private lobby of two at start (`CreateLobby(k_ELobbyTypePrivate = 0, 2)`), the inviter's own. It waits for `ISteamUser::BLoggedOn` (checked once a second): an offline client answers `EResult 3` at once. Lobby data: `biorand_coop=1`, `host=<SteamID64>`, `loader=<LoaderVersionText, dll-xxxxxxxx>`, `protocol=7`. The log reads the data back once (`read back: marker 1, host us, loader ours, protocol 8; owner us, members 1 of 2`). Never public or friends-visible.
+1. **Every player** opens a private lobby of two at start (`CreateLobby(k_ELobbyTypePrivate = 0, 2)`), the inviter's own. It waits for `ISteamUser::BLoggedOn` (checked once a second): an offline client answers `EResult 3` at once. Lobby data: `biorand_coop=1`, `host=<SteamID64>`, `loader=<LoaderVersionText, dll-xxxxxxxx>`, `protocol=8` (M19; 7 before). The log reads the data back once (`read back: marker 1, host us, loader ours, protocol 8; owner us, members 1 of 2`). Never public or friends-visible.
 2. **Inviting**: the friends list's *Invite to Play* (our rich presence `connect_private`), or Steam's invite dialog (F6 / the F5 menu). See [Inviting](#inviting-the-friends-list-and-the-invite-dialog).
 3. **The friend accepts**: with the game closed, Steam starts it with `+connect_lobby <id>` (parsed from `GetCommandLineW` at start; *Invite to Play* puts our `connect_private` string, the same text, on the command line); with it running, callback 333 `GameLobbyJoinRequested_t` (a lobby invite) or 337 `GameRichPresenceJoinRequested_t` (*Invite to Play*: its connect string goes through the same parser) arrives. The loader registers its own `CallbackBase` for 333 on the game thread and **replaces the game's handler** `0x682680` (bytes `56 8B 74 24 08` checked) with a `jmp`, so the game's MT lobby helper doesn't act on it. The same request twice within 5 s is ignored.
 4. **The guest** enters the lobby (`JoinLobby`, `LobbyEnter_t`, response 1 = ok, 4 = full; any other answer, such as 3 *not allowed* for a private lobby without a lobby invite, starts the [knock](#the-knock-a-private-lobby-needs-a-lobby-invite)) and checks the data: the marker, then `loader` equal to its own (else the box *Can't join … your BioRand loader is a different version*, member state `mismatch`, and it leaves; nothing connects), then `protocol`. A guest in its own game first gets the Yes/No (below). Then it sets the member data `biorand_state=joining` and arms the network as guest with `peer_steamid` = the lobby's `host`.
@@ -114,7 +114,7 @@ Greying the items out wasn't done (no "disabled" animation found).
 
 ### The join freeze
 
-Messages (protocol 7): `JoinHold 0x18D`, `JoinReady 0x18E`, `JoinResume 0x18F`, each `JoinSignal { u32 serial (≠ 0), u16 delayMs (≤ 1000), u16 0 }`.
+Messages (protocol 7, still in 8): `JoinHold 0x18D`, `JoinReady 0x18E`, `JoinResume 0x18F`, each `JoinSignal { u32 serial (≠ 0), u16 delayMs (≤ 1000), u16 0 }`.
 
 1. The host freezes and sends `JoinHold` just before the save record (the join snapshot and the hard resync both).
 2. The guest loads the record from its title. At its first playable frame it freezes too, waits until its frames have settled (5 frames under 50 ms in a row, at least 400 ms, 3 s at most: the first frames after a load stalled up to 190 ms) and sends `JoinReady` with `delayMs` = half its frame time.
