@@ -14,7 +14,7 @@ Everything in the bot channel is strictly **off by default**:
   - No extra runtime hooks (`0x610C99` room transition entry capture, `0xCE4600` `sGameKeyboard::move`, DirectInput `Acquire`/`Poll`) or background keep-alive writes (`sApp+0x20`) are installed.
   - Normal loader features and the `F5` [[Debug Menu]] continue working unchanged.
 - `ModBuilder` (`AddFile`, `BuildFiles`, `ModBuilder.IsDebugIni`) refuses any file named `enhanced-debug.ini` (any folder, any case, trailing dots or spaces), so seed zips never carry it either.
-- `bot_pipe=<name>` (1–63 characters from `A-Z a-z 0-9 . _ -`) changes the pipe name from `re0-enhanced-bot` to `\\.\pipe\<name>`, so several game instances on one PC each have a channel ([[Workflow#two-instances-co-op]]). An invalid name keeps the default. The harness reads it with `Use-Re0Instance`.
+- `bot_pipe=<name>` (co-op branches only; `staging` logs `unknown option 'bot_pipe'` and keeps the default) (1–63 characters from `A-Z a-z 0-9 . _ -`) changes the pipe name from `re0-enhanced-bot` to `\\.\pipe\<name>`, so several game instances on one PC each have a channel ([[Workflow#two-instances-co-op]]). An invalid name keeps the default. The harness reads it with `Use-Re0Instance`.
 - Optional game-speed multiplier (`bot_speed=1` or floating-point `0.25`–`8.0`) also defaults to **off** (`1.0x`), and `SetSpeedMultiplier` requests are rejected unless `bot_speed` is enabled in `enhanced-debug.ini`.
 
 ## Wire Protocol (`RBOT` v1)
@@ -137,6 +137,13 @@ Pick **Control Type: Original** in Game Setup (`boot-new-game.ps1 -TankControls`
 
 Before #127, `LoadSlot` called `0x00613CC0` (op 4, a copy-save that overwrites slot N with slot `[+0x24]`) and mode 2 (New Game from a clear save), so it started a new game and could overwrite a save (#95).
 
+## AudioTest and SaveGame (19, 20)
+
+Since 15 Dec 2026 (`t3/enhanced-options-audio`). Kinds 17 and 18 stay with NewGame and SkipMovie (#171).
+
+* **19 `AudioTest`**: answered on the pipe thread, the ack's message is the sound output's state. `i0 = 0` reports, `1` makes the output again on Windows' default device (as a device change would), `2` on XAudio2 device `i1` (0–63). Message: `on dev 0/1 rebinds 1 fail 0 src 1/1 cyc y`. See [[Audio]].
+* **20 `SaveGame`**: the debug menu's Save game (save screen, no Ink Ribbon). Checked on the pipe thread first: `Rejected` with the reason as the message (`not in a game`, `game over`, `during a door or room change`, `during an event`, ...), else queued and run at the next playable frame (checked again there). See [[Debug Menu#save-game-refusals]].
+
 ## Title Screen, NewGame and SkipMovie (#171)
 
 [#171](https://github.com/biorand/re0/issues/171) lets a client boot to the first room without reading the screen: the snapshot reports the title screen state, `NewGame` starts a game from the title main menu, and `SkipMovie` skips the logos, the title movie and in-game movies. Everything below comes from static analysis of the Jan 28 2025 exe (decrypted SteamStub `.text`); none of it has been run in the game yet.
@@ -148,7 +155,7 @@ The title area `aTitle` (vtable `0xCB5DA0`) builds its GUI in its init (vtable `
 | Field | Offset | Evidence |
 |---|---|---|
 | state (`0..0x3A`) | `+0x27C` | uGUITitle vtable `+0x20` (`0x005EBAD0`) dispatches on it at `0x005EBB2B`: `jmp [eax*4+0x005EBD18]`. The constructor sets `4`, `6` if byte `0xDCC130 == 1`, `0x1F` if byte `0xDCC131 == 1`. |
-| main menu cursor | `+0x288` | State `0x20` handler (`0x005ED690`) switches on it at `0x005ED8A0`: `0` New Game → `0x21`, `1` Load Game → `0x23`, `2` Options → `0x26`, `3` Extras → `0x29`, `4` Exit → `0x2B`. |
+| main menu cursor | `+0x288` | State `0x20` handler (`0x005ED690`) switches on it at `0x005ED8A0` through the table `0x005ED8FC`: **`0` Load Game → `0x23`, `1` New Game → `0x21`**, `2` Options → `0x26`, `3` Extras → `0x29`, `4` Exit → `0x2B` (corrected 15 Dec 2026: this row said 0 New Game, 1 Load Game; checked in game, Enter on cursor 0 goes to `0x23`). The value lags a key tap by several frames; writing `+0x288` and then pressing Enter is reliable. |
 | difficulty cursor | `+0x2A0` | State `0x22` handler (`0x005EC810`) reads it at `0x005EC9BA`: `0` Easy, `1` Normal, `2` Hard. |
 | Start Game / Quit list | `+0x300` | State `0x07` handler (`0x005ECEC0`): `mov ecx,[edi+0x300]; call 0x0087D640` at `0x005ECF62`. `0x0087D640` returns `**(*(list+0xEC)+0x94)`, the selected item id. Up/Down toggle it between `0xF4245` and `0xF4246` (`0x005ECF73..0x005ECF84`). Confirm (`0x005ED00F`) goes on for `0xF4245` = **Start Game** and calls sMain quit `0x00759460` otherwise, so `0xF4246` = **Quit**. |
 

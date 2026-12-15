@@ -59,10 +59,31 @@ Verified on a new game on Normal with vanilla data, using the harness:
 | Action | Implementation |
 |--------|----------------|
 | Room jump | `RequestRoomWarp` in `room.cpp`, shared with `warp=` / `warp_list`. It refuses a room that can't be loaded and checks the entry (see [Entry points](#entry-points-71)), then calls `sDoorLoad::request` (`0x552AE0`) with door model 0. |
-| Save game | `*(uint8_t*)(*(char**)0xDCC018 + 0x28) = savePoint` (sSaveManager), then `0x610E00(*(void**)0xDCBEB4, 6)` (request room phase 6, Save). This is what the typewriter opcode `0x57A9D0` does after its Ink Ribbon prompt. The save point is the room's own typewriter id if it has one ([[Room IDs]] § Typewriters), else one per stage: `tr` 1, `sh` 2, `dm` 4, `ch` 5, `bt` 8, `pl` 9. It is used as the slot's location name. Loading the save returns to the room and position where it was made. |
+| Save game | `game::save::sSaveManager::m_instance->mSavePoint = savePoint` (`*0xDCC018 + 0x28`), then `game::room::sRoomControl::m_instance->pushPhase(6)` (`0x610E00`, room phase 6, Save). This is what the typewriter opcode `0x57A9D0` does after its Ink Ribbon prompt. Refused, with the reason in the status line and the log, when saving makes no sense ([below](#save-game-refusals)). The save point is the room's own typewriter id if it has one ([[Room IDs]] § Typewriters), else one per stage: `tr` 1, `sh` 2, `dm` 4, `ch` 5, `bt` 8, `pl` 9. It is used as the slot's location name. Loading the save returns to the room and position where it was made. |
 | Invincibility | Each playable frame, `0x512E90(unit, 0x4000)` on `sPlayer+0x2C` and `+0x3C`; when turned off, `0x512050(unit, 0x4000)` once. **The `0x4000` flag alone does not stop damage**: zombie bites took HP to 0 with it set. So, while the menu is installed, the two HP writers are replaced with copies that skip an invincible player (see below). |
 | Inventory edit | Writes the slot (`id`, `count`) directly. A two-slot item (ids from the table at `0xCE20C8`) needs an even slot index (slot 1, 3 or 5) with the next slot free, and gets filler `180` there. Removing the main slot or its filler clears both. |
 | Add item | `int __thiscall 0x4DB4C0(bag*, id, count)` returns the slot or −1. It may reorder the bag to fit two-slot items. Bags are `sItem` (`*0xDCBF44`) `+0x20` (Rebecca) and `+0x60` (Billy); the items are at bag `+4`. |
+
+### Save game refusals
+
+Since 15 Dec 2026 (`t3/enhanced-options-audio`) Save game checks the game first, when the row is chosen and again when the save runs (`SaveRefusal` in `debugmenu.cpp`), and says why not instead of waiting: before, from the title it waited for a playable room for ever, and chosen during a door or an event it opened later, in another room.
+
+| Status line `Save not possible: ...` | When |
+|---|---|
+| `not in a game` | the first of `aGame`, `aInGameStart`, `aTitle` from the top of the `mt::sArea` stack isn't `aGame` (two system areas sit above `aGame` in game), or no room |
+| `game over` | room phase 14 (Dead), current or pending, or the controlled player at 0 HP |
+| `during a door or room change` | phase 4 (DoorLoad) or 9 (Change) |
+| `during an event` | phase 7 (UpCut), 10 (EventDemo), 12 (Movie), 13 (Event) |
+| `the save screen is already open` | phase 6 |
+| `close the inventory or map first` | phase 5 or 11 |
+| `the room is not playable` | another phase, or a phase change pending |
+| `a save or load is running` | `cSaveManager` op or step not 0 |
+
+A save that waits more than 3 s for a playable room (a message, the menu closing) is dropped: `Save cancelled: ...`. Not caught: a scripted scene that plays in the main phase (no phase of its own), as on arrival in some rooms ([[Bot Channel]] § Reliability).
+
+The bot's debug action **20 `SaveGame`** runs the same: refused at once with the reason in the ack (`Rejected`), else the save screen opens at the next playable frame.
+
+**Checked in game** (15 Dec 2026, bot-driven): on the title and through a new game's opening `not in a game`; in `tr07` the save screen opened (`Opened the save screen in room 7 (save point 1)`) and saved to the empty slot 1 (op 3, slot 0) with no Ink Ribbon; during a warp's door `during a door or room change`; at 0 HP `game over`. A real game over (phase 14) and an event phase were not reached in that test.
 
 ### Player HP
 

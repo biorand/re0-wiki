@@ -401,9 +401,25 @@ Statically verified in the unpacked Jan 28 2025 Steam `re0hd.exe` (image base `0
 | `0x00DCC018` | `sSaveManager*` | `+0x20 cSaveManager*` (`+0x04 op`, `+0x08 busy`, `+0x0C result`, `+0x10 slot`, `+0x14 arg`, `+0xC8 + n*0x1C850` slot records ×20: `+0x04` savePoint, `0x0C` = clear save; `+0x08` = `sGameState+0x60`), `+0x24 i32` current slot (set by a successful save or load), `+0x28 u8 savePoint`. `getResult = 0x00613C10`, `isBusy = 0x00613C30`, **`requestLoad(slot) = 0x00613C40`** (op 5, `ret 4`, one argument; handler `0x00612E30`), `update = 0x00613C50` (op dispatch `0x006133D0`: 1 `0x00612AD0`, 2 `0x00612C40`, 3/4 `0x00613080`, 5 `0x00612E30`, 6 `0x00612D20`), `applySlot([+0x24]) = 0x00613C90`, `requestSave(slot, 0) = 0x00613CB0` (op 3, `ret 8`), `requestCopySave(dst, 0) = 0x00613CC0` (op 4, `ret 8`: copies slot `[+0x24]` over `dst` and **writes** the file; used by the save screen when `sGameState+0x5C == 1`; it does not load). Slot `0x15` = whole file. |
 | `0x00DCBE9C` | `sGameState*` | `+0x74` start mode: `setMode = 0x00A891F0` (`ret 4`). `aInGameStart` (`0x00405140`) runs 0 new game (`0x004057A0`), 1 load (`0x00405460`), 2 New Game from a clear save (`0x00406430`), 3 Leech Hunter (`0x00406180`). The title sets 1 for Load Game (`0x005ECAFA`) after `0x0059D530(record[+0x08] != 0)`, which restores the `+0x60` flag, then `sArea::changeArea(0x00DCBFE4)`. `+0x5C` = save screen copy mode. |
 
+Options save (Jan 28 2025): `uGUIOptionTop::move` (`0x005C7C30`, states at `0x005C805C`) state 4 shows "Saving" (`0x005A77F0(0x11, 5, …)`) and calls `requestSave(0x15, 0)` at `0x005C7E42`; state 5 shows message `0x11/0x0E` (saved) or `0x11/0x11` (failed) and nothing is rolled back. `data0.bin` is written with `ISteamRemoteStorage012::FileWrite` at `0x008B3AA1`; on failure `0x008B3AAE` sets the result to 9 when `IsCloudEnabledForApp` (`+0x4C`) else 2. Steam's limits for app 339340 (SteamDB UFS): 3,000,000 bytes, 1 file; the vanilla file is 2,337,008 bytes. See [[Options Menu#where-the-game-keeps-its-options-dec-2026-issue-options-not-kept--failed-to-save]].
+
 Save/load screen (Jan 28 2025): dispatch `0x005D2A70`, load page `0x005D3520`, load worker `0x005D18F0` (calls `0x00613C40`), save worker `0x005D1D00` (calls `0x00613CB0`, or `0x00613CC0` when `sGameState+0x5C == 1`), confirm menu `0x005D36F0` (result `+0x3C8`: 3 load, 4 clear-save New Game, 5 Leech Hunter), read by the title in `0x005ECA90`. Until [#127](https://github.com/biorand/re0/pull/127) the bot channel's `LoadSlot` called `0x00613CC0` and mode 2, which is why it started a new game (#95).
 
 See [[Bot Channel]] for pipe protocol and client details, and [[References]] for links.
+
+### config.ini, sApp and sound (Jan 28 2025, static, 15 Dec 2026)
+
+| Address | What |
+|---|---|
+| `0x007559E0` | `sApp::run` (from `WinMain` `0x00401F32`): the message loop (`PeekMessage`, `SteamAPI_RunCallbacks` `0x00755A51`, `0x00757420`) until `WM_QUIT`; then writes `config.ini` (`0x00756A40` at `0x00755A6C`) and later `SteamAPI_Shutdown` (`0x00755B05`) |
+| `0x00755D40` | The game thread (created at `0x00756356`): `sApp::loadItem(0xFFFF)` (`0x00756850`), writes `config.ini` once (`0x00756A40` at `0x00755D76`), then the frame loop; with `sApp+0x20 == 0 && +0x2551 == 0` it only sleeps (`0x00755DA3`) |
+| `0x00756A40` | Writes every `sApp` item to `config.ini` by section (table `0x00D1DEE8`: `{char* name, u32 mask}` ×8: GAME 1, GRAPHICS 2, DISPLAY 8, ETC 0x10, DEVELOP 0x20, SOUNDS 4, CPU 0x40, JOYPAD 0x80) |
+| `0x00DC1FA0` | The `config.ini` `MtRegistry` (path at `+4` = `0x00DC1FA4`, `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini`): `getString` `0x00681F40`, read with fallback `0x00681D00` (`GetPrivateProfileStringA` IAT `0x00CB11D4`), `setString` `0x006821B0` / `0x00682210` (`WritePrivateProfileStringA` IAT `0x00CB11D8`), skipping the keys listed at `+0x10C` |
+| `0x00759460` | `sMain::exit`: `SendMessageA(hwnd, WM_DESTROY)` (Quit Game): a clean exit |
+| `0x007E5F50` | `sSound::NativeSystemXAudio2` engine start: XAudio2 **2.7** through `CoCreateInstance` (IAT `0x00CB1424`), mastering voice on device 0. See [[Audio]] |
+| `0x007E5D80` | Its submix voices (reverb, stages 1 and 2) |
+
+Test PCs: with the display off (no vblank) `VSYNC=ON` held a windowed, unfocused game at about 8 frames per second, and movies decode at about 6; `VSYNC=OFF` in `config.ini` gave 60 again (put the file back afterwards). Suspending the game's threads to sample them can deadlock the render handshake (`sRender` events `+0xD0` / `+0xD4`, `0x00723060` and `0x007202EA`): don't.
 
 ## Co-op addresses by loader class (Jan 28 2025)
 

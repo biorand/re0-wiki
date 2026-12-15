@@ -69,6 +69,7 @@ The loader's own settings ([#138](https://github.com/biorand/re0/issues/138), [#
 | Door skip | `DoorSkip` | [[Door Skip]] |
 | Skip intro video | `SkipIntro` | [[Title Screen]] |
 | Disable demos | `DisableDemos` | [[Title Screen]] |
+| Follow default audio device | `FollowAudioDevice` (on by default) | [[Audio]] |
 
 Each setting has an `available` check (its hooks are in); the page shows only those, in this order, and the entry is only added when there is at least one.
 
@@ -111,6 +112,19 @@ DisableDemos=OFF
 
 The game builds that path with `SHGetFolderPathA(CSIDL_LOCAL_APPDATA)` (kept at `0xDC1FA4`) and reads and writes the file one key at a time (`GetPrivateProfileStringA` / `WritePrivateProfileStringA`), so it keeps a section it doesn't know: checked by changing Shadow Quality on the Video page and leaving the game, after which `[ENHANCED]` was still there. The loader reads the section at startup and writes it when the Enhanced page closes.
 
+### Where the game keeps its options (Dec 2026, issue: options not kept / "failed to save")
+
+Two places, written at different times:
+
+* **`config.ini`** (`[GRAPHICS]`, `[DISPLAY]` with the resolution, `[JOYPAD]` with the key bindings `KC_*`, `[Window]`): the `sApp` items (section table `0xD1DEE8`: GAME, GRAPHICS, DISPLAY, ETC, DEVELOP, SOUNDS, CPU, JOYPAD), through the `MtRegistry` at `0xDC1FA0` (path at `+4` = `0xDC1FA4`; `getString` `0x681F40`, read with a fallback `0x681D00`, `setString` `0x6821B0` / `0x682210`, which skip the keys of two override lists at `+0x10C` / `+0x110`). The whole set is written by `0x756A40` **twice only: when the game thread starts** (`0x755D40`, after `sApp::loadItem` `0x756850`, call at `0x755D76`) **and when the game closes** (`sApp::run` `0x7559E0`, after its message loop sees `WM_QUIT`, call at `0x755A6C`, before `SteamAPI_Shutdown` at `0x755B05`). A Video page or Controls page change is applied in memory; it only reaches the file at a clean exit (window closed, or Quit Game: `sMain::exit` `0x759460` sends `WM_DESTROY`). A crash or a killed process loses it.
+* **`data0.bin`** (the profile's options with the 20 save slots, through `ISteamRemoteStorage`): leaving the Options list with changed options runs `uGUIOptionTop::move` state 4 (`0x5C7E00`): a "Saving" box (`0x5A77F0(0x11, 5, …)`), then **`sSaveManager::save(0x15, 0)`** (`0x613CB0` at `0x5C7E42`; op 3 on slot `0x15`, which writes the whole file). State 5 (`0x5C7E56`) waits for it, then shows message **`0x11/0x0E`** after a success or **`0x11/0x11` ("Failed to save")** after a failure (`0x613C10` result ≠ 0), and goes on. Nothing is rolled back on a failure: the options stay in memory until the game closes and are gone at the next start. A failed `FileWrite` (`0x8B3AA1`) gives result 9 when `IsCloudEnabledForApp` (`ISteamRemoteStorage012` `+0x4C`), else 2.
+
+Checked with the loader (`staging`, 15 Dec 2026) from the title: Video → resolution 1280×720 → 1280×768, confirm, close: `config.ini` had `Resolution=1280x768` after closing the window. Audio page change, close: op 3 on slot `0x15` ran and message `0x11/0x0E` showed (saved). The loader's `[ENHANCED]` writes (`WritePrivateProfileStringW`, only the `[ENHANCED]` keys) and its file hooks (reads only; writes are never redirected, and `ISteamRemoteStorage` doesn't go through them) don't touch either.
+
+**The cause found: the co-op guest.** On the co-op branch the guest refused every write of the save file, the options save too ([[Co-op]], save guard), so the guest got "Failed to save" (`0x11/0x11`) and lost its `data0.bin` options at every restart. Reproduced with a guest instance (`--join 127.0.0.1`): `coop: sync: save op 3 (slot 21) refused`. Fixed on `t3/enhanced-options-audio-coop`: the options save (op 3, slot `0x15`) goes through on the guest (`--join <this PC's LAN address>`: `coop: sync: the options are saved on the guest`, message `0x11/0x0E`, `data0.bin` written), except when both instances share one `data0.bin` (UDP to the loopback) or a join load borrows a slot. Resolution and key bindings (`config.ini`) were not affected by the guard; they need a clean exit, as without the loader.
+
 ### Checked in game (Windows, December 2026)
 
 From the title and in game: the entry, its help line, the page with its title, Door skip changed with left/right and kept by Confirm or Cancel, the setting read back after a restart, and the real Video page (labels, values, help, title) unchanged afterwards.
+
+15 Dec 2026 (bot-driven, from the title): the fourth row, Follow default audio device, flipped with Left and Confirm: `options: FollowAudioDevice=OFF`, `options: saved to [ENHANCED] in ...\config.ini`; the key was still there after the game closed, and the next start read it (`options: FollowAudioDevice=OFF`). Turned back On the same way.
