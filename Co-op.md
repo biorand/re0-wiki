@@ -1234,6 +1234,8 @@ shared_death=0
 
 Source: `src/loader/src/enhanced/coop/config.h` (keys), `coop.cpp` (game side).
 
+**Code layout** (since 15 Dec 2026, branch `t3/coop-layout`): `coop.cpp` and the glue (`sync_glue.cpp`, `enemy_glue.cpp`, `story_glue.cpp`, `invite_glue.cpp`) read the game's objects through named fields and call it through the typed wrappers of `game/` and `mt/` (`::game::sPlayer::instance->mpPartner`, `unit->setCollision(1)`, `::game::sTrigger::instance->running(room, index)`), as [[Loader Code Layout]] describes. The addresses moved to the class headers ([[Executable#co-op-addresses-by-loader-class-jan-28-2025]]). Only the hook sites, vtable slots and patch bytes stay in `coop/`. The behaviour is unchanged.
+
 ### M1: networked puppets
 
 Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch `t3/coop-m1-networked-puppets`): A = host playing Rebecca, B = guest playing Billy, both loaded from the same save (slot 5 *Rebecca/09/Hall*, `sh00`) through the menus (`boot-new-game.ps1 -Instance A -LoadSlot 5`), driven with the bot channel. Each ini had only `role=` (+ `peer=127.0.0.1`, `name=`).

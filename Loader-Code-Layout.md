@@ -65,5 +65,15 @@ A field has a `///< +0x27C, ...` comment. The addresses are for the Jan 28 2025 
 |---|---|
 | `title.cpp` (Skip intro video, Disable demos) | `game::uGUITitle`, `game::sFade`, `game::uGUIFade`, `mt::cTimer` |
 | `doorskip.cpp` ([[Door Skip]]) | `game::sDoorLoad`, `game::sGamePad`, `game::cPlayerPad` |
+| `coop/` ([[Co-op]], branch `t3/coop-layout`, 15 Dec 2026) | flags: `game::sFlag`, `mt::sSound`; bags and floor items: `game::sItem` (`Bag`), `sItemPut`, `uItem`, `sGameChara`; save and state: `game::cSaveManager`, `sSaveManager`, `uGUISave`, `sGameState`, `sGameUnit`, `sSceneInfo`, `cScene`, `mt::sArea`, `aTitle`, `aInGameStart`, `aGame`; players: `game::sPlayer`, `uPlayerBase`, `cPlayerThink`, `uCharaBase`, `uGameModel`, `sEventCollision`; enemies: `game::uEnemyBase` (`HitInfo`), `uEnemy10` (zombie), `uEnemy43` (Marcus's leech form), `uEnemy47` (Queen Leech), `cCharaResource`, `mt::rModel`; room scripts: `game::sTrigger` (`Thread`, `Record`, `sOps`, `sConditions`), `sGamePad::getPlayerInput`, `cPlayerPad::actionPressed`, `mt::sMain`; rooms: `game::sRoomControl`, `cRoomPhaseManager`, `sArrange`, `sSubMenu`, `mt::sApp`; GUI: `game::sDialog`, `uGUIDialog`, `sGUIMessage`, `uGUIInGameMessage`, `uGUITitle` (`Menu`, `mIdleTimer`), `sGameOver`, `sAccountManager`, `sGamePause`, `playGuiSound`, `mt::rMotionList` |
 
-The other features still use raw addresses and are converted later, one at a time.
+The other features (`bot.cpp`, `debugmenu.cpp`, the item box, the Options menu) still use raw addresses and are converted later, one at a time.
+
+### Co-op notes
+
+* Co-op has its own `enhanced::coop::game` namespace (the network format of a player's state), so the co-op sources write `::game::` and `::mt::`.
+* What stays in `coop/` is hook glue: call sites, vtable slots and the byte patterns checked before a patch (`kSwapPlayerCallSites`, `kDamageSlots`, the five enemy routine thunks, the op and condition table hooks, the `fatalAssert` entry jump), plus each hooked function's address next to its site, so the check can compare the call's target. The hook calls the original through the wrapper (`roomControl->requestPhase(phase)`), which is safe because only the call site or the slot was redirected.
+* The portable headers (`room_sync.h`, `sync_format.h`, `flag_sync.h` and the other `*_format.h` / policy headers) keep their byte offsets: they are built and tested natively on Linux and never include `game/`. `room_sync.h`'s `ArrangeView` reads `sArrange`'s nodes as bytes.
+* Still raw in `coop/`, for want of a class: the projectile's shooter (chara `0x72`, `+0x67B4`, `getShooter` `0x533900`), and in `enemy_glue.cpp` the Centurion's motion-event call (`0x4861C0`) and the target choices (`0x421B20`, `0x444470`), which the hooks call by the address they replaced. `lobby.cpp` and `steam_link.cpp` keep the Steam ABI.
+* A subclass with data (`uPlayerBase`, `uEnemyBase`, `uItem`) isn't standard-layout, so GCC warns about `offsetof` on it (`-Winvalid-offsetof`). Its header turns the warning off around the class with `#pragma GCC diagnostic`. `uCharaBase` derives from the empty `uGameModel` and stays standard-layout.
+* A wrapper keeps the original's return width where a caller reads `al` only: `sFlag::setEnemyFlag` and `uCharaBase::alive` return `uint8_t`, not `bool`.

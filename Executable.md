@@ -405,6 +405,54 @@ Save/load screen (Jan 28 2025): dispatch `0x005D2A70`, load page `0x005D3520`, l
 
 See [[Bot Channel]] for pipe protocol and client details, and [[References]] for links.
 
+## Co-op addresses by loader class (Jan 28 2025)
+
+Since 15 Dec 2026 (branch `t3/coop-layout`) the co-op code reaches the exe through these `game/` and `mt/` classes (`src/loader/src/`), not raw addresses. The field offsets are in each header's `///< +0x...` comments; the rules are on [[Loader Code Layout]]. The hook sites, vtable slots and patch bytes are still in `enhanced/coop/` (see [[Loader Code Layout#co-op-notes]]).
+
+| Header | `@address` tags |
+|---|---|
+| `game/area/aGame.h` | `vtable 0xCB5968 aGame` |
+| `game/area/aInGameStart.h` | `vtable 0xCB5A68 aInGameStart`, `0xDCBFE4 DTI` |
+| `game/area/aTitle.h` | `vtable 0xCB5DA0 aTitle`, `0xDCC140 DTI` |
+| `game/arrange/sArrange.h` | `0x40FB10 alloc`, `0x40FE40 enemyNode`, `0x40FFC0 findNode`, `0x410070 find`, `0x410BB0 spawnUnit`, `0xDCF2E4 sSpawnFlags`, `0xDCC010 instance` |
+| `game/chara/cCharaResource.h` | `vtable +0x18 type` |
+| `game/chara/enemy/uEnemy10.h` | `vtable 0xCBDCD8 uEnemy10` |
+| `game/chara/enemy/uEnemy47.h` | `vtable 0xCC3710 uEnemy47`, `0x4C05F0 subMotion`, `0x4C0C80 hitTest`, `0x4C21E0 update`, `0x4C2D20 spitMachine`, `0xCC36A0 sSoundStart`, `0xD84C58 sSoundEvents` |
+| `game/chara/enemy/uEnemyBase.h` | `vtable 0xCC3A60 uEnemyBase`, `0x4C8B80 hitEffect`, `vtable +0x8C damage`, `vtable +0xFC setAction` |
+| `game/chara/player/sPlayer.h` | `vtable 0xCC98BC sPlayer`, `0x4ECC30 swapPlayer`, `0x4ECCF0 refresh`, `0x4ECDF0 setTeamMode`, `0x96CD30 getPartner`, `0xDCBF3C instance` |
+| `game/chara/player/think/cPlayerThink.h` | `vtable 0xCCBBE8 cPlayerThink`, `0x4FB2A0 changeState`, `0x4F7E30 subThink`, `0x5077E0 think` |
+| `game/chara/player/uPlayerBase.h` | `vtable 0xCCFD10 uPlayerBase`, `0x509730 playMotion`, `0x50D870 setWeapon`, `0x512050 clearStatus`, `0x512570 damage`, `0x517340 setGrabPhase`, `vtable +0x88 hit` |
+| `game/chara/sGameChara.h` | `0x51F460 deleteUnit`, `0x51FED0 unitOfSlot`, `0xDCC0D0 instance` |
+| `game/chara/uCharaBase.h` | `0x41EFD0 motionEnded`, `0x521A00 alive`, `0x521AC0 setMotion`, `0x521B00 setMotionLayer`, `0x521D20 shapeOverlap`, `0x522AF0 charId`, `0x526490 getScene`, `0x528760 pushOut`, `0x528EC0 clearCollision`, `0x528EE0 setCollision`, `0x71AC90 setYaw`, `vtable +0xA4 update`, `vtable +0xB0 applyResource`, `0xDCF33C sMotionFlags` |
+| `game/collision/sEventCollision.h` | `vtable 0xCD1A3C sEventCollision`, `0x53F7A0 followCamera`, `0xDCE9DC instance` |
+| `game/flag/sFlag.h` | `vtable 0xCD9184 sFlag`, `0x59BD50 setFlag`, `0x59C320 setEnemyFlag`, `0x59CD20 setFlagRaw`, `0xDCC014 instance` |
+| `game/gui/GuiSound.h` | `0x5EECC0 playGuiSound` |
+| `game/gui/dialog/sDialog.h` | `0x5A7130 close`, `0x5A74D0 result`, `0x5A77F0 open`, `0x5A78F0 openYesNo`, `0xDCBEA0 instance` |
+| `game/gui/message/sGUIMessage.h` | `0xE2DAA4 instance` |
+| `game/gui/save/uGUISave.h` | `vtable 0xCE07E0 uGUISave`, `0x5D2A70 update` |
+| `game/gui/submenu/sSubMenu.h` | `0xDCEBD0 instance` |
+| `game/gui/title/uGUITitle.h` | `vtable 0xCE2A08 uGUITitle`, `0x881860 playSequence`, `0x5EAB80 createPrompt`, `0x5EB280 intro`, `0x5EBAD0 update`, `0x5EDA00 toTitle` |
+| `game/item/sItem.h` | `vtable 0xCC6D78 sItem`, `0x4DB4C0 addItem`, `0x4DB6B0 reload`, `0x4DB910 removeItem`, `0x4DB9C0 useAmmo`, `0x4DD580 weaponOf`, `0xDCBF44 instance` |
+| `game/item/sItemPut.h` | `0x4DE500 put`, `0x4DE730 pickup`, `0xDCE0A8 instance` |
+| `game/item/uItem.h` | `vtable 0xCC7CE0 uItem` |
+| `game/pad/cPlayerPad.h` | `vtable 0xCE55E0 cPlayerPad`, `vtable +0x44 action`, `vtable +0x48 actionPressed` |
+| `game/pad/sGamePad.h` | `0x600630 getPlayerInput`, `0xE2D7C8 instance` |
+| `game/room/sRoomControl.h` | `vtable 0xCE75D8 sRoomControl`, `0x60E290 startCamera`, `0x60F710 startCaption`, `0x610E00 requestPhase`, `0xDCBEB4 instance` |
+| `game/save/cSaveManager.h` | `0x6127D0 applySlot`, `0x612AD0 opCreate`, `0x612C40 opDelete`, `0x613080 opSave`, `0x6136D0 capture` |
+| `game/save/sSaveManager.h` | `0xDCC018 instance` |
+| `game/scene/sSceneInfo.h` | `vtable 0xCE83A4 sSceneInfo`, `0x618C10 setCameraCut`, `0x619E30 addChara`, `0x61B100 removeChara`, `0x61D460 storeScenes`, `0x61DDE0 teardownScene`, `0xDCBF40 instance` |
+| `game/script/sTrigger.h` | `0x57CC10 argSize`, `0x57CCC0 readArgs`, `0x569270 opCheckBgChange`, `0x56AC60 opTimeAttackEnd`, `0x56FDD0 opSubDelete`, `0x577970 opSetEnemyFlag`, `0x57F800 start`, `0x57F840 running`, `0x57FD70 record`, `0xCD57D8 sOps`, `0xD97368 sConditions`, `0xDCBEBC instance` |
+| `game/state/sGameState.h` | `0x59D530 restore`, `0xA885B0 flags`, `0xA891F0 setMode`, `0xDCBE9C instance` |
+| `game/system/sAccountManager.h` | `0x402550 isBusy` |
+| `game/system/sGameOver.h` | `0x5ADCA0 start`, `0xDCE11C instance` |
+| `game/system/sGamePause.h` | `0x600FF0 openMenu` |
+| `game/unit/sGameUnit.h` | `vtable 0xCF3BE0 sGameUnit`, `0x652CE0 setPauseMode`, `0xE2D434 instance` |
+| `game/unit/uGameModel.h` | `0x6534F0 setHideReason` |
+| `mt/sApp.h` | `0xE2D82C instance` |
+| `mt/sArea.h` | `vtable +0x28 changeArea`, `0xE2D8C0 instance` |
+| `mt/sMain.h` | `0xE2D904 instance` |
+| `mt/sSound.h` | `0x643490 refreshBgm`, `0x644740 playSe`, `0xDD20A0 instance` |
+
 ## Co-op research addresses (Jan 28 2025 static analysis)
 
 Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, tables and what is inferred: [[Co-op]].
