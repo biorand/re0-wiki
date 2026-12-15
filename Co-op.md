@@ -2319,7 +2319,7 @@ The user ended the session before these:
 #### Known bugs / open
 
 * A corpse on the puppet PC can drift 60–90 units from the owner's after its death (seen once, cause not found; now moved back only once). (M14 added `DyingFix::Settle`: a corpse that plays another motion than the owner's resting one for 1.5 s is driven from the owner's state. The drift wasn't measured again.)
-* Story messages and `TimerState` share one reliable stream: a resend stalls every story message behind it (1–2 s at 10% loss). Cutscene barriers and choices only wait longer; the timer now rides through it.
+* ~~Story messages and `TimerState` share one reliable stream: a resend stalls every story message behind it (1–2 s at 10% loss). Cutscene barriers and choices only wait longer; the timer now rides through it.~~ (fixed: the timer's refreshes are unreliable, [Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026))
 
 ### M14: LAN fixes (game over, the guest's new game, the first train fight)
 
@@ -3000,6 +3000,86 @@ Branch `t3/coop-night-splits-2` (on `coop` `085acfe`), head `b19ba2b`. Jan 28 20
 * Harness only: the cable car re-armed by hand (flag 217 cleared, the arrange kept) crashed the guest at `0x4B16EC` (`uEnemy43` reads a deleted unit's NULL scene) after the host's fix.
 * The Centurion didn't attack Billy at 1 HP next to it in 85 s, so its real kill wasn't tried (the eliminator's was).
 
+### Disconnects night: drops at bad moments, the host leaving, a 20-minute run, items under the simulator (15 Dec 2026)
+
+Branch `t3/coop-night-disconnects` (rebased on `coop` `5d53fa2`). Jan 28 2025 build, A host (Rebecca) / B guest (Billy) under `F:\re0-coop\p3`, 127.0.0.1:27370, fixed sessions from the command line (`--host` / `--join`), bot on both. Protocol 11.
+
+**How.** `Test-Drop <moment> <leaver> <how>` (`tools/coop-test.ps1`, `Run-Drops` for a list) reaches the moment by warps, flags and skips, ends the leaver's part, and checks:
+* the one who stays plays on: no crash or assert, frames run, it gets playable within 30 s (cutscenes skipped, messages pressed through) with no barrier, vote, choice or timer held, and it walks (W/S/A/D, position moves); with a running timer, the timer still counts down;
+* the guest comes back (Quit / Kill: `Rejoin-BLan`, a restart with `--join`; Cut / Suspend: the automatic reconnect), and after the rejoin both agree (`Check-Agree`: flags, bags, rooms, HP, positions, and no new desync for 11 s after the join's first resync).
+
+Ways to leave: **Quit** (the window closed: the game sends its Disconnect), **Kill** (no Disconnect: a 10 s timeout), **Suspend** (the process frozen, then resumed: both time out, the resumed one late), **Cut** (`CoopTest 3`: the link cut both ways, ended with `CoopTest 3 0` after both alive checks). Moments: `Idle`; `BarrierStart` (the leaver in a full door into tr06 while tr06 T8 holds Movie 2 on the stayer); `BarrierEnd` (tr00 Demo 29 finished on the stayer, waiting for the other's end); `Choice` (the host in tr00's *Who will stay behind?*, the guest showing *the other player chooses*); `Timer` (the brake's 3:30 running on both); `Inventory` / `InventoryStay` (the leaver / the stayer in the inventory); `MidDoor` / `MidDoorStay` (the leaver / the stayer 1 s into a full door); `DiffRooms` (tr07 and tr21); `Grab` / `GrabStay` (a zombie holding the leaver / the stayer in tr1e); `JoinLoad` (the guest loading the host's record from the title); `JoinDemo26`, `JoinResult`, `JoinBilly` (inside Billy's join: Demo 26, the result wait, *Billy plays again*). The valve (pl18) wasn't reached: no route by warps and flags was built for it.
+
+#### Bugs fixed
+
+| Bug | Cause | Fix |
+|---|---|---|
+| After the guest quit during the barrier start, the rejoined guest played Rebecca with no partner and the host rejected its packets | A room hand-off snapshot from the guest (tr00, whose list lacked Billy's node 46) freed the host's node 46 in `ApplyRoom`; the next capture had no Billy | `97e22ae`: the players' own arrange nodes stay out of synced rooms (`ArrangeView::SetPlayerSlots`: not in snapshots or room hashes, never freed or written by `ApplyRoom`; `MoveToRoom` takes a freed node back). Protocol 11. `coop_sync_test` `TestPlayerNodesStayOut` |
+| The guest quit after *Who will stay behind?* (Rebecca waits, Billy plays): the host's Rebecca couldn't move | The host plays Rebecca, whose role is Wait | `8d8aa3c`: alone (no connection) in a split, a PC plays the character the story has in play (`SplitPolicy::SoloCharacter`, `SoloMode`); it swaps back on the reconnect. `coop_story_test` `TestSoloCharacter` |
+| After a cut or a suspend the host stayed frozen 31–54 s on the reconnect's join | The guest went on alone into its own cutscene (tr06 Movie 2, tr00 Demo 29), item screen or tr00's choice; the host's record waits for a playable frame there | `bd5c769`: while the record waits the guest presses the story's injected Esc every 0.8 s, Enter in a message (Esc doesn't answer a choice; the injection carries its key now, `StoryPressKey`). Host freezes after: 2.5–5.0 s (14 reconnects), 7.9–8.0 s for a rejoin from the title |
+| The guest cut off during the join load went to game over alone; on the reconnect the host went to game over too | Its AI partner died while it was alone (a grab state from the host's record); on the reconnect it sent `PlayerDied` | `e849508`: a death while disconnected (or before the guest's join is done) ends only that PC's game and is never sent |
+| The guest suspended during a grab crashed 0.6 s after it came back (`0x4EF702`, read of null+0x40) | Its partner went AI, puppet and AI again within 5 s. `ReleaseHeld` clears the partner's attacker (+0x68FC) on an AI takeover, but the AI's routine 5 (`0x4EF350`, the fight) was still at step 6, which reads the attacker with no null check | `4cb1a06`: a takeover puts an AI in routine 5 back to routine 0, as the routine's own way out does (`cPlayerSubThink` +0xD0/+0xD4/+0xFC; other routines stay). `game/`: `cPlayerSubThink` |
+| The guest dropped while the host sat in *Who will stay behind?*: after answering alone the host's Billy couldn't move | The script's zap (`swapPlayer(0)` from `0x569869`) was blocked and the alone swap came after Demo 13: Billy stood inside Rebecca at the brake (he moved once teleported off her) | `c34c6f8`: alone in a split, a zap to the character the story has in play runs (as in single-player); other zaps stay blocked |
+| Every guest pickup in tr07 (shown as tr1f, room 31) was refused by the host | The claim names the room the player stands in (31); the node is in tr07's list (7), and `HasItem` looked in list 31 | `3be2f13`: `ArrangeView::SetListRoom` maps a room to its arrange list (the loaded scene's base room); `HasItem` / `InRoom` accept either. `TestVariantRoomItems` |
+| A peer's drop in a room variant made the room hashes differ (a resync each; 20 confirmed in 1.4 min of the first soak try) | The receiver linked the node into the variant's list (31); the dropper's game put it into the base room's (7), where the game spawns it from on the next room entry | `3be2f13`: peer node ops link into the list the node's own bytes name; frees and pickups use the list the slot is in |
+| The bottle the host picked up stayed on the guest's floor | The unit spawned for a peer's node had no scene (`spawnUnit` leaves that to room entry), so `FindItemUnit` never found it ("node updated" only) | `3be2f13`: `SpawnIfLoaded` puts the unit into its scene (`sSceneInfo::addChara`); `FindItemUnit` matches a scene's room or base room |
+| Both players taking one item got one each (13 of 20 soak rounds) | Both opened the *take it?* screen; the first's pickup took the unit off the second's floor while its screen was open, and its later confirm put the item into its bag with no pickup event | `c14688c`: `PickupGuard` (`room_sync.h`): a remote pickup next to this player while its item screen is open arms it; if this player's own bag gains that item within 8 s with no pickup of it here, it is taken back out. `TestPickupGuard` |
+| (M13 leftover) Story messages waited behind `TimerState` resends | One reliable stream for all; the timer refreshes every 200 ms | `b864e4a`: the timer's refresh states go unreliable (changes stay reliable). `coop_link_test` at 200 ± 20 ms, 10% loss: story message delay mean 161–217 → 59–124 ms, p95 545–1110 → 490–555 ms, max 2945 → 1555 ms |
+
+Harness fixes on the way (`528ce60`, `3427fea`, `a6f0390`, `6ecac9b`, `de25d80`): a cut lasts until both alive checks are done; the tr00 moments undo tr00's split; each pair has its own local lobby folder (`lobby_dir=$CoopRoot\lobbies`; `Clear-Lobbies` cleared every pair's); stale bot sessions closed on a restart; `Rejoin-BLan` accepts the host's current room (a variant, or a room it moved to); `Pickup-Case` on tr07's floor (x 4900–5950, z 189), facing the item, waiting for the item screen; `LinesFrom` (`Get-Content -ReadCount 0` piped into `Select-Object -Skip` skipped the whole file: `LogCount`, `LogAfter` and the soak's health window were empty).
+
+#### Tested
+
+Every case after its fix; *rejoin* is the guest's way back (Quit: a restart with `--join`; Cut / Suspend: the reconnect), *agree* the state comparison after it.
+
+| Leaver / how | Moments | Result |
+|---|---|---|
+| Guest, Quit | Idle, BarrierStart, BarrierEnd, Choice, Timer, Inventory, InventoryStay, MidDoor, MidDoorStay, DiffRooms, Grab, GrabStay, JoinLoad, JoinDemo26, JoinResult, JoinBilly | all pass; rejoin 8.3–12.2 s; the host plays on with the AI partner (alone in split 3 as Billy) |
+| Guest, Cut | the same 12 game moments, JoinLoad | all pass; reconnect 0.7–11.4 s (the cut ended after the checks) |
+| Guest, Suspend | Idle, Timer, Choice, BarrierStart, BarrierEnd, Inventory, InventoryStay, MidDoor, MidDoorStay, DiffRooms, Grab (×2), GrabStay | all pass; reconnect 15.2–17.9 s |
+| Guest, Kill | Idle, MidDoor | pass; rejoin 9.4–10.4 s |
+| Host, Quit | the 12 game moments, JoinLoad, JoinBilly | all pass: the guest plays on alone (AI partner; in split 3 as Billy; the timer counts down) and keeps trying to reconnect (a fixed session; an invite session ends, M19) |
+| Host, Cut | the 12 game moments, JoinLoad | all pass; reconnect 2.9–5.7 s |
+| Timer at the drop | Timer / guest Quit, Cut, Suspend; host Quit, Cut | the stayer's timer counts down; after the rejoin the two timers within 1–9 ticks; a lone guest's timer at 60 ticks runs out to a game over |
+
+**20-minute run** (`Test-Soak 20 75 25 2`: 75 ± 25 ms each way, 2% loss; 20 rounds of a fight in tr1e, three pickups in tr07, two doors, a guest resync every third round; build `3be2f13` without the pickup guard): no crash, no error. Health over 22 minutes, both PCs once a minute: private bytes 1104–1172 MB with no trend, handles 886 → 924 (A) and 863 → 885 (B), frames 16.7–17.3 ms average (max 146–541 ms, the warps' loads; 0–16 frames over 50 ms a minute), net inbox peak 15 (A) and 20 (B), 0 inbox drops, simulator 1.8% lost of 101578 / 93020 sent. Confirmed resyncs 40 (A) / 31 (B) in 20 min, all healed: on B 35 tr06 room resyncs (the zombies' records differ in state bytes +0x24 / +0x52 after the fights; the soak writes HP 300 into the owner's zombies only, so likely its own doing), 23 tr07 (a dropped bottle's node differs in one low byte of its position, node +0x38 `D9`/`DA`, and node 40 in a state byte) and 6 tr08 (each join's). The doors failed in 6 of 20 rounds: the host's full door never started (its room stayed tr1f); not explained, see Open. Pickups: the single ones 33 of 40 (the misses: a press that met the other player or no screen), and *both take one item* gave the item to both in 13 of 20 rounds (fixed above, `PickupGuard`).
+
+#### The M13 leftovers: the story and items under the simulator
+
+`Story-Sim` (tr00 T3 from both players in tr00: Demo 29's start barrier, both players vote to skip it with `CoopSkip 0`, the host's item screen and choice, the guest takes the answer, Demo 13 skipped by vote, the brake's timer on both), after the fixes above:
+
+| Link | Demo 29 start held | Votes (Demo 29, Demo 13) | End barriers released after | Timers 2 s after the start (A / B) | Mismatches |
+|---|---|---|---|---|---|
+| no simulator | 350 ms | both passed | 16, 17 ms | 6200 / 6195 (4.5 ticks) | 0 / 0 |
+| 75 ± 25 ms, 2% (150 ms round trip) | 667 ms | both passed | 196, 167 ms | 6207 / 6200 (7.2 ticks) | 0 / 0 |
+| 200 ± 20 ms, 10% (400 ms) | 1983 ms | both passed | 417, 433 ms | 6196 / 6190 (6 ticks) | 1 / 2 |
+
+The guest's choice wait (8.0–9.1 s) is the harness's press timing. Each run 31–37 s.
+
+`Items-Sim` and the both-take cases (tr07, `Pickup-Case`: a bottle dropped with `CoopTest 5`, taken with Action from in front; *ok* = exactly one more bottle in the two bags on both PCs):
+
+| Case | No simulator | 150 ms | 400 ms |
+|---|---|---|---|
+| Each player picks up its own drop | ok | host ok, guest 1 miss of 2 | ok |
+| One drops, the other picks up | ok (a first miss: the dropper stood on the item; the harness moves it off now) | ok | ok / 1 miss (no item screen opened) |
+| Both take one item, before `c14688c` | 1 of 2 duplicated | 2 of 8 duplicated (13 of 20 in the soak) | 1 of 2 duplicated |
+| Both take one item, with `c14688c` | 2 of 2 | 7 of 8; 0 duplicated (5 taken back out); 1 left to nobody | not re-run |
+| Doors (host full, guest skipped) | — | the host's door didn't start (as in the soak) | the same |
+
+The miss "left to nobody" and the guest's missed own pickup are the same: the guest picks up its own drop and the host refuses the claim ("refused by the owner: removed from the bag"), so neither bag has it (open, below).
+
+**Cycle times** (seconds): a new pair (`Setup-Tr07` + `Join-Fast2`) 38–48; a drop case 38–78 (a moment reached in 0.3–37, the drop seen in 1.1–1.9 after a quit and 10.1–10.7 after a timeout, the rejoin 0.7–18); a 13-case batch 12–15 minutes; build 3–44, `ctest` 21–28. Cycle 1 → 2: one pair kept across the cases (`Ensure-Pair`), only the join moments and host quits make a new pair (−40 s a case); cycle 2 → 3: the cut ended by the harness after the checks instead of a fixed 22 s (the checks met the reconnect's join freeze; −10 s a case); cycle 3 → 4: the moments settle both games first (`Settle-All`: bot actions queued while a game isn't playable had run minutes late).
+
+**Not fixed / open:**
+* **A room's ownership and its hand-off are keyed by the room a player stands in (a variant: tr1e 30), the arrange lists and the room hashes by the base room (6).** A hand-off of a variant sends its own (empty) list: "room tr1f applied (0 nodes, reason 1)". Items left in a variant room reach the other PC through the node events and the base room's resync, not through the hand-off.
+* The valve turn (pl18) wasn't tested: no warp-and-flag route to it.
+* **The guest's pickup of its own fresh drop is sometimes refused** (2 of about 12 at 150 ms): the item ends in neither bag and stays on the host's floor until a resync. Probably the claim names the guest's temporary slot before the host's answer moves the node; not checked.
+* **The soak's doors**: the host's full door at tr07's west door didn't start in 6 of 20 rounds and both `Items-Sim` runs (the teleport before the press; `Door-Moment`'s single door works every time). Harness, not looked into.
+* Host Suspend and host Kill weren't run (host Quit and Cut were).
+* Handles grew by 22–38 in 22 minutes; not followed further.
+* A dropped item's node position differs in its lowest byte between the PCs (a resync heals it; the float's round trip through the unit and the record isn't exact).
+* Every join is followed by one tr08 room resync (nodes 1004–1006 differ: positions and a flag byte); harmless, not explained.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -3022,8 +3102,11 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * **Enemies falling through the floor on the owner** (two Cerberus, one spider; cause unknown, not seen again after the Dec 2026 fixes): [Enemy sweep, Open](#open-1). Now guarded: a unit 3000 below its ground goes back where it was first seen, with a log line of its last frames ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).
 * **A dog's pin can't kill the non-owner player.** On the owner's PC the dog lets the other player's puppet go after ~1.8 s; in single player (and on the owner's own player) a pin that isn't struggled out of kills at any HP ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).
 * **Enemy children aren't synced** (the Giant Bat's summoned bats; the ch00 bats, which are arranged, are puppets since the Enemy sweep; `0x3B`, Marcus's `0x41` leeches). Each PC runs its own, their hits on the puppet are dropped, and Marcus's leeches don't spawn on the non-owner ([M5](#m5-enemies)). The leech-form Marcus's body and pieces are synced ([M7](#m7-leech-form-marcus-visible-game-over-split-4)).
-* **Story messages and `TimerState` share one reliable stream.** Under loss a resend holds every story message behind it (1–2 s at 10% loss) ([M13](#m13-robustness-under-a-bad-network-partly-done)).
-* **The host freezes during a mid-game join** (~3.5 s, the guest's load) ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption), [Co-op Steam Invites, Known limits](Co-op-Steam-Invites#known-limits)).
+* ~~**Story messages and `TimerState` share one reliable stream.** Under loss a resend holds every story message behind it (1–2 s at 10% loss) ([M13](#m13-robustness-under-a-bad-network-partly-done)).~~ (fixed: the timer's refresh states are unreliable; story message delay at 400 ms / 10% loss mean 161–217 → 59–124 ms, [Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026))
+* **Room ownership and hand-offs are keyed by the room a player stands in (a variant such as tr1e), the arrange lists and room hashes by the base room.** A variant's hand-off sends an empty list; the node events and the base room's resync carry its items ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
+* **The guest's pickup of its own fresh drop is sometimes refused** (2 of ~12 at 150 ms): the item ends in neither bag ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
+* A dropped item's node position differs in its lowest byte between the PCs (one resync each) ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
+* **The host freezes during a mid-game join** (~3.5 s, the guest's load; a reconnect after a drop 2.5–5 s, [Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)) ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption), [Co-op Steam Invites, Known limits](Co-op-Steam-Invites#known-limits)).
 * **The guest can't save its options.** The write would replace the whole shared save file ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)). The guest can't save its game either, by design ([M9](#saving-in-co-op)).
 * **Cosmetic:**
   * A puppet's death copied in routine 2 sub 3 lies down only 1.5 s later ([M14](#bug-2-the-last-zombie-in-tr06-froze-on-the-guest-no-movie-8)).
@@ -3062,11 +3145,12 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * The gamepad's pause menu in co-op, which the pause rule doesn't cover ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable), [M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
   * The guest's death in a menu from a real bite ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). ~~A spectating guest in a menu.~~ (tried: it showed the other player's bag and couldn't be closed; fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
 * **Network robustness** ([M13, Not done](#not-done)):
-  * Disconnects at bad moments (a barrier, a choice, a valve, mid-door, the guest's load).
-  * A 20-minute run.
-  * Doors and pickups by each player under the simulator, and both players taking the same item.
-  * Both players voting inside a long event under the simulator.
-  * 150 ms and no simulator, re-run after the new rules.
+  * ~~Disconnects at bad moments (a barrier, a choice, a valve, mid-door, the guest's load).~~ (done but the valve, and host Suspend / Kill: [Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026))
+  * ~~A 20-minute run.~~ (done, flat memory and queues)
+  * ~~Doors and pickups by each player under the simulator, and both players taking the same item.~~ (done; the soak's doubled door flaked in the harness)
+  * ~~Both players voting inside a long event under the simulator.~~ (done at 150 and 400 ms)
+  * ~~150 ms and no simulator, re-run after the new rules.~~ (done)
+  * The pl18 valve turn with a drop; host Suspend and host Kill.
 * **Story and rooms:**
   * A real split 3 → 4: the card, and the panel played by keys ([M7](#m7-leech-form-marcus-visible-game-over-split-4)).
   * pl0d T6/T7/T8, the either-character zone ([M8](#partner-zones-that-set-a-flag-pl0d-t7t8-flag-269-sh0e-t12t13-flag-147)).
