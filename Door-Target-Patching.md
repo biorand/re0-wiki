@@ -193,7 +193,7 @@ EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneA
 3. Boot `re0hd.exe` with `dinput8.dll` and play/load into `tr02` (Car 101–102 Corridor, two rooms ahead of the `tr07` New Game start).
 4. Interact with the **Passenger Cabin 102** door (unlocked second cabin door on the corridor wall, `T05`, zone `4`).
 5. **Expected**:
-   * `biorand.log` contains `GetFileAttributesA ...\nativePC\arc\scene\tr02.arc -> overlay ...\mods\door-test\nativePC\arc\scene\tr02.arc` and `redirect ...\nativePC\arc\scene\tr02.arc -> ...\mods\door-test\nativePC\arc\scene\tr02.arc`.
+   * `enhanced.log` contains `GetFileAttributesA ...\nativePC\arc\scene\tr02.arc -> overlay ...\mods\door-test\nativePC\arc\scene\tr02.arc` and `redirect ...\nativePC\arc\scene\tr02.arc -> ...\mods\door-test\nativePC\arc\scene\tr02.arc`.
    * The door animation (`d0c.arc` / `d0c0.bds2`) plays normally and Rebecca spawns in `tr04` Save Room at `mEntry[0]` `(229, 0, 188)` (or `sh00` Main Hall at `mEntry[0]` `(1516, 0, 909)`), with working camera, collision, controls, and active doors (`tr04 → tr02:3` back to Car 101–102).
 
 ### Test 2 — Immediate New Game first door (`tr07 → tr06:1` redirected to `tr05:0`, validating the `Flag 73` prelude)
@@ -201,7 +201,7 @@ EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneA
 1. Patch `targetRoomId = 6, targetEntry = 1` (`tr07.bes2` offset `0x0120`, T01) → `targetRoomId = 5, targetEntry = 0` (`tr05:0`) in `<game>\mods\door-test\nativePC\arc\scene\tr07.arc` and `<game>\mods\door-test\nativePC\arc\scene\tr1f.arc`.
 2. Start a **New Game** on Normal, walk directly to the front door of Dining Car 1F (`tr07` zone `0`, leading forward), and open it.
 3. **Expected**:
-   * `biorand.log` logs the redirect of `arc\scene\tr07.arc`.
+   * `enhanced.log` logs the redirect of `arc\scene\tr07.arc`.
    * The transition loads `tr05` (`mEntry[0]`) instead of `tr06`.
    * Observe whether leaving `tr07` T01's `Flag 73 == 0` prelude (`PlayerPause`, `CharPause`, `FadeOut_Wait 0.5`, `scene_disp_off`) intact produces a clean arrival in `tr05` (confirming `changeRoom` resets display/pause state automatically) or leaves display/controls paused (requiring prelude bypass on unguarded `door` rewiring).
 

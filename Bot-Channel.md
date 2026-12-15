@@ -1,25 +1,25 @@
 # Bot Channel
 
-The loader provides an opt-in named-pipe automation channel (`\\.\pipe\biorand-re0-bot`) implemented in `src/loader/src/enhanced/bot.cpp` and `src/loader/src/enhanced/bot_format.h` with a typed .NET client in `tools/bot/Channel/` (`BioRand.RE0.BotChannel`) and PowerShell helpers in `tools/Re0Harness.psm1` (#95, Step 3 of [[Room Data and Bot Plan]]).
+The loader provides an opt-in named-pipe automation channel (`\\.\pipe\re0-enhanced-bot`) implemented in `src/loader/src/enhanced/bot.cpp` and `src/loader/src/enhanced/bot_format.h` with a typed .NET client in `tools/bot/Channel/` (`BioRand.RE0.BotChannel`) and PowerShell helpers in `tools/Re0Harness.psm1` (#95, Step 3 of [[Room Data and Bot Plan]]).
 
-## Security Gating (`biorand-debug.ini`)
+## Security Gating (`enhanced-debug.ini`)
 
 Everything in the bot channel is strictly **off by default**:
 
-- `<game>\biorand-debug.ini` (or the file the `BIORAND_DEBUG_INI` environment variable names) must explicitly contain `bot=1`. The loader never reads this file from a mod (`mods\`, see [Loader § Mods](Loader#mods)), so no seed or other mod can enable the channel. Accepted values: case-insensitive `1`, `true`, `yes`.
-- When `bot=1`, the loader claims `\\.\pipe\biorand-re0-bot` exclusively (`FILE_FLAG_FIRST_PIPE_INSTANCE`), rejects remote SMB clients (`PIPE_REJECT_REMOTE_CLIENTS`), and applies an explicit `SECURITY_ATTRIBUTES` DACL granting access only to the current process token user's SID (`D:P(A;;GA;;;<user SID>)`). If creating the restricted pipe or first instance fails, the server logs an error and refuses to start.
-- When `biorand-debug.ini` is missing or `bot=0`:
+- `<game>\enhanced-debug.ini` (or the file the `RE0_ENHANCED_DEBUG_INI` environment variable names) must explicitly contain `bot=1`. The loader never reads this file from a mod (`mods\`, see [Loader § Mods](Loader#mods)), so no seed or other mod can enable the channel. Accepted values: case-insensitive `1`, `true`, `yes`.
+- When `bot=1`, the loader claims `\\.\pipe\re0-enhanced-bot` exclusively (`FILE_FLAG_FIRST_PIPE_INSTANCE`), rejects remote SMB clients (`PIPE_REJECT_REMOTE_CLIENTS`), and applies an explicit `SECURITY_ATTRIBUTES` DACL granting access only to the current process token user's SID (`D:P(A;;GA;;;<user SID>)`). If creating the restricted pipe or first instance fails, the server logs an error and refuses to start.
+- When `enhanced-debug.ini` is missing or `bot=0`:
   - `InstallBotChannel()` is never called.
-  - `\\.\pipe\biorand-re0-bot` is never created.
+  - `\\.\pipe\re0-enhanced-bot` is never created.
   - No extra runtime hooks (`0x610C99` room transition entry capture, `0xCE4600` `sGameKeyboard::move`, DirectInput `Acquire`/`Poll`) or background keep-alive writes (`sApp+0x20`) are installed.
   - Normal loader features and the `F5` [[Debug Menu]] continue working unchanged.
-- `ModBuilder` (`AddFile`, `BuildFiles`, `ModBuilder.IsDebugIni`) refuses any file named `biorand-debug.ini` (any folder, any case, trailing dots or spaces), so seed zips never carry it either.
-- `bot_pipe=<name>` (1–63 characters from `A-Z a-z 0-9 . _ -`) changes the pipe name from `biorand-re0-bot` to `\\.\pipe\<name>`, so several game instances on one PC each have a channel ([[Workflow#two-instances-co-op]]). An invalid name keeps the default. The harness reads it with `Use-Re0Instance`.
-- Optional game-speed multiplier (`bot_speed=1` or floating-point `0.25`–`8.0`) also defaults to **off** (`1.0x`), and `SetSpeedMultiplier` requests are rejected unless `bot_speed` is enabled in `biorand-debug.ini`.
+- `ModBuilder` (`AddFile`, `BuildFiles`, `ModBuilder.IsDebugIni`) refuses any file named `enhanced-debug.ini` (any folder, any case, trailing dots or spaces), so seed zips never carry it either.
+- `bot_pipe=<name>` (1–63 characters from `A-Z a-z 0-9 . _ -`) changes the pipe name from `re0-enhanced-bot` to `\\.\pipe\<name>`, so several game instances on one PC each have a channel ([[Workflow#two-instances-co-op]]). An invalid name keeps the default. The harness reads it with `Use-Re0Instance`.
+- Optional game-speed multiplier (`bot_speed=1` or floating-point `0.25`–`8.0`) also defaults to **off** (`1.0x`), and `SetSpeedMultiplier` requests are rejected unless `bot_speed` is enabled in `enhanced-debug.ini`.
 
 ## Wire Protocol (`RBOT` v1)
 
-Every message on `\\.\pipe\biorand-re0-bot` starts with a 16-byte `MessageHeader` followed immediately by `payloadSize` little-endian packed bytes (`#pragma pack(push, 1)` in `src/loader/src/enhanced/bot_format.h`, `[StructLayout(LayoutKind.Sequential, Pack = 1)]` in `tools/bot/Channel/BotProtocol.cs`):
+Every message on `\\.\pipe\re0-enhanced-bot` starts with a 16-byte `MessageHeader` followed immediately by `payloadSize` little-endian packed bytes (`#pragma pack(push, 1)` in `src/loader/src/enhanced/bot_format.h`, `[StructLayout(LayoutKind.Sequential, Pack = 1)]` in `tools/bot/Channel/BotProtocol.cs`):
 
 | Offset | Type | Field | Notes |
 |---|---|---|---|
@@ -204,7 +204,7 @@ Related movie objects: sEventMovie `*0xDCBEB0` (assert string `sEventMovie.cpp`;
 
 ### Boot script
 
-`tools/boot-new-game.ps1` merges `bot=1` into `biorand-debug.ini`, launches, and drives the title from `Title.State` (`Get-Re0TitleBootStep` in the harness): SkipMovie on the logos and the title movie, Up if Quit is highlighted, Enter on Start Game, the save notice (`0x08..0x10`) and "Load successful" (`0x1F`, once per state), Wait while the file is read, and a stop with a message on any other dialog. At `0x20` / `0x22` it sends `NewGame -Difficulty`, retries on `Rejected`, waits for `Started`, then sends SkipMovie in movie phase 12 or a skippable event until the room has been playable and unpaused for 30 frames. It falls back to the screen-pixel path only when `dinput8.dll` is missing, the pipe does not open, or the snapshot has no TitleInfo. `-DryRun` stops at the main menu after a dry-run `NewGame`; `-Pixel` forces the old path. `tools/tests/BootNewGame.Tests.ps1` (Pester) runs the script against a fake title screen.
+`tools/boot-new-game.ps1` merges `bot=1` into `enhanced-debug.ini`, launches, and drives the title from `Title.State` (`Get-Re0TitleBootStep` in the harness): SkipMovie on the logos and the title movie, Up if Quit is highlighted, Enter on Start Game, the save notice (`0x08..0x10`) and "Load successful" (`0x1F`, once per state), Wait while the file is read, and a stop with a message on any other dialog. At `0x20` / `0x22` it sends `NewGame -Difficulty`, retries on `Rejected`, waits for `Started`, then sends SkipMovie in movie phase 12 or a skippable event until the room has been playable and unpaused for 30 frames. It falls back to the screen-pixel path only when `dinput8.dll` is missing, the pipe does not open, or the snapshot has no TitleInfo. `-DryRun` stops at the main menu after a dry-run `NewGame`; `-Pixel` forces the old path. `tools/tests/BootNewGame.Tests.ps1` (Pester) runs the script against a fake title screen.
 
 ## PowerShell Harness (`tools/Re0Harness.psm1`)
 
@@ -212,7 +212,7 @@ Because the loader clears injected bot input as soon as the pipe client disconne
 
 ```powershell
 Import-Module ./tools/Re0Harness.psm1
-Set-Re0Debug -Bot                 # writes <game>\biorand-debug.ini with bot=1
+Set-Re0Debug -Bot                 # writes <game>\enhanced-debug.ini with bot=1
 # ... launch RE0 with Start-Re0 ...
 Connect-Re0Bot                    # keeps the pipe session open across commands
 $snap = Get-Re0Snapshot           # immediate snapshot read
@@ -222,7 +222,7 @@ Send-Re0Input -Clear
 Send-Re0DebugAction -Action WarpRoom -I0 5 -I1 0
 Send-Re0DebugAction -Action SetFlag -I0 48 -I1 1
 Disconnect-Re0Bot                 # closes session and clears any active input
-Clear-Re0Debug                    # removes biorand-debug.ini when finished
+Clear-Re0Debug                    # removes enhanced-debug.ini when finished
 
 # Or hold a single one-shot input without an explicit Connect-Re0Bot session:
 Send-Re0Input -Keys @('W') -HoldMs 1500
@@ -231,7 +231,7 @@ Send-Re0Input -Keys @('W') -HoldMs 1500
 Title and boot helpers (#171):
 
 ```powershell
-Set-Re0DebugOption -Name bot -Value 1          # merge one key into biorand-debug.ini (Set-Re0Debug rewrites it)
+Set-Re0DebugOption -Name bot -Value 1          # merge one key into enhanced-debug.ini (Set-Re0Debug rewrites it)
 $s = Get-Re0Snapshot; $s.Title                  # Present, Screen, State, Cursor, Difficulty, NewGameResult
 Format-Re0Snapshot $s                           # one line: area, phase, room, flags, title state, UI
 Get-Re0TitleBootStep $s                         # SkipMovie / Enter / Up / Wait / NewGame / Fail, with a reason

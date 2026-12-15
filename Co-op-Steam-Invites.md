@@ -24,9 +24,9 @@ Loader files (in `src/loader/src/enhanced/coop/`): `invite.h` (pure logic, `coop
 
 ### Setup
 
-Invites need no setup: they are on in every game without `--host` / `--join` on its command line, which stays **single-player until someone joins**: no co-op hook is installed before then, only the lobby. A session from the command line (`--host` / `--join`, [[Co-op Network#settings]]) turns invites off. The keys below are developer and test switches in the `[coop]` section of `<game>\biorand-debug.ini`; a player never sets them. They don't turn co-op on, and a `[coop]` section also lets a second game run on the same PC (the local test lobby).
+Invites need no setup: they are on in every game without `--host` / `--join` on its command line, which stays **single-player until someone joins**: no co-op hook is installed before then, only the lobby. A session from the command line (`--host` / `--join`, [[Co-op Network#settings]]) turns invites off. The keys below are developer and test switches in the `[coop]` section of `<game>\enhanced-debug.ini`; a player never sets them. They don't turn co-op on, and a `[coop]` section also lets a second game run on the same PC (the local test lobby).
 
-| Key (`biorand-debug.ini [coop]`) | Default | |
+| Key (`enhanced-debug.ini [coop]`) | Default | |
 |---|---|---|
 | `invites` | `1` | `0`: no lobby; invites are ignored |
 | `lobby` | `steam` | `steam`: a private Steam lobby. `local`: tests on one PC (files in `lobby_dir`, UDP on 127.0.0.1, bot CoopTest 9 stands in for an invite) |
@@ -76,7 +76,7 @@ Invite dialog boxes (group `0x11`, the rotating ids; `Box::Invite`):
 |---|---|
 | opened | Steam invite: pick a friend / in the Steam overlay. |
 | a session from the command line | Steam invites are off: / the command line sets up the game / (--host / --join). |
-| `invites=0` | Steam invites are off / (invites=0 in biorand-debug.ini). |
+| `invites=0` | Steam invites are off / (invites=0 in enhanced-debug.ini). |
 | connected | You are already in a co-op game. |
 | joining | Steam invite: you are joining / a friend's game. |
 | a guest | Steam invite: you joined a friend's game. / Restart the game to invite friends. |
@@ -348,7 +348,7 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances (`F:\re0-coop\
 |---|---|---|
 | 8: a knock let anyone in | the Yes/No above (`KnockGate`, `coop_invite_test` `TestKnockGate`) | B knocked; A asked 0.3-0.9 s later and froze (`freeze: on (the knock's question …)`). **No**: unfrozen, B kept knocking every 2 s and A didn't ask again; B gave up after 30 s. **Yes** (a new B): `lobby invite written`, B in and joined mid-game 14.1 s after its start, host frozen 3.5 s, resume skew 31 ms. |
 | Found while testing 8 | a timed status box of ours (*<name> left*, 5 s) stayed recorded after it closed and kept every later knock unasked (`BoxBlocks`) | after a session ended on *left*, the next knock was asked 0.5 s later |
-| 6: `menu=0`, the knock scan | `menu=0` in `biorand-debug.ini` keeps the debug menu and its invincibility off with co-op on (the input hooks stay for co-op's Esc); the cheap scan above | `debug menu: off (menu=0)`; F5 opened nothing. The Steam scan's cost needs Steam (the log line reports it) |
+| 6: `menu=0`, the knock scan | `menu=0` in `enhanced-debug.ini` keeps the debug menu and its invincibility off with co-op on (the input hooks stay for co-op's Esc); the cheap scan above | `debug menu: off (menu=0)`; F5 opened nothing. The Steam scan's cost needs Steam (the log line reports it) |
 | 2: a session that ends while the guest loads the host's record left that record in the borrowed slot's mirror (the next save wrote it) | the borrowed slot goes back by itself every frame once the load is over, whatever the session (`BorrowedSlotReturns`, `SyncSlotTick`) | B suspended as its load started, A closed, B resumed (`Quit-HostMidLoad`): `session as guest ended` at 11.44 s, `borrowed save slot 20 restored` at 12.45 s; slot 20's mirror hash the same before and after (`SlotHash`) |
 | 5: a session that ended on the 20 s settle timeout left the partner parked below the floor (or this player's own character, spectating) and not solid | the session end marks a hand-back; the next playable frame unparks it in a camera zone (`unpark::Choose`), or in its own room, and makes it solid (`HandBackAfterSession`) | A in the inventory while B (in another room) closed: `the characters weren't handed back within 20 s: the session ends anyway`, `the session ended with the partner parked: handed back on the next playable frame`; inventory closed: `puppet shown in tr21 at (6907.8, 250.0, 27.9)`, `the partner is solid again` |
 | S7: a second `JoinHold` while the guest still settles the first record | readiness and the resume are per serial: no `JoinReady` while a newer hold waits for its record, a resume only for the serial loaded; the guest's wait for that record uses the host's 90 s | `coop_invite_test` `TestFreezeSecondHold` |

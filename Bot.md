@@ -6,7 +6,7 @@ Bot v1 (explorer, playthroughs, [#97](https://github.com/biorand/re0/issues/97))
 
 ## Running it
 
-The game must run with the loader, `bot=1` in `<game>\biorand-debug.ini`, and **Control Type: Original** (tank controls). `boot-new-game.ps1 -TankControls` picks it in Game Setup.
+The game must run with the loader, `bot=1` in `<game>\enhanced-debug.ini`, and **Control Type: Original** (tank controls). `boot-new-game.ps1 -TankControls` picks it in Game Setup.
 
 ```powershell
 Import-Module ./tools/Re0Harness.psm1

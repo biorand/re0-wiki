@@ -195,11 +195,11 @@ The paper fills from x 218, with RE1HD's metal edge at 208–218 and soft shadow
 
 ### Changing the layout while the game runs
 
-Every value above is in `Tune` (`itemboxscreen.cpp`). With `biorand-debug.ini`, the loader checks `<game>\biorand-itembox-layout.ini` every 10 frames and, when its time changed, starts again from the defaults and applies its `key=v1,v2,...` lines (`backdrop`, `strip`, `sheet`, `roller`, `rail`, `title`, `rule`, `arrow_up`, `arrow_down` and the `*_src` rects, `scale`, `icon_scale`, `name`, `name_text`, `count_text`, `count`, `count2`, `icon`, `icon2`, `icon_rect`, `icon2_rect`, `icon_column`, `icon2_turn`, `preview`, `preview2`, `menu_hide`, `menu_child`, and the `color_*` keys; colours `0xAABBGGRR`).
+Every value above is in `Tune` (`itemboxscreen.cpp`). With `enhanced-debug.ini`, the loader checks `<game>\enhanced-itembox-layout.ini` every 10 frames and, when its time changed, starts again from the defaults and applies its `key=v1,v2,...` lines (`backdrop`, `strip`, `sheet`, `roller`, `rail`, `title`, `rule`, `arrow_up`, `arrow_down` and the `*_src` rects, `scale`, `icon_scale`, `name`, `name_text`, `count_text`, `count`, `count2`, `icon`, `icon2`, `icon_rect`, `icon2_rect`, `icon_column`, `icon2_turn`, `preview`, `preview2`, `menu_hide`, `menu_child`, and the `color_*` keys; colours `0xAABBGGRR`).
 
 **Decorations.** `decoN=layer,left,top,right,bottom,x,y,w,h[,priority]` (N 1–16) draws any rect of the sheet texture at (x, y, w×h), tinted by `decoN_color`. Layer 0 is `i_panel02` (3 free icons), 1 `i_panel01` (6), 2 `i_panel04` (7); a decoration past a layer's free icons is dropped. A right below its left (or bottom above its top) flips it.
 
-The defaults are `kDefaultLayout`, the same lines, applied by `DefaultTune()`: a layout tried in the game can be pasted in as it is. It logs `itembox screen: layout from biorand-itembox-layout.ini (n lines)`. `tools/itembox-layout` keeps one game running with the box open and takes a shot after each change, in about 2 seconds (`tools/README.md`).
+The defaults are `kDefaultLayout`, the same lines, applied by `DefaultTune()`: a layout tried in the game can be pasted in as it is. It logs `itembox screen: layout from enhanced-itembox-layout.ini (n lines)`. `tools/itembox-layout` keeps one game running with the box open and takes a shot after each change, in about 2 seconds (`tools/README.md`).
 
 ## The inventory under the list
 

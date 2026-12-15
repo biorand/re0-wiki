@@ -18,9 +18,9 @@ re0hd.exe --join --steam <host's steamid64>         guest: the host's SteamID64 
 * `--host` binds the address it is given (`0.0.0.0` when none). `--join` binds `0.0.0.0`, or `127.0.0.1` when the host is on the same PC (`127.x.x.x` or `localhost`), so a test never opens a socket on the network. A socket bound to every interface makes Windows Firewall show an "allow access" prompt once.
 * A value can also follow `=` (`--join=192.168.0.4`). Ports are decimal: `01234` is 1234, not octal (review S12). A bad port is logged (`coop: command line: ...`) and the default is used; `--join` without an address (or `--join --steam` without an id) leaves co-op off.
 * **A session needs nothing else**: the host plays Rebecca, the guest Billy, zapping is off, the partner is the other player's network puppet, hits on the puppet are dropped and the game keeps running unfocused. A session from the command line turns invites off.
-* The start-up log says which source is active, once: `coop: source: a session from the command line (host; Steam invites off): ...`, `coop: source: Steam invites (lobby steam): single-player until someone joins`, or `coop: source: none (invites=0 in biorand-debug.ini)`.
+* The start-up log says which source is active, once: `coop: source: a session from the command line (host; Steam invites off): ...`, `coop: source: Steam invites (lobby steam): single-player until someone joins`, or `coop: source: none (invites=0 in enhanced-debug.ini)`.
 
-**Developer and test switches** go in a `[coop]` section of `<game>\biorand-debug.ini`, the gated test file (see [[Loader#debug-options-biorand-debugini]]); the lines before it are the loader's own debug options. The command line's switches come after it, so they win. Any `[coop]` section (even an empty one) also lets several games run on one PC.
+**Developer and test switches** go in a `[coop]` section of `<game>\enhanced-debug.ini`, the gated test file (see [[Loader#debug-options-enhanced-debugini]]); the lines before it are the loader's own debug options. The command line's switches come after it, so they win. Any `[coop]` section (even an empty one) also lets several games run on one PC.
 
 ```ini
 bot=1                ; the loader's debug options (not co-op's)
@@ -37,9 +37,9 @@ net_reorder=0        ; 1: jitter may reorder datagrams
 
 The `net_*` keys and the bot's `CoopTest` 2–4 (simulate, cut the link, reset) are in [[Co-op#simulated-bad-network-impairh-debug-only]].
 
-* The session keys (`role`, `peer`, `port`, `local_port`, `bind`, `transport`, `peer_steamid`) are not read from `biorand-debug.ini`: each is logged (`coop: biorand-debug.ini [coop]: role= is not read ...`) and dropped. A session comes from the command line only.
-* Keys and section names are case-insensitive. `;` and `#` start comments, also after a value (after a space). Bad values are logged as `coop: settings: ...` and the default is used; the `[coop]` lines in use are logged once (`coop: biorand-debug.ini [coop]: net_delay=40 ...`).
-* One parser, `ParseCoopSettings` (`config.h`), reads `biorand-debug.ini`'s `[coop]` (`DebugIniCoopSection`) and then the command line's (`CoopArgsToSettings`) once, from `DllMain`: the network fields plus `CoopConfig::game` (`GameOptions`, the typed in-game settings). An invite's session is parsed the same way on top of the `[coop]` lines. `GetConfig()` gives the result to both the network and the game side.
+* The session keys (`role`, `peer`, `port`, `local_port`, `bind`, `transport`, `peer_steamid`) are not read from `enhanced-debug.ini`: each is logged (`coop: enhanced-debug.ini [coop]: role= is not read ...`) and dropped. A session comes from the command line only.
+* Keys and section names are case-insensitive. `;` and `#` start comments, also after a value (after a space). Bad values are logged as `coop: settings: ...` and the default is used; the `[coop]` lines in use are logged once (`coop: enhanced-debug.ini [coop]: net_delay=40 ...`).
+* One parser, `ParseCoopSettings` (`config.h`), reads `enhanced-debug.ini`'s `[coop]` (`DebugIniCoopSection`) and then the command line's (`CoopArgsToSettings`) once, from `DllMain`: the network fields plus `CoopConfig::game` (`GameOptions`, the typed in-game settings). An invite's session is parsed the same way on top of the `[coop]` lines. `GetConfig()` gives the result to both the network and the game side.
 ## Channels
 
 Every datagram is at most **1200 bytes** (below the IPv6 minimum MTU, and Steam's limit). A Data packet carries any mix of:

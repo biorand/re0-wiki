@@ -1,4 +1,17 @@
-# Loader (`dinput8.dll`)
+# Resident Evil 0: Enhanced (the loader, `dinput8.dll`)
+
+Since [#186](https://github.com/biorand/re0/issues/186) the loader is its own product, **Resident Evil 0: Enhanced**, by IntelOrca and Namsku: a mod loader (the `mods\` folder, `mod.ini`, `patches.dat`) and enhancements to the game ([[Options Menu]] → Enhanced, [[Item Box]], [[Debug Menu]], [[Door Skip]], [[Title Screen]]). BioRand uses it to run its seeds, and every seed zip ships it as `dinput8.dll` next to `mods\biorand.zip`. The loader itself does not mention BioRand; it may move to its own repository later (`src/loader` is self-contained: its own `README.md`, `LICENSE` and `.gitignore`; `build.ps1 -Destination` says where to copy the DLL, by default where the generator embeds it).
+
+| Name | Use |
+|---|---|
+| `<game>\enhanced.log` | The log, rewritten on every start ([below](#enhancedlog)). |
+| `<game>\enhanced-debug.ini`, or the file `RE0_ENHANCED_DEBUG_INI` names | Debug options for tests ([below](#debug-options-enhanced-debugini)); never read from a mod. |
+| `<game>\enhanced-itembox-layout.ini` | Item box screen layout while the game runs, debug only ([[Item Box Screen]]). |
+| `\\.\pipe\re0-enhanced-bot` | The [[Bot Channel]] (`bot=1`). |
+| `ENHANCED_VERSION`, `ENHANCED_COMMIT` | Build variable and macros for the version ([Building](#building)). |
+| `[ENHANCED]` in the game's `config.ini` | The player's Enhanced settings ([[Options Menu]]). |
+
+Before #186 these were `biorand.log`, `biorand-debug.ini`, `BIORAND_DEBUG_INI`, `biorand-itembox-layout.ini`, `biorand-re0-bot` and `BIORAND_VERSION`/`BIORAND_COMMIT`; there is no fallback to the old names.
 
 Source: `src/loader` (C++, CMake, 32-bit), laid out like a decompilation: see [[Loader Code Layout]]. The shipped DLL is a MinGW-w64 build made by the `Dockerfile` (see [Building](#building)). CI uploads it as the `dinput8` artifact.
 
@@ -16,19 +29,19 @@ Since [#115](https://github.com/biorand/re0/pull/115) ([#99](https://github.com/
 
 **Dockerfile stages.** `loader` (Debian trixie) runs the four format tests natively, then builds the DLL with MinGW. `loader-test` adds `wine32:i386` and runs every loader test under Wine, `guard_test` included. `loader-dll` exports only the DLL. `test` embeds the DLL, depends on `loader-test`, and runs `dotnet test`. The default target, the deployed image, does not depend on `loader-test`, so it has no Wine. `docker build --target test .` reproduces CI's `Build and test` job. CI's `Loader (MSVC)` job builds `src/loader` with MSVC on `windows-latest` and runs its tests, so the `_MSC_VER` branches keep compiling. The shipped DLL is the MinGW one.
 
-**File metadata and version** ([#148](https://github.com/biorand/re0/issues/148)). `src/version.rc.in` gives the DLL a `VERSIONINFO` resource, shown in Explorer's Properties > Details. Because the DLL stands in for the system `dinput8.dll`, it says plainly that it is the BioRand loader:
+**File metadata and version** ([#148](https://github.com/biorand/re0/issues/148)). `src/version.rc.in` gives the DLL a `VERSIONINFO` resource, shown in Explorer's Properties > Details. Because the DLL stands in for the system `dinput8.dll`, it says plainly that it is Resident Evil 0: Enhanced:
 
 | Field | Value |
 |---|---|
-| FileDescription | `BioRand Resident Evil 0 loader` |
-| ProductName | `BioRand` |
-| CompanyName | `BioRand Team` |
-| LegalCopyright | `(C) BioRand Team 2026` |
-| OriginalFilename / InternalName | `dinput8.dll` / `biorand-re0-loader` |
+| FileDescription | `Resident Evil 0: Enhanced` |
+| ProductName | `Resident Evil 0: Enhanced` |
+| CompanyName | `IntelOrca, Namsku` |
+| LegalCopyright | `(C) IntelOrca, Namsku 2026` |
+| OriginalFilename / InternalName | `dinput8.dll` / `re0-enhanced` |
 | FileVersion, ProductVersion (strings) | the short git commit, e.g. `8cb741a` (the same 7 characters as the `Version:` line of the spoiler log header, #147) |
 | Comments | that it is not Microsoft DirectInput and forwards `DirectInput8Create` to the system DLL |
 
-The numeric file and product versions are `1.0.0.0`: Explorer's "File version" shows those numbers (checked with `System.FileVersion`), and "Product version" shows the commit. `cmake/version.cmake` writes `version.h` and `version.rc` (from the `.rc.in` template, `@BIORAND_VERSION@` filled in) at build time: the `loader_version` target, so a new commit needs no reconfigure, and each file is only rewritten when it changes. The `.rc` is generated rather than including `version.h`, because the Visual Studio generator ignores `OBJECT_DEPENDS` and would keep the old resource on an incremental build. The version is `-DBIORAND_VERSION=<commit>` if given (not kept in the cache, so the next configure without it goes back to git; a value that isn't hex warns and gives `unknown`), otherwise `git rev-parse HEAD`, otherwise `unknown`. The Dockerfile's `loader` stage has no `.git`, so it takes `ARG BIORAND_VERSION`. Only that last stage uses it: `loader-base` builds and tests the loader unversioned (native and, in `loader-test`, Wine), and `loader` restamps it (recompiling `main.cpp` and the `.rc`), then reads the metadata back with `strings -el`, failing unless the description and the short commit are there. The build isn't reproducible (the log line's `__DATE__`/`__TIME__` and the PE timestamp change each build); that is out of scope here. CI passes `${{ github.sha }}` (the commit the .NET side reads from `.git`, so both versions match), and `tools/build-loader.sh` passes `git rev-parse HEAD`. MinGW uses `i686-w64-mingw32-windres` (set in `cmake/mingw-i686.cmake`). The first log line names the version too: `BioRand loader 8cb741a (commit <full sha>, built <date> <time>)`.
+The numeric file and product versions are `1.0.0.0`: Explorer's "File version" shows those numbers (checked with `System.FileVersion`), and "Product version" shows the commit. `cmake/version.cmake` writes `version.h` and `version.rc` (from the `.rc.in` template, `@ENHANCED_VERSION@` filled in) at build time: the `loader_version` target, so a new commit needs no reconfigure, and each file is only rewritten when it changes. The `.rc` is generated rather than including `version.h`, because the Visual Studio generator ignores `OBJECT_DEPENDS` and would keep the old resource on an incremental build. The version is `-DENHANCED_VERSION=<commit>` if given (not kept in the cache, so the next configure without it goes back to git; a value that isn't hex warns and gives `unknown`), otherwise `git rev-parse HEAD`, otherwise `unknown`. The Dockerfile's `loader` stage has no `.git`, so it takes `ARG ENHANCED_VERSION`. Only that last stage uses it: `loader-base` builds and tests the loader unversioned (native and, in `loader-test`, Wine), and `loader` restamps it (recompiling `main.cpp` and the `.rc`), then reads the metadata back with `strings -el`, failing unless the CompanyName (a string only the resource has) and the short commit are there. The build isn't reproducible (the log line's `__DATE__`/`__TIME__` and the PE timestamp change each build); that is out of scope here. CI passes `${{ github.sha }}` (the commit the .NET side reads from `.git`, so both versions match), and `tools/build-loader.sh` passes `git rev-parse HEAD`. MinGW uses `i686-w64-mingw32-windres` (set in `cmake/mingw-i686.cmake`). The first log line names the version too: `Resident Evil 0: Enhanced 8cb741a (commit <full sha>, built <date> <time>)`.
 
 **Imports.** The MinGW DLL imports only `KERNEL32`, `USER32`, `GDI32`, `ADVAPI32` and `msvcrt.dll`. libstdc++, libgcc and winpthread are linked in statically (`-static -s`). `--enable-stdcall-fixup` keeps `dinput8.def`'s undecorated export names.
 
@@ -157,7 +170,7 @@ Validation limits (enforced identically by `src/loader/src/enhanced/patch_format
 3. **Two-pass all-or-none validation and apply**:
    * **Pass 1 (validate)**: Checks every entry is non-overlapping, lies wholly within a single readable non-discardable `.text`, `.rdata`, or `.data` section, does not overlap `IMAGE_DIRECTORY_ENTRY_IAT`, and matches its mandatory `expected` bytes in memory. Any failure logs `patches: entry N ...; skipping all M patches` and writes nothing.
    * **Pass 2 (apply)**: Writes each validated patch via `WriteMemory` (`VirtualProtect` `PAGE_EXECUTE_READWRITE` → `memcpy` → restore protection with warning log on failure → `FlushInstructionCache`) and logs `patch[N] 0x...` followed by `patches: applied all M patches` (rolling back earlier entries if a mid-apply write fails).
-4. **Safe failure & logs**: Missing (`patches: no mod has a patches.dat`) or malformed `patches.dat` logs to `biorand.log` and skips patching without crashing the game. Grep `biorand.log` for `patches:` (file-level summary/validation skip) and `patch[` (`patch[N] 0xADDRESS (N bytes, .section): applied (...)`).
+4. **Safe failure & logs**: Missing (`patches: no mod has a patches.dat`) or malformed `patches.dat` logs to `enhanced.log` and skips patching without crashing the game. Grep `enhanced.log` for `patches:` (file-level summary/validation skip) and `patch[` (`patch[N] 0xADDRESS (N bytes, .section): applied (...)`).
 
 ### Verified in game (#22)
 
@@ -165,7 +178,7 @@ Jan 28 2025 exe, loader from `staging` at `b24876d`, before #109: `patches.dat` 
 
 The test patch replaces the UTF-16 string `Resident Evil 0` at `.rdata 0x00CB49F8` (30 bytes, the start of `Resident Evil 0 / biohazard 0　HD REMASTER`) with `BIORAND PATCH 0`. The window title did **not** change, so the title comes from somewhere else (the same text is in `.rsrc`, in the version info). The ASCII `Resident Evil 0` at `0x00CE7978` is only pushed at `0x0061334B`, and patching it didn't change the title either. Nothing visible depends on either string, so the check is the bytes in memory plus a normal new game.
 
-| Case | `patches.dat` | `biorand.log` | Memory after start-up |
+| Case | `patches.dat` | `enhanced.log` | Memory after start-up |
 |------|---------------|---------------|-----------------------|
 | No file | none (`biorand\` absent) | `patches: no biorand\patches.dat found` | unchanged; game boots |
 | Valid | OEP no-op `0x00C48248` (6 bytes, `E8 54 B8 00 00 E9` → same) + title string `0x00CB49F8` (30 bytes) | `patch[0] 0x00C48248 (6 bytes, .text): applied ([E8 54 B8 00 00 E9] -> [E8 54 B8 00 00 E9])`, `patch[1] 0x00CB49F8 (30 bytes, .rdata): applied (...)`, `patches: applied all 2 patches` | `0x00CB49F8` reads `42 00 49 00 4F 00 ...` (`BIORAND PATCH 0`). `boot-new-game.ps1 -Walk` reached `tr07` and Rebecca walked. |
@@ -177,7 +190,7 @@ The test patch replaces the UTF-16 string `Resident Evil 0` at `.rdata 0x00CB49F
 
 In every case the patch pass ran at `deferred init (game code running)`, about 0.7 s after load.
 
-## `biorand.log`
+## `enhanced.log`
 
 Written to the game folder and truncated at each start. Each line has the seconds since load and the thread id.
 
@@ -257,7 +270,7 @@ The generator always writes `name` and `description` (`Re0Randomizer.CreateModIn
 
 ## Seed start room
 
-The door randomizer ([[Graph Design]] § Door randomization) writes `start=<room>:<entry>` to the mod's [`mod.ini`](#modini). It is part of a seed, not a debug option. The loader reads it from the mods (logged as `start: start, partner, partner_join from the mod.ini of <mod>`) at startup, whether or not `biorand-debug.ini` exists (`LoadStartConfig` in `room.cpp`). On a new game, it does the following:
+The door randomizer ([[Graph Design]] § Door randomization) writes `start=<room>:<entry>` to the mod's [`mod.ini`](#modini). It is part of a seed, not a debug option. The loader reads it from the mods (logged as `start: start, partner, partner_join from the mod.ini of <mod>`) at startup, whether or not `enhanced-debug.ini` exists (`LoadStartConfig` in `room.cpp`). On a new game, it does the following:
 1. When the player can play in `tr07` (the New Game room) for 1 s, it warps to `pl0f:0`. The entry event there (the plant rejoin) brings Billy into the party.
 2. When the player can play in `pl0f` for 1 s, it warps to the start room.
 
@@ -280,9 +293,9 @@ Both warps use the same mechanism as the debug warp (see "How the warp works"). 
 
 Step 1 runs every time `tr07` becomes playable, including after a debug or bot warp into `tr07`, so with a door-randomized seed installed a door sweep of `tr07` arrives in `pl0f:0` instead of the door's target (`OnStartRoom`, `room.cpp:363`; seen on Windows with seed 12401, [#124](https://github.com/biorand/re0/pull/124#issuecomment-7602222691)).
 
-## Debug options (`biorand-debug.ini`)
+## Debug options (`enhanced-debug.ini`)
 
-These are for automated in-game tests only. They are **off** unless `<game>\biorand-debug.ini` exists, or the environment variable `BIORAND_DEBUG_INI` names an ini file. The environment variable only helps when you start `re0hd.exe` directly, because Steam does not pass the environment on. The file is **never read from a mod**, so no seed or other mod can turn these options (or the [[Bot Channel]]) on. Seed zips never contain it anyway: `ModBuilder.AddFile` refuses any file named `biorand-debug.ini`. The harness writes and deletes the file (`Set-Re0Debug`, `Clear-Re0Debug`, `boot-new-game.ps1 -Warp`, see [[Workflow]]).
+These are for automated in-game tests only. They are **off** unless `<game>\enhanced-debug.ini` exists, or the environment variable `RE0_ENHANCED_DEBUG_INI` names an ini file. The environment variable only helps when you start `re0hd.exe` directly, because Steam does not pass the environment on. The file is **never read from a mod**, so no seed or other mod can turn these options (or the [[Bot Channel]]) on. Seed zips never contain it anyway: `ModBuilder.AddFile` refuses any file named `enhanced-debug.ini`. The harness writes and deletes the file (`Set-Re0Debug`, `Clear-Re0Debug`, `boot-new-game.ps1 -Warp`, see [[Workflow]]).
 
 The file has `key=value` lines. `#` and `;` comments and `[sections]` headers are ignored, except `[coop]`: the lines after it (up to the next section) are co-op's developer and test switches (`net_delay=`, `lobby=local`, `sync=`, ...; [[Co-op Network#settings]]), read from `DllMain` and skipped here. Any `[coop]` section also lets several games run on one PC. A room is a code from [[Room IDs]] (`tr05`, `ch0d`) or an index (`5`, `0x70`).
 
@@ -298,7 +311,7 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` headers ar
 | `spawn_log_delay_ms` | ms | Default 1000: how long a room must have been playable before its spawn log. |
 | `menu` | `0` or `1` | Default `1`: the in-game debug menu ([[Debug Menu]]). |
 | `menu_key` | virtual-key code | Default `0x74` (F5). |
-| `bot` | `0` or `1` | Default `0`: enables the `\\.\pipe\biorand-re0-bot` channel (`bot.cpp`), transition entry hook (`0x610C99`), unfocused input injection, and test-setup debug queue ([[Bot Channel]]). |
+| `bot` | `0` or `1` | Default `0`: enables the `\\.\pipe\re0-enhanced-bot` channel (`bot.cpp`), transition entry hook (`0x610C99`), unfocused input injection, and test-setup debug queue ([[Bot Channel]]). |
 | `door_skip` | `off`, `always` or `press` | Overrides the door skip ([[Door Skip]]): the press that cuts a door short and the Enhanced menu's Door skip setting. |
 | `bot_speed` | `0`, `1`, or float (`0.25`–`8.0`) | Default `0` (`1.0x`): enables `sMain+0x74` (`mGlobalSpeed`) speed scaling and `SetSpeedMultiplier` requests (`bot=1` required). |
 
@@ -331,7 +344,7 @@ Where the entry list lives, and how the second check hooks the transition: [Debu
 
 ## Debug menu (always on)
 
-F5 opens a menu over the game in every seed, with or without `biorand-debug.ini`: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/enhanced/debugmenu.cpp` and `debugdraw.cpp`. For it, the loader always installs:
+F5 opens a menu over the game in every seed, with or without `enhanced-debug.ini`: room jump, save anywhere, invincibility and an inventory editor. See [[Debug Menu]]. Source: `src/loader/src/enhanced/debugmenu.cpp` and `debugdraw.cpp`. For it, the loader always installs:
 
 * the `sGameTool::move` slot (`0xCB4CB4 + 0x24`), for the menu logic;
 * `IDirect3DDevice9::Present` and `Reset`, for drawing;
@@ -343,7 +356,7 @@ The log shows `debug menu: on (key 0x74) ...` and one line per hook, then one `d
 
 ## Spawn log (debug only)
 
-With `biorand-debug.ini`, the loader logs what the game placed in each room: once per room load, after the room has been playable for `spawn_log_delay_ms` (default 1000; time in events doesn't count), so that enemies a room script turns on at entry are included. `spawn_log=0` turns it off. Source: `src/loader/src/enhanced/spawn.cpp`, called from the `cRoomPhaseMain::update` hook on the game thread. Without `biorand-debug.ini` nothing of this runs.
+With `enhanced-debug.ini`, the loader logs what the game placed in each room: once per room load, after the room has been playable for `spawn_log_delay_ms` (default 1000; time in events doesn't count), so that enemies a room script turns on at entry are included. `spawn_log=0` turns it off. Source: `src/loader/src/enhanced/spawn.cpp`, called from the `cRoomPhaseMain::update` hook on the game thread. Without `enhanced-debug.ini` nothing of this runs.
 
 ```
 spawn: begin tr05 records=7 units=5 table_units=4 other_units=0

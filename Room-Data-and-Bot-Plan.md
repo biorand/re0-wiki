@@ -28,7 +28,7 @@ GitHub issue. Work only on the issue assigned to you, and in step order unless t
 4. Arklay (`~/projects/arklay`) is a design reference only. Run `git fetch`, read `origin/main` (the local
    checkout is stale), and do not copy its code. Section 4 lists what to read.
 5. The game runs on Windows. Drive it with `tools/Re0Harness.psm1` and `tools/boot-new-game.ps1`. Test hooks
-   are on only when `<game>\biorand-debug.ini` exists, and the mod builder refuses to put that file in a seed
+   are on only when `<game>\enhanced-debug.ini` exists, and the mod builder refuses to put that file in a seed
    zip. Keep every new loader feature behind it.
 
 ---
@@ -255,7 +255,7 @@ reach are on the wiki and written into the generator's constants.
 Depends on: nothing; can run alongside steps 1 and 2.
 
 Tasks:
-1. **Channel**: a named pipe `\\.\pipe\biorand-re0-bot`, opened only when `biorand-debug.ini` has `bot=1`. The game
+1. **Channel**: a named pipe `\\.\pipe\re0-enhanced-bot`, opened only when `enhanced-debug.ini` has `bot=1`. The game
    thread writes one snapshot per frame from the `cRoomPhaseMain::update` hook and from a hook that runs in
    every phase (title, menus, events, door scenes), so the bot always knows what is on screen. Use a binary
    format with a version and a frame counter, documented in `src/loader/src/enhanced/bot_format.h` and on the wiki page
@@ -294,7 +294,7 @@ Done means:
   door, an item pickup prompt, the inventory and a cutscene.
 * Keys sent through the channel move the character with the window unfocused.
 * Each debug action works and is logged.
-* With `bot=0`, or without `biorand-debug.ini`, nothing is hooked.
+* With `bot=0`, or without `enhanced-debug.ini`, nothing is hooked.
 * Wiki pages `Bot-Channel` and `Executable` are updated, and the loader unit tests cover the snapshot format.
 
 ### Step 4. Bot v0: door sweep (the first real time saver)

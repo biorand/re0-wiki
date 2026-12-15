@@ -16,7 +16,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Workflow]] | How we work: issues, assignees, labels, milestones, wiki |
 | [[Linux and Wine]] | Running the game on Linux under plain Wine without Steam (gbe_fork, GStreamer, `tools/re0-wine.sh`) (#5) |
 | [[Executable]] | `re0hd.exe` facts and known addresses |
-| [[Loader]] | `dinput8.dll` proxy: hooks, the `mods\` folder (install layout, load order, zip mods read in place), `patches.dat` memory patches, `biorand.log`, how the engine opens files |
+| [[Loader]] | Resident Evil 0: Enhanced, the `dinput8.dll` proxy and mod loader (#186): hooks, the `mods\` folder (install layout, load order, zip mods read in place), `patches.dat` memory patches, `enhanced.log`, how the engine opens files |
 | [[Loader Code Layout]] | How the loader's sources are laid out (`interop`, `game`, `mt`, `enhanced`), wrappers and doc comments (#184) |
 | [[Game Data Layout]] | `nativePC` structure |
 | [[ARC Format]] | MT Framework `.arc` v7 |
@@ -37,7 +37,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Item Box Model]] | The RE1HD item box model in RE0 rooms (#132): RE1HD file compatibility, obstacle models (`na<n>`), material file rebuild |
 | [[Options Menu]] | The game's Options menu: pages, label textures, the top list, the manager's dispatch; the loader's **Enhanced** entry and page, its label, `[ENHANCED]` in `config.ini` (#138) |
 | [[Debug Menu]] | The loader's in-game debug menu (F5): room jump, save, invincibility, inventory; entry points (#71) |
-| [[Bot Channel]] | Loader named-pipe bot channel (`biorand-debug.ini` `bot=1`), binary snapshot/input protocol, C# & PowerShell clients (#95) |
+| [[Bot Channel]] | Loader named-pipe bot channel (`enhanced-debug.ini` `bot=1`), binary snapshot/input protocol, C# & PowerShell clients (#95) |
 | [[Bot]] | Bot v0 door sweep (`tools/bot/Bot`): planning over walk grids, tank steering, outcomes, report, `verify-seed.ps1 -DoorSweep` (#96) |
 | [[Co-op]] | Online co-op research (#139): controlled character and partner, input channels, two loaded rooms, pausing, snapshots, determinism, Steam |
 | [[Co-op Steam Invites]] | Steam invites for co-op (static): the native status/Yes-No box (`sDialog`), freezing the game, locking the title menu, Steam vtables, `connect` vs lobby |

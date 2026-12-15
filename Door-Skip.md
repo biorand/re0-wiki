@@ -12,7 +12,7 @@ All addresses are for the **Jan 28 2025** `re0hd.exe` (image base `0x400000`, no
 ## Settings
 
 * The setting is `DoorSkip=ON|OFF` in the `[ENHANCED]` section of the game's own `config.ini` (`%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini`), written by the Options menu's Enhanced page (`optionsmenu.cpp`). `doorskip.cpp` asks it at the start of each door (`DoorSkipSetting()`), so a change applies to the next door.
-* For tests, `door_skip=off|press|always` in `biorand-debug.ini` overrides both (`off` also turns the press off). Startup logs `door: hook sDoorLoad::update: ok (door_skip=press)` (or `always`).
+* For tests, `door_skip=off|press|always` in `enhanced-debug.ini` overrides both (`off` also turns the press off). Startup logs `door: hook sDoorLoad::update: ok (door_skip=press)` (or `always`).
 * Before the settings moved into the game's menu (during #177) this was a seed option, `doors/skip` with `door_skip=` in `mod.ini`; that is gone.
 * The hooks are installed whatever the setting, and every door is logged with its timings:
 
@@ -133,7 +133,7 @@ The game reads the keyboard and pads once a frame (`GetDeviceState`, `XInputGetS
 
 ## Checked in game (Windows, December 2026)
 
-The checks below were made while the setting was still `door_skip=` (seed or `biorand-debug.ini`); the doors behave the same with the in-game setting, which was checked separately: Door skip On from the title's Options → every door the plain fade (1.4 s, 2.0 s); switched Off from in game (status screen → Options) → the full door (7.75 s) unless Action is pressed.
+The checks below were made while the setting was still `door_skip=` (seed or `enhanced-debug.ini`); the doors behave the same with the in-game setting, which was checked separately: Door skip On from the title's Options → every door the plain fade (1.4 s, 2.0 s); switched Off from in game (status screen → Options) → the full door (7.75 s) unless Action is pressed.
 
 With `door_skip=always` (the screen goes from the room to black to dark grey to the next room, no door model or door sound), `door_skip=press` and `door_skip=off`:
 
@@ -143,5 +143,5 @@ With `door_skip=always` (the screen goes from the room to black to dark grey to 
 * A locked door: `tr02/1` showed "It's locked and can't be opened." and no door started.
 * A stage change: `dm04` → `sh06:0`, and the loader's start warps `tr07` → `pl0f` → `tr02`.
 * Partner following: Billy arrived with Rebecca through every skipped door with team mode on.
-* `door_skip` from `biorand-debug.ini` (and, before it was removed, from a mod's `mod.ini`).
+* `door_skip` from `enhanced-debug.ini` (and, before it was removed, from a mod's `mod.ini`).
 * Save and load right after a skipped door: saved on arriving in `tr02` (bot `SaveSlot 19`), restarted the game, loaded slot 20 from the title: `tr02` with Billy, playable, and the next skipped doors worked. (On staging the bot's `LoadSlot` is still the copy-save that starts a new game, fixed in [#127](https://github.com/biorand/re0/pull/127), so the load went through the title menu.)

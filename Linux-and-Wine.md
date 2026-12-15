@@ -21,11 +21,11 @@ tools/re0-wine.sh --kill                                 # stop the game
 |---|---|
 | `prefix/` | Wine prefix (64-bit, WoW64) |
 | `prefix/drive_c/biorand-steam/` | gbe_fork steamclient, `ColdClientLoader.ini`, `steam_settings/` |
-| `game/` | Where the game runs: copies of `re0hd.exe` and `steam_api.dll`, `nativePC` symlinked to the game folder, the loader, the installed seed, `biorand.log` |
+| `game/` | Where the game runs: copies of `re0hd.exe` and `steam_api.dll`, `nativePC` symlinked to the game folder, the loader, the installed seed, `enhanced.log` |
 | `downloads/` | gbe_fork archive, and on Arch the GStreamer packages |
 | `gst/` | GStreamer plugins unpacked from those packages (Arch, only if they are not installed) |
 
-The game folder is only read. `nativePC` is symlinked: nothing writes to it (the loader reads seeds from `mods\`, a real folder in `game/`). A `dinput8.dll`, `mods`, `biorand.log` or `biorand-debug.ini` in the game folder is left out.
+The game folder is only read. `nativePC` is symlinked: nothing writes to it (the loader reads seeds from `mods\`, a real folder in `game/`). A `dinput8.dll`, `mods`, `enhanced.log` or `enhanced-debug.ini` in the game folder is left out.
 
 Game data in the prefix:
 * Settings: `prefix/drive_c/users/<user>/AppData/Local/CAPCOM/RESIDENT EVIL 0 HD REMASTER/config.ini`
@@ -86,7 +86,7 @@ What the script does, for other distros or for doing it by hand:
 * **No virtual desktop on Xvfb:** without a window manager the game window never gets keyboard focus, so keys are ignored. In windowed mode inside a 1280x720 virtual desktop the title bar pushes the 1280x720 client area off screen. Fullscreen inside the virtual desktop fixes both.
 * **A Wine session started on another display is reused.** If any Wine process (`winepath`, `wineboot`) runs with your desktop's `DISPLAY` and `wineserver` is still up when the game starts, the game joins that session. It then sees that display's monitors (here a 1920x1080 `\\.\DISPLAY2`), goes fullscreen on the wrong monitor (1024x768 window in a 1280x1440 desktop), and keyboard input stops working. The script runs nothing with a display before the launch and runs `wineserver -k` / `-w` first.
 * **Input from scripts:** the attract reel that plays when the title screen is left alone ignores Enter. Wait for the title screen. At 9 fps an 80 ms key tap can fall between two frames, and the loader's F5 menu polls `GetAsyncKeyState` once a frame, so hold keys for about 300 ms. XTEST (`xdotool key --delay`, or python-xlib `xtest.fake_input`) works.
-* The PowerShell harness (`tools/Re0Harness.psm1`, `boot-new-game.ps1`, `verify-seed.ps1`) is Windows-only. On Linux, use `import` for screenshots, XTEST for keys, and `<work>/game/biorand.log`. On Windows without the Steam client, the harness uses the same gbe_fork setup through `RE0_LAUNCHER`: see [Workflow § Without the Steam client](Workflow#without-the-steam-client-windows).
+* The PowerShell harness (`tools/Re0Harness.psm1`, `boot-new-game.ps1`, `verify-seed.ps1`) is Windows-only. On Linux, use `import` for screenshots, XTEST for keys, and `<work>/game/enhanced.log`. On Windows without the Steam client, the harness uses the same gbe_fork setup through `RE0_LAUNCHER`: see [Workflow § Without the Steam client](Workflow#without-the-steam-client-windows).
 * Once, in an early run with an incomplete plugin set, the game died with `err:virtual:virtual_setup_exception stack overflow` while the movie parser failed. It did not happen again with the full plugin set.
 
 ## Other options looked at

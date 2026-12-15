@@ -151,9 +151,9 @@ Not in #129. The seed's key-item logic doesn't use the box: items are placed as 
 
 ## Debug options
 
-In `biorand-debug.ini` ([[Loader]] § Debug options):
+In `enhanced-debug.ini` ([[Loader]] § Debug options):
 
-* `box_items=<id>[:<count>],...` fills the box in the first room (before a `warp`), e.g. `box_items=32:15,43,44,45,53,5,38,6,63:1`. Fillers are added after two-slot items. Logged as `itembox: filled from biorand-debug.ini (11 slots) [...]`. Ignored when the seed has no box. The harness writes it with `Set-Re0Debug -BoxItems 32:15,43`.
+* `box_items=<id>[:<count>],...` fills the box in the first room (before a `warp`), e.g. `box_items=32:15,43,44,45,53,5,38,6,63:1`. Fillers are added after two-slot items. Logged as `itembox: filled from enhanced-debug.ini (11 slots) [...]`. Ignored when the seed has no box. The harness writes it with `Set-Re0Debug -BoxItems 32:15,43`.
 * `give=<id>[:<count>]` now also takes two-slot items (it uses the game's bag add, `0x4DB4C0`).
 
 ## Logging

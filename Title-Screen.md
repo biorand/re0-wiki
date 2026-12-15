@@ -51,7 +51,7 @@ Both sites are checked before either is written; if one can't be written the oth
 
 ## Checked in game (Windows, gbe_fork, December 2026)
 
-| Settings | What happened (`biorand.log`) |
+| Settings | What happened (`enhanced.log`) |
 |---|---|
 | SkipIntro=ON, DisableDemos=ON | `title: intro movie skipped` at 12 s, the title on screen, no movie opened in the next 35 s of idling |
 | SkipIntro=OFF, DisableDemos=OFF (set on the Enhanced page, saved on close) | As the game without the loader: `mt10_us.wmv` and `SyukyakuDemo.sngw` opened at 6 s; idle, `playdemo.wmv` at 39 s, then `mt10_us.wmv` at 75 s |
