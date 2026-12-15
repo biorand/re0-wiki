@@ -2756,3 +2756,76 @@ Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-j
 4. Can a `cPlayerThink` be put on the partner with its input getter on a network-fed channel 1, and can it shoot?
 5. Does a snapshot captured with `0x6136D0` and loaded on another PC reproduce the state, including the partner in another room? **Yes for flags and bags, partner in the same room** ([M2](#m2-shared-state)): loaded from the title screen, and from the guest's own game via the title screen; not from inside the game (assert at `0x618C94`). The partner in another room wasn't tried.
 6. Can `GetISteamGenericInterface` return `SteamNetworkingMessages002` with this `steam_api.dll`? **Yes** (probe, Dec 2026): see [Steam](#steam). ~~Sending over it isn't tested yet.~~ (done: the user's two-account Steam test on 14 Dec 2026 worked, [Co-op Steam Invites](Co-op-Steam-Invites#two-account-checklist-worked-14-dec-2026); whether that session used `ISteamNetworkingMessages002` or the `ISteamNetworking005` fallback wasn't recorded)
+
+## Open items
+
+What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`). The list comes from every older *Not done / Known bugs / Open / Untested* list on this page and on [[Co-op Network]] and [[Co-op Steam Invites]], minus the items later sections fixed (those are struck through where they were written). Each item links to where it is described. What works: [What works now](#what-works-now).
+
+### Bugs and limits seen in game
+
+* **Results counts are per PC.** Kills, shots and time on the results screen are each PC's own, and kills made through the network count on neither PC ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
+* **Enemy children aren't synced** (bats, `0x3B`, Marcus's `0x41` leeches). Each PC runs its own, their hits on the puppet are dropped, and Marcus's leeches don't spawn on the non-owner ([M5](#m5-enemies)). The leech-form Marcus's body and pieces are synced ([M7](#m7-leech-form-marcus-visible-game-over-split-4)).
+* **Story messages and `TimerState` share one reliable stream.** Under loss a resend holds every story message behind it (1–2 s at 10% loss) ([M13](#m13-robustness-under-a-bad-network-partly-done)).
+* **The host freezes during a mid-game join** (~3.5 s, the guest's load) ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption), [Co-op Steam Invites, Known limits](Co-op-Steam-Invites#known-limits)).
+* **The guest can't save its options.** The write would replace the whole shared save file ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)). The guest can't save its game either, by design ([M9](#saving-in-co-op)).
+* **Cosmetic:**
+  * A puppet's death copied in routine 2 sub 3 lies down only 1.5 s later ([M14](#bug-2-the-last-zombie-in-tr06-froze-on-the-guest-no-movie-8)).
+  * A corpse could drift 60–90 units, seen once. M14's settle rule may cover it; not measured again ([M13](#m13-robustness-under-a-bad-network-partly-done)).
+  * The Queen Leech's spit picks its own spread for globs 3 and 4 on each PC ([M12](#the-queen-leech-idle-motions-and-the-spit-7dd83e1)).
+  * The guest's timer reads ~1 frame above the host's ([M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
+  * The menu items aren't greyed out while linked, and the sound goes on during the join freeze ([Known limits](Co-op-Steam-Invites#known-limits)).
+* **Minor, seen once or harmless:**
+  * One sh00 resync right after the pl0f respawn ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).
+  * An Action trigger's replayed rest runs flag and camera ops on the non-owner ([M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)).
+  * `kPreEventOps` has no `BgSeContinue` ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).
+  * A type 6 trigger restarted after an unrelated cutscene of more than 1 s is sent as a new run ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
+  * The other player's bag messages apply while the inventory shows it ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
+* **Design limits:**
+  * If the host never reaches a choice, the guest waits 120 s and then answers itself ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).
+  * A message that is open when the host's timer runs out waits until it's closed ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).
+  * The valve turn has no facing check ([M10](#m10-the-queen-leech-the-pl18-valves-and-the-ending-spectator-hand-off)).
+  * The Billy player spectates the whole cable car stretch, ch03 to pl0f ([Billy and Rebecca Splits](Billy-and-Rebecca-Splits#spectating)).
+  * A player standing in a doorway blocks the other for 2.5 s ([Player push](#player-push-the-players-collide-again)).
+* **Not fixed, needs a look:**
+  * `EndSkippedTimer` reads `TimeAttackEnd` from a straight run of ops only ([M7](#m7-leech-form-marcus-visible-game-over-split-4), [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
+  * After sh0e's Demo 31, `CharChange2` (KeepOwn) leaves Rebecca on the upper floor; only partly checked ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
+  * A parked puppet keeps its arrange node, so a resync places it by the host's record ([Resync or join during a grab](#resync-or-join-during-a-grab), [question 5](#open-questions-need-the-game)).
+  * The trigger audit's leftovers: `sh06 T11`, triggers whose conditions read puppets, and the type 41 triggers with more ops ([M6c trigger audit](#unsure-triggers-decoded-static)).
+* **Harness-only states** (not reachable in play):
+  * tr0f T6 with flag 98 set by hand before Demo 2 crashed both games ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable)).
+  * tr06 T9–T11 with flag 73 set but T8 never run requested a game over ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
+  * The guest's own arrange node after the bot's `WarpRoom` ([Resync or join during a grab](#resync-or-join-during-a-grab)).
+
+### Not tried in game
+
+* **Enemies:** hunters, crows, Cerberus, Plague Crawlers and the bosses other than the Centurion and the Queen Leech. The knife in game ([M5](#m5-enemies)).
+* **Menus:**
+  * The gamepad's pause menu in co-op, which the pause rule doesn't cover ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable), [M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
+  * The guest's death in a menu from a real bite, and a spectating guest in a menu ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
+* **Network robustness** ([M13, Not done](#not-done)):
+  * Disconnects at bad moments (a barrier, a choice, a valve, mid-door, the guest's load).
+  * A 20-minute run.
+  * Doors and pickups by each player under the simulator, and both players taking the same item.
+  * Both players voting inside a long event under the simulator.
+  * 150 ms and no simulator, re-run after the new rules.
+* **Story and rooms:**
+  * A real split 3 → 4: the card, and the panel played by keys ([M7](#m7-leech-form-marcus-visible-game-over-split-4)).
+  * pl0d T6/T7/T8, the either-character zone ([M8](#partner-zones-that-set-a-flag-pl0d-t7t8-flag-269-sh0e-t12t13-flag-147)).
+  * `endScript`: no forcing `CharChange2` was reached ([M6](#m6-story), [[Co-op Network#story-sync-design]]).
+  * The kitchen lift (tr02 T8), a fully walked route to Billy's join, and Movie 10 with the other player in tr11 but off the roof ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable)).
+  * Doors that move both characters, `(flags & 3) == 2` ([M1](#m1-networked-puppets)).
+  * A puppet left hidden in a room whose enemies keep running ([M1](#m1-networked-puppets)).
+  * Mixed door skip: a `TriggerFired` in the first ~0.7 s of the late player's door, room loads other than doors, and the direct-playback path in game ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
+  * A snapshot with the partner in another room ([question 5](#open-questions-need-the-game)).
+* **Items and saves:**
+  * Picking up a dropped item, real drops, and killed enemies in a hand-off `RoomNodes`. After a join, the guest's HP comes from its own save ([M2](#m2-shared-state)).
+  * Box mode's item box in co-op ([M9](#saving-in-co-op)).
+  * A guest PC without `data0.bin` ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)).
+  * Loading the host's clear save back, and a unit test for the save guard ([M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks)).
+* **Steam.** The two-account test worked (the user, 14 Dec 2026), but its details weren't recorded, so these stay open:
+  * Does Steam refuse a private lobby without a lobby invite (the knock against Steam)?
+  * Does accepting *Invite to Play* with the game closed start RE0 with `+connect_lobby`, and does a launch-options warning show ([Co-op Steam Invites](Co-op-Steam-Invites#open-questions-need-the-game))?
+  * Which networking API the session used ([Co-op Network](Co-op-Network#steam-transport)).
+  * Never tried: the session-request callbacks (a host without `peer_steamid`), a `--host --steam` / `--join --steam` session from the command line, and languages other than English.
+  * M19's leftovers: a disconnect while a caption is held, a guest that refuses a load, a guest already in its own game when the host loads, and the pad's skip buttons on the caption ([Untested](Co-op-Steam-Invites#untested)).
+* **The status box and the freeze** (static questions): does a box drawn in gameplay sit above the HUD, what still advances under the freeze, does the MT lobby helper ever act on callback 333, and is there a disabled look for the title's menu items ([Co-op Steam Invites](Co-op-Steam-Invites#open-questions-need-the-game))?
