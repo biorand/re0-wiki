@@ -421,6 +421,8 @@ When a room changes owner while the old owner is still in it, or leaves the room
 3. applies **its own unacked hits** with a `seq` above the hand-off's `hitAck` (`Takeover::unackedHits`). Those are hits the old owner received after it stopped owning the room (counted as misrouted and dropped there). So each hit is applied exactly once, on whichever PC owned the enemy when the hit arrived;
 4. without a hand-off (1 s timeout, or `OnDisconnect`), it takes over from the newest batch state per enemy and that batch's `hitAck`.
 
+**A load while the session goes on** (Dec 2026, [Splits night 2](Co-op#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)). The save record builds the units in their spawn state (sh2a's Centurion: routine 0, no motion), so a guest that loads must not take its own units for the truth. A guest's **hard resync** that leaves a room whose AI it runs keeps the live states (`HoldForReload`) and puts them back on its first playable frame (`ResumeAfterReload`, a `Takeover` from those states). A guest sync that **starts** in the game (a join or rejoin) learns the host's room before its own, so in a shared room it runs (the host spectating) it waits for the host's hand-off.
+
 | Change | Old owner | New owner |
 |---|---|---|
 | Host leaves the shared room | host: `EnemyHandoff`, enters its new room | guest: waits, takes over |
