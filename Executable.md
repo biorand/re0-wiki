@@ -912,7 +912,7 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x517C20` | Poison tick: −1 HP while HP > 1 (poison never kills) |
 | `0x5037F1` | The `startGameOver` call when the player's death animation ends (in game: 4 s after the killing bite) |
 | sGameState `+0x50` bit `0x8000` | Written by hand: pause mode 3 on (mask `0x8`), everything frozen, no menu shown (it is the system-error state of `0x4021E0`, not the pause menu) |
-| `dinput8.dll` `BiorandDebugState` `+0x38` / `+0x3C` | M16: menu state (0 none, 1 paused, 2 running, 3 closing) / enemy inbox size |
+| `dinput8.dll` `EnhancedDebugState` `+0x38` / `+0x3C` | M16: menu state (0 none, 1 paused, 2 running, 3 closing) / enemy inbox size |
 
 ### Co-op #176 (Steam invites), checked in game (Jan 28 2025)
 
