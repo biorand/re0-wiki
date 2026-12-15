@@ -32,14 +32,14 @@ Invites need no setup: they are on in every game without `--host` / `--join` on 
 | `lobby` | `steam` | `steam`: a private Steam lobby. `local`: tests on one PC (files in `lobby_dir`, UDP on 127.0.0.1, bot CoopTest 9 stands in for an invite) |
 | `lobby_dir` | `%TEMP%\biorand-re0-lobbies` | `local` only |
 | `lobby_port` | `27350` | `local` only: the UDP port a host listens on |
-| `invite_key` | `F6` | the key that opens Steam's invite dialog: `F1`-`F24`, a virtual-key code (`0x75`, `117`) or `0` for none |
+
 | `lobby_invite_only` | `0` | `local` only: `1` = entering needs a lobby invite, like a private Steam lobby (tests the knock) |
 | `invite_presence` | `1` | `0` (tests): never write rich presence (`connect_private`, `biorand_knock`). A second game on the same Steam account would otherwise overwrite or clear the first one's |
 
 ### Flow
 
 1. **Every player** opens a private lobby of two at start (`CreateLobby(k_ELobbyTypePrivate = 0, 2)`), the inviter's own. It waits for `ISteamUser::BLoggedOn` (checked once a second): an offline client answers `EResult 3` at once. Lobby data: `biorand_coop=1`, `host=<SteamID64>`, `loader=<LoaderVersionText, dll-xxxxxxxx>`, `protocol=8` (M19; 7 before). The log reads the data back once (`read back: marker 1, host us, loader ours, protocol 8; owner us, members 1 of 2`). Never public or friends-visible.
-2. **Inviting**: the friends list's *Invite to Play* (our rich presence `connect_private`), or Steam's invite dialog (F6 / the F5 menu). See [Inviting](#inviting-the-friends-list-and-the-invite-dialog).
+2. **Inviting**: the friends list's *Invite to Play* (our rich presence `connect_private`). There is no invite key or menu entry in the game (the F6 key and the F5 menu's entry were removed on 15 Dec 2026); only the bot opens Steam's invite dialog. See [Inviting](#inviting-the-friends-list-and-the-invite-dialog).
 3. **The friend accepts**: with the game closed, Steam starts it with `+connect_lobby <id>` (parsed from `GetCommandLineW` at start; *Invite to Play* puts our `connect_private` string, the same text, on the command line); with it running, callback 333 `GameLobbyJoinRequested_t` (a lobby invite) or 337 `GameRichPresenceJoinRequested_t` (*Invite to Play*: its connect string goes through the same parser) arrives. The loader registers its own `CallbackBase` for 333 on the game thread and **replaces the game's handler** `0x682680` (bytes `56 8B 74 24 08` checked) with a `jmp`, so the game's MT lobby helper doesn't act on it. The same request twice within 5 s is ignored.
 4. **The guest** enters the lobby (`JoinLobby`, `LobbyEnter_t`, response 1 = ok, 4 = full; any other answer, such as 3 *not allowed* for a private lobby without a lobby invite, starts the [knock](#the-knock-a-private-lobby-needs-a-lobby-invite)) and checks the data: the marker, then `loader` equal to its own (else the box *Can't join … your BioRand loader is a different version*, member state `mismatch`, and it leaves; nothing connects), then `protocol`. A guest in its own game first gets the Yes/No (below). Then it sets the member data `biorand_state=joining` and arms the network as guest with `peer_steamid` = the lobby's `host`.
 5. **The host** polls the members every 500 ms. A member in state `joining` arms its network as host; `declined` / `mismatch` / `busy` show a box and nothing starts.
@@ -67,7 +67,7 @@ The overlay's friends list (Shift+Tab) is the same web UI, so it shows the same 
 |---|---|---|
 | *Invite to Play* | rich presence `connect_private = "+connect_lobby <our lobby id64>"` (the same text as Steam's own lobby invites, so a cold start and callback 337 both parse it) while a friend can join: our lobby is open, nobody is connected or connecting, and this game isn't joining or the guest of another. Deleted (`SetRichPresence(key, "")`) otherwise, set again when the slot frees. Steam drops it when the game quits | `rich presence connect_private = +connect_lobby #xxxx …: SetRichPresence true; read back: the same` |
 | Callback 337 | `GameRichPresenceJoinRequested_t` (`CSteamID friend; char connect[256]`, 264 bytes) registered next to 333; the game has no handler for it | `join request from Steam (callback 337, Invite to Play)` |
-| The invite dialog | key `invite_key` (default **F6**: the game binds no F key, F5 is the debug menu) or the F5 menu's *Co-op: invite a Steam friend (F6)* (shown when invites are on). Checks, in order: invites off by a session from the command line (`--host` / `--join`) or `invites=0`, connected, joining, a guest, `lobby=local`, Steam not up, not logged on, lobby not open, `IsOverlayEnabled` false; else `ActivateGameOverlayInviteDialog(our lobby)`. Either way a status box for 3-5 s (below). One request a second at most | `Steam's invite dialog (F6): ActivateGameOverlayInviteDialog(our lobby #xxxx) called …` or `… not opened: <why>` |
+| The invite dialog (bot `CoopTest` 13 only) | Players invite from the friends list. The F6 key (`invite_key`) and the F5 menu's *Co-op: invite a Steam friend (F6)* were removed (15 Dec 2026); only the bot opens the dialog. Checks, in order: invites off by a session from the command line (`--host` / `--join`) or `invites=0`, connected, joining, a guest, `lobby=local`, Steam not up, not logged on, lobby not open, `IsOverlayEnabled` false; else `ActivateGameOverlayInviteDialog(our lobby)`. Either way a status box for 3-5 s (below). One request a second at most | `Steam's invite dialog (bot (CoopTest 13)): ActivateGameOverlayInviteDialog(our lobby #xxxx) called …` or `… not opened: <why>` |
 | Whether the overlay opened | `GameOverlayActivated_t` (331, `{u8 active}`) registered by us (the game has none) | `the Steam overlay opened (GameOverlayActivated_t, 31 ms after we asked …)`, or `no GameOverlayActivated_t within 3 s …` |
 
 Invite dialog boxes (group `0x11`, the rotating ids; `Box::Invite`):
@@ -169,7 +169,7 @@ A box that can't open yet (`+connect_lobby` is handled at start, before the dial
 | Declined | <name> didn't join. |
 | Knock (host, Yes/No, No first) | <name> wants to join your game. / Allow? |
 | Left | <name> left the game. (M19: then the session ends: see [M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)) |
-| Invite key (F6) as a guest | Steam invite: you are in a friend's game. / You can invite once it ends. |
+| The invite dialog (bot `CoopTest` 13) as a guest | Steam invite: you are in a friend's game. / You can invite once it ends. |
 
 Names are Steam persona names cut to printable ASCII, `<` `>` → `(` `)`, at most 24 characters; without one, "your friend".
 
@@ -185,7 +185,7 @@ SteamIDs are logged as `#xxxx` (an FNV hash), Steam names not at all (`<name>`),
 | 10 | answer the open Yes/No (`i1` 1 Yes, 2 No) |
 | 11 | a New Game at once from an idle title, difficulty `i1` |
 | 12 | the join freeze by itself (`i1` 1 on, 0 off) |
-| 13 | Steam's invite dialog, exactly as F6 asks for it (opens it or shows why not) |
+| 13 | Steam's invite dialog for our lobby (opens it or shows why not); no key or menu opens it |
 | `BiorandDebugState` v2 (0x100 bytes) | `+0xE0` invite stage, `+0xE4` runtime session (0 none, 1 armed, 2 live), `+0xE8` frozen, `+0xEC` freeze serial, `+0xF0` u64 own lobby, `+0xF8` invites on, `+0xFC` box; `re0-inspect coop` shows them |
 | `lobby=local` | lobby `lobby-<id>.ini` (data, `pid`) and members `lobby-<id>-member-<id>.ini` in `lobby_dir`; a dead pid's files are ignored; lobby id `0x0186000000000000 \| pid`, self id `0x0110000100000000 \| pid` |
 | `lobby_invite_only=1` | a local lobby that needs a lobby invite: `lobby-<id>-knock-<player>.ini` (the guest's knock), `lobby-<id>-invited-<player>.ini` (the host's lobby invite) |
@@ -204,7 +204,7 @@ The test instance started Steam (`Steam is up (app 339340, overlay enabled …)`
 Two Steam accounts that are friends, both with this loader (`t3/coop-remove-ini` or later) and no `--host` / `--join` on the command line (invites are on by default; no file is needed). Check each log for `invite:` lines.
 
 1. Both start: each log shows `our private lobby #xxxx is open: data 4/4 set; read back: marker 1, host us, loader ours, protocol 8; owner us, members 1 of 2`, then `rich presence connect_private = +connect_lobby #xxxx …: SetRichPresence true; read back: the same`.
-2. Host: Steam friends list → right-click the friend (in RE0) → ***Invite to Play***. It should be there now; the friend should **not** see *Join Game* on the host. Or press **F6** in game (or F5 → *Co-op: invite a Steam friend (F6)*): Steam's *Choose Friend to Invite* opens; pick the friend (this sends a lobby invite, so no knock is needed).
+2. Host: Steam friends list → right-click the friend (in RE0) → ***Invite to Play***. It should be there now; the friend should **not** see *Join Game* on the host. (The F6 key and the F5 menu's invite entry, which opened Steam's *Choose Friend to Invite*, were removed on 15 Dec 2026.)
 2a. After *Invite to Play* the guest's log shows `join request from Steam (callback 337, Invite to Play)` (game running) or `started by an accepted invite` (cold start), then either `entered lobby #xxxx: ok (response 1)` or `failed (response 3)` → `knocking` → host `friend #xxxx knocked … InviteUserToLobby true` → guest `entered … ok`. Note which one: it settles whether Steam enforces private lobbies.
 3. **Friend's game closed**: accept. Does Steam start RE0 with `+connect_lobby` (log: `started by an accepted invite`), and does a launch-options warning appear? The friend should see *Joining game...*, then follow the host.
 4. **Friend at the title**: accept. Live at once; New Game / Load Game refused with the fail sound; no attract demo; the host's New Game or Load Game is followed.
@@ -552,7 +552,7 @@ Interface strings: `SteamClient014`, `SteamUser017`, `SteamFriends014`, `SteamUt
 
 | # | Method | | # | Method |
 |---|---|---|---|---|
-| 0 | `GetPersonaName()` → `const char*` | | 27 | `ActivateGameOverlayInviteDialog(CSteamID lobby)` (used: F6) |
+| 0 | `GetPersonaName()` → `const char*` | | 27 | `ActivateGameOverlayInviteDialog(CSteamID lobby)` (used: bot `CoopTest` 13) |
 | 3 | `GetFriendCount(int flags)` | | 37 | `SetRichPresence(const char* key, const char* value)` → bool |
 | 4 | `GetFriendByIndex(int i, int flags)` → CSteamID | | 38 | `ClearRichPresence()` |
 | 5 | `GetFriendRelationship(CSteamID)` | | 39 | `GetFriendRichPresence(CSteamID, const char* key)` → `const char*` |

@@ -60,7 +60,7 @@ Status on 15 Dec 2026, branch `coop`. Each point links to the section that shows
 
 **Played on two PCs.**
 * **LAN**, `--host` / `--join` over UDP: two LAN sessions by the user. Their bugs were fixed in [M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight) and [M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable).
-* **Steam invites** ([Co-op Steam Invites](Co-op-Steam-Invites#implementation-176)): the private lobby, *Invite to Play* and F6, the loader check, the join and the Steam link. The user reported that the two-account test (two PCs, two Steam accounts) worked on the night of 14 Dec 2026. Which checklist steps and log lines were seen wasn't recorded ([checklist](Co-op-Steam-Invites#two-account-checklist-worked-14-dec-2026)).
+* **Steam invites** ([Co-op Steam Invites](Co-op-Steam-Invites#implementation-176)): the private lobby, *Invite to Play* (no in-game invite key or menu entry since 15 Dec 2026), the loader check, the join and the Steam link. The user reported that the two-account test (two PCs, two Steam accounts) worked on the night of 14 Dec 2026. Which checklist steps and log lines were seen wasn't recorded ([checklist](Co-op-Steam-Invites#two-account-checklist-worked-14-dec-2026)).
 
 **Works in game** (most of it checked with two games on one PC and the bot):
 * **Starting.** A New Game together: the opening and the start caption are skipped by a vote of both players ([M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight), [M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)). Load Game in step ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)). A mid-game join, with the host frozen ~3.5 s ([M2](#m2-shared-state), [M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)).
@@ -1203,7 +1203,6 @@ re0hd.exe --host 192.168.1.10:27350          re0hd.exe --join 192.168.1.10:27350
 ; <game>\biorand-debug.ini (tests only)
 bot=1
 [coop]
-inventory_pause=1
 shared_death=0
 ```
 
@@ -1218,10 +1217,9 @@ shared_death=0
 | `puppet_damage=0` | `0` | Hits on the puppet are logged and dropped; its HP is pinned (to the remote HP with `partner=network`) |
 | `puppet_weapon=0` | `1` | Don't copy the remote weapon (`setWeapon` `0x50D870`) |
 | `park=0` | `1` | Don't hide the puppet while the remote player is in another room |
-| `player_collision=0` | `1` | The players walk through each other (M5's non-solid puppet) instead of colliding ([Player push](#player-push-the-players-collide-again)) |
+
 | `interp_delay=<ms>` | `100` | How far behind the remote clock the puppet plays (0..1000) |
 | `send_hz=<n>` | `30` | `PlayerState` rate (1..60) |
-| `inventory_pause=0\|1` | unset | Unset: the inventory and the map pause only while no other player is in this player's room ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). `1` always pauses (single-player), `0` never (question 3) |
 | `background=1` | `1` | Keep running while unfocused |
 | `overlay=0` | `1` | No co-op status line |
 | `net_log=0` | `1` | No `coop: net ...` line every 5 s |
@@ -1231,6 +1229,8 @@ shared_death=0
 | `resync_slot=<1..20>` | `20` | The save slot borrowed **in memory** for the capture and the load (restored right after; nothing is written to disk) |
 | `shared_death=0` | `1` | One player's death doesn't end the other's game |
 | `leech_sync=0` | `1` | No `LeechPieces` (`0x1CC`) for the leech-form Marcus ([M6e](#m6e-leech-form-marcus-pieces-not-visible-yet), [M7](#m7-leech-form-marcus-visible-game-over-split-4)) |
+
+**Fixed, no switch** (since 15 Dec 2026; the keys were removed so players can't change them): the players collide ([Player push](#player-push-the-players-collide-again); `player_collision=0` made them walk through each other), and the inventory and the map pause only while no other player is in this player's room ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu); `inventory_pause=1` / `0` forced always / never). For tests the bot's `CoopTest 7` (`SetPolicy` in `tools/coop-test.ps1`) still sets the pause policy. The UDP port comes only from the command line (`--host [address][:port]`, `--join address[:port]`); `biorand-debug.ini` can't set it (`port=` is a session key), except `lobby_port=` for the `lobby=local` test lobby.
 
 Source: `src/loader/src/enhanced/coop/config.h` (keys), `coop.cpp` (game side).
 
