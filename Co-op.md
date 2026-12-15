@@ -2799,6 +2799,82 @@ Branch `t3/coop-night-splits-1` (rebased on `coop` `6f7c7b4`, the layout convers
 * Mixed door skip during the fall: not tried; the spectator never takes a door (it follows by warp).
 * Splits 5, 6 and 11 weren't run again this night.
 
+### Enemy sweep: every enemy type with co-op sync (15 Dec 2026)
+
+Branch `t3/coop-night-enemies` (on `coop` `0382e3d`), head `085acfe`. Jan 28 2025 build, test pair `F:\re0-coop\p2` (A host Rebecca, B guest Billy, 127.0.0.1:27360). Every enemy class was put in a room with both players: the owner's PC runs the AI and the other PC shows puppets. Each type was checked for puppet drift, the enemy's attacks on each player, hits from each player, death, the kill count, and the room after leaving and coming back.
+
+**How** (`tools/coop-test.ps1`, section *Enemy sweep*; nothing watched, nothing keyed):
+* `Fresh-Pair`: a new game on both, Billy joined, both invincible, HP 999, and a loader HP floor (bot **CoopTest 17**: below 900 back to 999, so bites and grabs play out). 38–48 s.
+* `Arm-Room <code>`: sets the records' enemy flags (`0x312+n`) and act flags (`0x612+n`, `-NoAct` to leave them clear) from `data/rooms/<code>.json` on both PCs. `Warp-Both` warps the owner first and waits for the `room=` log line (works for rooms that load as a variant, e.g. tr02 → tr1b).
+* **CoopTest 16** (`Shoot <I> <slot> <weapon> <level> [-Melee] [-Height h]`): our player's hit on an enemy arrange slot through the enemy's `+0x8C`, with the 0x18-byte `HitInfo` `sWeapon::hit` builds. It is routed like a real shot (`EnemyHit` to the owner from the other PC), so one call checks "damage once on the owner" from either PC. `-Height 10` hits crows, bats and wall units that a hit at +100 misses.
+* `Test-EnemyRoom` (one room, ~40–45 s): owner by `AI:me`, a hit from each PC, attacks on each player (`PlayerHit` sent/applied), grabs, falls (Y < −300), `Drift` (both PCs sampled at once by `re0-inspect sample`, best playback lag 0–400 ms: mean / p95 / max distance, yaw, same-motion %), a kill by each player (`Prep-Fight` sets the enemies' HP to 1), kill counts (u16 `[0xDCBE9C]+0x4A`), dead states on both, re-entry, asserts and crashes. `Sweep-Rooms` runs a list and writes JSON lines.
+* `Start-BossFight <Boss>`: the flags and the spot that start a boss's script, then the intro skipped (see the table).
+* `re0-inspect`: `enemies` lines carry `slot`, `yaw`, `attr` and `coll`; new `sample <view> <ms>` and `dump <expr> <len> <file>` (a memory dump to disassemble; the exe on disk is encrypted).
+
+#### Checklist
+
+Drift: mean / p95 in units at the best lag (110–130 ms). "Kill" = the shooter's PC counts it.
+
+| Type | Class id | Room | Result | Notes |
+|---|---|---|---|---|
+| Zombies (vest, sleeve) | `0x16`, `0x17` | sh08 | pass | Hit once on the owner from both PCs; attacks on the guest routed; drift ≤ 0.7 / 1.4; kills on each PC; dead after re-entry. Also owner hand-off and resync mid-fight (below). |
+| Zombies (researchers) | `0x6A`, `0x6B` | sh11 | pass | Drift 0.5 / 1.1; kills A 3→4, B 1→2; dead on both after re-entry. |
+| Zombies (maintenance) | `0x5A`, `0x5B` | pl01 | pass | Drift ≤ 0.4 / 1.0; kills on each PC. |
+| Edward, train and other zombies | `0x10`–`0x1A`, `0x50/0x51`, `0x15` | tr06/tr07 | not rerun | The zombie class (`uEnemy10` and its subclasses, one damage entry `0x4200C0`), covered by M5 and M14; the three variants above passed. |
+| Cerberus | `0x2A` | tr09; tr02 guest first | pass, 1 open | 6/6 bites on the guest routed; owner bitten locally; drift 0.3–2.1 / ≤ 5.6; kills fixed (`11bef5b`); hand-off B→A on the host's arrival with no jump. **Open:** 3 falls through the floor on the owner (below). |
+| Crow | `0x2B` | sh09 | pass | Perched crows wake and attack: 2 `PlayerHit` and 2 grabs on the guest; drift ≤ 2.7; the guest's kill counts on the guest (B 2→3). A hit at +100 misses a crow: use `-Height 10`. |
+| Plague Crawler | `0x2C` | sh0e | pass | Hit once; killed, counted, stays dead. Didn't move in 12 s (it waits for its trigger). |
+| Hunter | `0x2F` | sh08, sh11, dm0a (guest first) | pass | 7–10 hits on the guest routed; drift ≤ 1.3 / 1.0; the kill counts at the end of its death (routine 4, ~5 s), on both PCs alike. Its decapitation (group 6 index 3) kills at any HP, the HP floor or not: as in single player, a game over for both. |
+| Lurker | `0x30` | pl0c | partial | Hit once (105 → 89); the guest's kill counts on the guest; dead after re-entry. It stayed in routine 1 sub 0 in the water with the players next to it: no attack seen (its swallow needs its script, the `loc2` flags). |
+| Giant spider | `0x34` | dm00 | pass after 3 fixes | See *Fixes* 2–4. Drift 0.1–0.8 / ≤ 2.5; quaternions equal on both; 3 kills by both PCs on both; stays dead. |
+| Small bat | `0x35` | ch00 (and the Giant Bat's) | pass after a fix | See *Fixes* 5. Drift 2–3 / 4–6 (fast fliers); dead on both; kills on each PC. A dead bat lies at Y −710 on the owner too (native). |
+| Eliminator | `0x39` | sh08 | pass | Hit once; 4/4 attacks on the guest routed; drift ≤ 0.9; kills A 0→1, B 0→1. |
+| Leech | `0x40` | tr0c | pass | 15 leeches; 4 hits and 1 grab on the guest routed; drift ≤ 0.8 / 3.4; dead on both. Leeches never count as kills (the kill counter skips `0x40..0x42`). |
+| Mimicry Marcus | `0x43` | sh04 | pass (recheck) | 2 hits and 1 grab on the guest; drift 0.3 / 1.1. In this form a shot leaves it at 300 (as in single player). |
+| **Stinger** | `0x31` | tr0b | pass | Start: flag 120, host into zone 4 (`(2540, 250, 190)`) → tr0b T6, Movie 11 on both, skipped. Drift 0.4 / 1.3; 2 hits on the guest; hits from both PCs once (500 → 492 → 484); the guest's kill: dead on both (2 → 4), flag 86 on both, the guest's count +1 at routine 4; stays dead. |
+| **Giant Bat** | `0x3C` | ch01 | pass | Start: EF83, flags 214/404, re-entry. Drift 4.1 / 12.3 (a 7 m flier); it carries Rebecca repeatedly, the same on both PCs (3–6 apart), always released. The host's kill: **Demo 92 once on both** (held 33 ms at the barrier), flags 213/238 on both, both play on. |
+| Proto-Tyrant (2nd) | `0x38` | pl13 | pass | Start: the guest in zone 6 (local flag 2), the host in camera 4/5 → pl13 T5, Demo 112 on both, skipped. Drift 0.8 / 2.2; 2 hits on the guest; hits once; the guest's kill counted on the guest; flag 260 (T6) on both; stays dead. |
+| Proto-Tyrant (1st) | `0x37` | bt02 | not run | Same class methods as `0x38` (wiki Enemy IDs); its lift script wasn't set up. |
+| Centurion | `0x3A` | sh1d | pass (brief) | Hits once from both; the guest's kill: dead on both, counted on the guest. No story context (its death trigger T9 needs flag 178), and no attack seen in 15 s. |
+| Queen Leech (1st) | `0x46` | pl17 | pass (recheck) | Intro (Demo 33) skipped; drift 0.9 / 2.4; it grabbed the guest's player (grab and release logged on both); hits once; the guest's kill: the end demo (`p1701`) once on both, released together (16 ms). |
+| Queen Leech (2nd) | `0x47` | pl18 | not rerun | [M10](#m10-the-queen-leech-the-pl18-valves-and-the-ending-spectator-hand-off), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save). |
+
+**Across types:**
+* **Owner leaves mid-fight** (sh08, 5 enemies attacking): the guest takes over all 5 from the hand-off with no jump (`(3950, 2614) -> (3950, 2614)`), runs them for 8 s; the host comes back and takes them over from the guest's states; drift then ≤ 0.8 / 2.0.
+* **Resync mid-fight** (sh08, bot CoopTest 14): the guest's hard resync (title, the host's record) and back; the same 5 enemies, same routines and HP on both, drift ≤ 0.5 / 2.7, `sync ok`.
+* **Weapons** (CoopTest 16 from both PCs on sh08 zombies): shotgun (id 4, 85 → 1), knife (id 1, melee flag, `HitSource::Melee`) and grenade (id 6, −1 → −117): each applied once on the owner, the guest's through `EnemyHit`.
+* No assert in any run; the crash logger caught two guest crashes (spiders, fixed).
+
+#### Fixes
+
+1. **`11bef5b` A kill made through the network didn't count on the shooter's PC.** The death report (`0x4C81B0`) counts a kill for `+0x6860` (last attacker) only if it is the controlled unit (`0x417BF0`). The puppet's `+0x6860` was never written, so the guest's kills counted nowhere. `WriteState` now writes the owner's last attacker as this PC's unit (`enemy::AttackerOnThisPc`: `Local` / `Partner` / `None`) and weapon. Cerberus, spiders, crows, bats, zombies and bosses then counted on the shooter's PC only.
+2. **`e44f5e5` A puppet kept its old tilt.** `setYaw` (`0x71AC90` → `0x719CC0` quat → Euler, `0x719F20` back) replaces only the yaw, so a spider that had been on a wall stood on its side on the floor, 70 units up and 30 off, and up to 180° turned. `EnemyState` now carries the owner's quaternion (`rot[4]`, i16 × 32767; 88 bytes, 13 states per batch part, `kBatchVersion` 2). `enemy::PuppetRotation` uses it when the owner's unit is tilted (`|x|` or `|z|` > 0.02), else a turn about Y by the interpolated yaw; parts are interpolated by `LerpRotation`. Tested in `TestPuppetRotation`.
+3. **`e170850` Guest crash at a spider's death** (`CRASH access violation at 0x44A00000 (execute)`, stack `0x461430` …). A spider's routine 1 (`0x45DA30`) runs `0xD7EA84[surface][sub]` then `0xD7EB8C[surface][sub]`, where the surface is `+0x6AE8` (0..2; the second tables have 29, 18 and 16 subs). The hit moves the owner's spider to another surface; the puppet (hit only on the owner) kept its own, and the owner's death state (routine 1 sub 17) went past the table into the float `1280.0`. The surface is now sent in the `variant` byte (`uEnemy34::mSurface`, `game::ValidSpiderSurface`). The crash logger now also logs jumps into data (execute violations), which is how this was found.
+4. **`085acfe` The same crash with the surface synced** (once, in a `Sweep-Rooms` run: slot 282 reported dead in routine 1 sub 17). A spider reported dead in its live routine 1 (shot off a wall or the ceiling) is now driven from the owner's states until the owner's is in its death routine (2, a few frames later), and only that is copied (`enemy::DeathCopyWaits`, tested). Not reproduced in 5 runs since.
+5. **`75b3082` Small bats were never puppets.** Their five routines are empty (`0x9E2AC0`); the update (`uEnemy35::update`, `0x46CFF0`, vtable `0xCC0458 +0xA4`) flies them itself, so the routine thunks never saw them: each PC flew its own bats (300–1100 units apart), and a bat killed on the owner never died on the guest. The update is hooked like the Queen Leech's and goes through the puppet path (driven: skipped; dying: the death plays out). A bat's death is reported by the pre-update (`0x4CBFD0`) only on the frame it was hit (`+0x6A0C & 0x2000000`, never on the guest), so the copied death sets that bit once: the guest's kill counts on the guest.
+
+**Harness fixes on the way:** `Warp-Both` waited 50 s for rooms that load as a variant; the owner is the PC with `AI:me` (a guest that entered first hands a shared room to the host); `Kills` read `+0x12` instead of `[0xDCBE9C]+0x4A`; the HP keeper went from a background job to the loader (CoopTest 17).
+
+#### Cycle times
+
+| Cycle | Step | Time |
+|---|---|---|
+| 1 | build (incremental) / unit tests | 5–35 s / 20–25 s (one 154 s after a header change) |
+| 1 | `Fresh-Pair` (deploy, new game, tr07, Billy joined, HP floor) | 38–53 s (`Setup-Tr07` 13–17 s, `Join-Fast2` 21–28 s) |
+| 1 | `Warp-Both` | 3.6–5.5 s (was up to 50 s for variant rooms: now waits on the `room=` line) |
+| 2 | one room (`Test-EnemyRoom`) | 39–63 s, most 40–45 s (was 112 s with a guest crash and a fresh pair) |
+| 3 | boss start (`Start-BossFight`, intro skipped) | 8–16 s (by hand first: ~2 min per boss to find the trigger) |
+| 3 | re-entry check (out and back) | 8–10 s |
+
+The slowest step left is `Join-Fast2` (21–28 s) in every fresh pair; a run that ends in a game over (Hunter decapitation) or a crash needs one.
+
+#### Open
+
+* **Enemies falling through the floor on the owner** (not fixed, cause unknown): a Cerberus in tr09 (after test teleports; it fled to z −60, past the floor's −50), a Cerberus in tr02 (no teleports; running at z ≈ 526, the floor ends at 530), and a spider in dm00 (Y −34538, 6000 units sideways, not hit). None came back after the fixes above (three tr02 wake-ups, 8 dm00 runs), and none happened in single player (tr09, dm00 40 s). After a fall, the fallen dog could still grab Rebecca (death at (0, 0, 0) with full HP).
+* The Lurker's attack, the Plague Crawler's and the Centurion's attacks weren't seen (their triggers weren't set up); the first Proto-Tyrant (bt02) and the second Queen Leech weren't rerun.
+* `Drift` reports yaw differences for upside-down spiders (yaw from `2·atan2(qy, qw)` means little there); the quaternions are the same on both PCs.
+* A kill counts only when the dead enemy reaches its last death routine (Hunter, Stinger: ~5 s). A player who leaves the room before that loses the count, on either PC (as in single player).
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -2817,8 +2893,9 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Bugs and limits seen in game
 
-* **Results counts are per PC.** Kills, shots and time on the results screen are each PC's own, and kills made through the network count on neither PC ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
-* **Enemy children aren't synced** (bats, `0x3B`, Marcus's `0x41` leeches). Each PC runs its own, their hits on the puppet are dropped, and Marcus's leeches don't spawn on the non-owner ([M5](#m5-enemies)). The leech-form Marcus's body and pieces are synced ([M7](#m7-leech-form-marcus-visible-game-over-split-4)).
+* **Results counts are per PC.** Kills, shots and time on the results screen are each PC's own, and ~~kills made through the network count on neither PC~~ (fixed: they count on the shooter's PC, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)) ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
+* **Enemies falling through the floor on the owner** (two Cerberus, one spider; cause unknown, not seen again after the Dec 2026 fixes): [Enemy sweep, Open](#open-1).
+* **Enemy children aren't synced** (the Giant Bat's summoned bats; the ch00 bats, which are arranged, are puppets since the Enemy sweep; `0x3B`, Marcus's `0x41` leeches). Each PC runs its own, their hits on the puppet are dropped, and Marcus's leeches don't spawn on the non-owner ([M5](#m5-enemies)). The leech-form Marcus's body and pieces are synced ([M7](#m7-leech-form-marcus-visible-game-over-split-4)).
 * **Story messages and `TimerState` share one reliable stream.** Under loss a resend holds every story message behind it (1–2 s at 10% loss) ([M13](#m13-robustness-under-a-bad-network-partly-done)).
 * **The host freezes during a mid-game join** (~3.5 s, the guest's load) ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption), [Co-op Steam Invites, Known limits](Co-op-Steam-Invites#known-limits)).
 * **The guest can't save its options.** The write would replace the whole shared save file ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)). The guest can't save its game either, by design ([M9](#saving-in-co-op)).
@@ -2852,7 +2929,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Not tried in game
 
-* **Enemies:** hunters, crows, Cerberus, Plague Crawlers and the bosses other than the Centurion and the Queen Leech. The knife in game ([M5](#m5-enemies)).
+* **Enemies:** ~~hunters, crows, Cerberus, Plague Crawlers and the bosses other than the Centurion and the Queen Leech. The knife in game.~~ (tried with synthetic hits from both PCs, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)). Still not tried: the first Proto-Tyrant (bt02); the Lurker's swallow, the Plague Crawler's and the Centurion's attacks; real (keyed) shotgun and knife use ([M5](#m5-enemies)).
 * **Menus:**
   * The gamepad's pause menu in co-op, which the pause rule doesn't cover ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable), [M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
   * The guest's death in a menu from a real bite ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). ~~A spectating guest in a menu.~~ (tried: it showed the other player's bag and couldn't be closed; fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
