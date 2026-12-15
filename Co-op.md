@@ -66,7 +66,7 @@ Status on 15 Dec 2026, branch `coop`. Each point links to the section that shows
 * **Starting.** A New Game together: the opening and the start caption are skipped by a vote of both players ([M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight), [M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)). Load Game in step ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)). A mid-game join, with the host frozen ~3.5 s ([M2](#m2-shared-state), [M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)).
 * **The story, start to end.** The guest spectates until Billy joins in tr0f ([M6](#m6-story), [Demo 26 crash](#demo-26-crash-on-the-guest-tr0f-join)). Cutscenes are held for both, with skip votes on Esc or the pad's Start/Back ([M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)). Choices are answered once ([M6c](#m6c-split-10-choice-authority-partner-only-triggers), [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
 * **All 11 story splits:** 1 and 2 in [M6](#m6-story), 3 and 8 in [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8), 4 in [M7](#m7-leech-form-marcus-visible-game-over-split-4), 5–7 and 11 in [M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving), and 9 and 10 in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip) / [M6c](#m6c-split-10-choice-authority-partner-only-triggers). The Queen Leech, the valves and the ending are in [M10](#m10-the-queen-leech-the-pl18-valves-and-the-ending-spectator-hand-off), and the results and the host's clear save in [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks) and [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save). All of it was also played with the roles swapped (`character=` in `biorand-debug.ini [coop]`, M11).
-* **Shared world.** Flags, bags, pickups, drops and trades, room state, desync detection and resync ([M2](#m2-shared-state), [M5](#m5-enemies), [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)). The countdown timers are the host's ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8), [M9](#timer-edge-cases), [M12](#the-guests-timer-converges-00871a7)). A game over ends the game for both ([M7](#game-over-for-both-players-works-no-change-needed)), and both start again together ([M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight)).
+* **Shared world.** Flags, bags, pickups, drops and trades, room state, desync detection and resync (also with the players in different rooms since 15 Dec 2026, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026); [M2](#m2-shared-state), [M5](#m5-enemies), [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)). The countdown timers are the host's ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8), [M9](#timer-edge-cases), [M12](#the-guests-timer-converges-00871a7)). A game over ends the game for both ([M7](#game-over-for-both-players-works-no-change-needed)), and both start again together ([M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight)).
 * **Enemies.** One PC runs a room's enemies and the other shows puppets, with hits and grabs routed ([M5](#m5-enemies)). The room goes to the playing player while the other spectates ([M10](#enemies-go-to-the-playing-player-while-the-other-one-spectates-05a71a1)). Also: the leech-form Marcus ([M7](#m7-leech-form-marcus-visible-game-over-split-4), [M12](#leech-form-marcus-pushed-out-of-the-grabbed-rebecca-e5a619c)), the Centurion ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)) and the Queen Leech ([M10](#the-queen-leech-is-one-shared-enemy-c09fe6d), [M12](#the-queen-leech-idle-motions-and-the-spit-7dd83e1)). Zombies grab the other player again after the first grab ([Puppet damage and grab bits](#puppet-damage-and-grab-bits-zombies-grab-the-other-player-again)), and a resync or join during a grab works ([Resync or join during a grab](#resync-or-join-during-a-grab)).
 * **Players.** The two characters collide ([Player push](#player-push-the-players-collide-again)). The inventory and the map pause only when this player is alone in the room ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). Door skip works with one player skipping and the other not ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
 * **Saving.** Only the host writes the save file. On the guest every write is refused, and the guest skips the clear save's list ([M9](#saving-in-co-op), [M11](#after-the-staff-roll-the-results-and-the-clear-save), [M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)).
@@ -1923,7 +1923,7 @@ On the guest that state is the host's world as the guest mirrors it, with the ot
 
 * ~~**Split 11:** the Queen Leech isn't puppeted, and the valve sequence has no co-op design (see above).~~ (fixed in [M10](#the-queen-leech-is-one-shared-enemy-c09fe6d))
 * ~~**A spectator owns the room's enemies** while the other player fights them. This works, but each hit takes a round trip.~~ (fixed in [M10](#enemies-go-to-the-playing-player-while-the-other-one-spectates-05a71a1): the room goes to the playing player)
-* **`kPreEventOps` has no `BgSeContinue`.** It runs `BgSePause` before a direct playback but not the op that undoes it; this hasn't caused a problem yet.
+* ~~**`kPreEventOps` has no `BgSeContinue`.** It runs `BgSePause` before a direct playback but not the op that undoes it; this hasn't caused a problem yet.~~ (fixed 15 Dec 2026, `11f5cf2`: it left the cable car's background SE paused on the Billy PC, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
 * **A message open when the host's timer runs out** waits for the player to close it.
 * **The guest can't save**, even with a different save file.
 
@@ -2747,6 +2747,58 @@ The same two timers (5 s for a replay, 6 s to direct readiness) apply in the rev
 
 **Not covered:** a `TriggerFired` in the first ~0.7 s of the late player's door (its room is still the old one: `not replayed: this player is in another room`; it then runs T8 as its own run on arrival, which the barrier holds as a script); room loads other than doors (warps, pulls); the direct-playback path in game (every case above went by replay; the playable gating of `Direct` readiness is unit-tested, `TestBarrierDirectWaitsForLoad`); Steam transport and a simulated bad network.
 
+### Splits night: the basement fall, the cable car, resync with the players apart (15 Dec 2026)
+
+Branch `t3/coop-night-splits-1` (rebased on `coop` `6f7c7b4`, the layout conversion). Jan 28 2025 build, A host / B guest under `F:\re0-coop`, 127.0.0.1, both roles (`Set-Roles -Swap` puts `character=` into `[coop]`). Commits: `375e956` (the fall), `e27b2e5` (the spectator's menus), `11f5cf2` (the cable car's background SE), `7a7fa47` (resync and save apart), `5947f1c` and `0382e3d` (harness).
+
+**How.** `Setup-Tr07` + `Join-FastR` (the join with Rebecca on `$RebI`), then from that session: `Route-Fall` (flag 204, both invincible, Rebecca warped to dm02 and Billy to dm0b, `Solve-Dm02` answers the 70 V panel's five choices Up Up Down Up Up by the T5 thread's pc and the message's choice index, every event skipped, Billy's map closed) and `Route-Rescue` (Billy warped to dm05 entry 0, inside T5's camera cut). The cable car needs a fresh session: `Route-CableCar` (flags 234 = 0, 216 = 1 (ch14 variant), 217 = 0, 258 = 0; both into ch03 entry 1; Rebecca at (405, 0, 555) facing 90°, F). Re-arming it in the same game crashed both games at `0x56FF02` in `SubDelete` (pl0f's spare node already used by the first reunion): harness only. `Test-ResyncApart` checks the guest's hard resync with the players in different rooms.
+
+#### Bugs fixed
+
+| Bug | Cause | Fix |
+|---|---|---|
+| After the basement rescue Rebecca couldn't move on her PC (both roles) | dm02 T5 runs on the Rebecca PC up to its `CharChange2`, where it ends there (that PC spectates from then on). The ops before it left game-state `0x2801`: `CharPause`/`anim_stop` (0x1), `BgSePause` (0x800), `ControlPause` (0x2000). The ops that undo them run later in the fall's scripts on the Billy PC only; since M15 nothing pulls them across | `375e956`: when a script ends at a split op that makes this PC spectate, `ResumeSpectatorPauses` runs the matching continue ops (`CharContinue` 0xA1, `anim_continue` 0x4D, `SceneEvalContinue` 0x113, `BgSeContinue 1` 0xF3, `ControlContinue` 0x116) on a private thread in the script's room. Rebecca walked 163 units after the rescue, flags 0x0 on both |
+| During Billy's run Rebecca's unit on the Billy PC was AI-driven and shown next to Billy | the puppet is not network-driven while its player spectates, so the AI took it | `375e956`: `SplitPolicy::PeerOutOfWorld()` (split 7 and the other character's role Spectate): the unit stays parked below the floor (`y -99403`) with no `subThink` until dm05 T5 |
+| Status line "Rebecca dm0b (here)" for the spectating Rebecca; timer log "4:60.0" | the spectator's state carries the watched room; the timer's seconds were rounded on their own | `375e956`: "Rebecca spectates"; `story::FormatTimerTicks` rounds to tenths first (unit-tested) |
+| A spectator could open the inventory (showing the other player's bag) and the map, and couldn't close them (its Esc is held back); an open map also held up a rejoining guest's record | the spectator's controlled unit is the other player's character | `e27b2e5`: `MenuPause` latches `Interrupt::Spectating` and closes the screen with the injected Esc (every `kCloseRetryMs`), without pausing the game; closed in 2.8–2.9 s, both roles, also during the cable car |
+| After the cable car's Movie 21 the Billy PC kept game-state `0x800` (the background SE paused) | ch03 T2 runs `BgSePause` (`0x189`), `BgSeContinue 0` (`0x228`), then Movie 21 (`0x22D`). The Billy PC plays Movie 21 directly and ran only `BgSePause` of the pre-event ops | `11f5cf2`: `kPreEventOps` has `BgSeContinue` (0xF3) too |
+| **A hard resync with the players in different rooms** loaded the guest as the host's character with no partner (the guest then played Rebecca in the host's room; a tr06 script later requested a game over) | The host moves the parked puppet's unit along with its own player, so the capture (`0x4124A0`) stored the host's room for both characters, and the puppet's arrange node stayed in an old room's list: the record's room init (`0x60EC90`) built only the host's room and spawned no Billy. A host save made apart has the same hole | `7a7fa47`: `PlayerState` v2 (84 bytes) carries the sender's base room (`cScene::mBaseRoom`, the sArrange list) and room origin (`cScene::mOrigin`). Before a capture the parked puppet's node goes into the list of the room the other player is in, and after it the record's partner node gets that player's room-relative position and yaw and the partner room field that room (`PlaceRecordPartner`). The record sent to the guest swaps the two players when they are in different rooms (`SwapRecordPlayers`), so the guest's load builds its own character's room and controls it, as with a save made while controlling that character |
+
+**Save record layout found on the way** (`0x4115D0` / `0x4103E0`, arrange part at record `+0x154`): node *i* (*i* < 1000) at `+0x154 + i * 0x5C` (next, room, then the 0x54-byte record: pos at node `+0x28`, rot at `+0x34`, scale/removed at `+0x40`/`+0x41`), room heads at `+0x154 + 0x1C360`, then `+0x1C61C` free list, `+0x1C620`, **`+0x1C624` controlled room, `+0x1C628` partner room, `+0x1C62C` controlled node, `+0x1C630` partner node** (all base rooms: tr06 = 6 while its variant tr1e is room 30; tr0f = 15 for tr21). `0x60EC90` builds the controlled room as the current scene and, when the rooms differ, the partner's as a second scene (`0x61A2B0`), then `swapPlayer(1 or 2)` by the controlled node's type (`0x60F0C5`: type ≥ 5 is Billy). A first try wrote the position 8 bytes late; the yaw then landed on the scale and removed bytes, and the game skipped Billy's node: what a broken player node looks like.
+
+#### Tested
+
+| Case | Result |
+|---|---|
+| Fall, host Rebecca / guest Billy: who sees what | Rebecca's PC: "spectating \| Billy dm0b (here)"; Billy's: "Rebecca spectates". Rebecca hidden on Billy's PC. Billy's player doesn't see Movie 17 / Demo 57 / Movie 18 (Rebecca's fall; as since M15) |
+| Shared timer | the host's; the two PCs 0.10–0.14 s apart |
+| Rescue | Demo 59/61/62 and Movies 19/20 skipped by vote; both play, positions equal on both PCs (Rebecca (1532, 2106), Billy (1467, 2005)); timer stopped on both; team mode 0; flags 48 = 1, 54 = 0, 197 = 1 |
+| Timer runs out (host spectating) | the host's T0 runs, Demo 63 on both, game over on both |
+| Billy dies in the run (HP 5, eliminators) | game over on both |
+| Guest resync during the run | ~4 s; roles from the flags, timer resynced, Rebecca still hidden |
+| Guest quits and rejoins during the run | the host plays on as Billy (single player, AI partner off as Rebecca is out of play); rejoin after the map was closed (fixed above) restores the roles |
+| The spectator's keys | C / Q / Tab / M opened menus (fixed above); WASD and Esc do nothing |
+| Billy wanders dm0a / dm0b / dm04 | the spectator follows in 3.4–4.8 s each |
+| Swapped roles (host Billy) | fall, status lines, menu close, rescue, both move: as above |
+| Cable car, both roles | Billy deleted on both PCs, the Billy player spectates; status lines right; flags 0x0 on both after Movie 21 (fixed above) |
+| While apart (cable car) | Rebecca warps ch03 → ch05: the spectator follows; guest resync mid-stretch ~3 s; the spectating guest quits and rejoins (9.9 s) and the playing guest (swapped roles) quits: the host plays Rebecca alone, rejoin 8.6 s, roles back |
+| Reunion pl0f T4 | Movie 31 once per PC; bags identical (Rebecca 4×15, 32×60, personal 123; Billy 3×15, 2×1, 32×15, personal 105); flags 258 = 1, 48 = 1, 54 = 0; positions equal; team mode 0; the partner is the network puppet |
+| Resync during Movie 31; the spectating guest quits during Movie 31 | both play after; the host has AI Billy meanwhile (walked 89), rejoin 8.6 s, both Play |
+| Rebecca (host) dies during the stretch | game over on both |
+| **Resync apart** (`Test-ResyncApart`), both roles | before the fix: the guest came back as Rebecca, no partner. After: the guest is its own character in its own room at its own place (Billy (6977, 250, 180) in tr21; swapped: Rebecca (6820, 250, 110)), the other character parked in the host's room; 3.1 s. Same room: no swap, positions equal. Billy later walks into tr1e: both see each other; the old puppet node differences (tr0f / tr06 lists) heal ("sync ok (5 fixed)") |
+| Both players change rooms at the same moment, in opposite directions | each lands where it went, puppets hidden while apart and shown on meeting again, 3.8 s; the room desyncs heal |
+| Zap / partner command after the reunions | V and E do nothing (the code patches stay), team mode 0 |
+
+**Cycle times** (seconds): `Setup-Tr07` 12–16.5, `Join-FastR` 21–25 (setup + join 35–41); `Solve-Dm02` 22–24; `Route-Fall` 84–92; `Route-Rescue` 16.5–20.5; a fall + rescue cycle ~117–146; `Route-CableCar` 77–79 (the first try took 155: the wrong facing at the door); a resync 3.1; build 5–30 incremental; `ctest` 20–42. Cycle 1 → 2: a joined session reused for several cases (resync, quit/rejoin, wander) instead of one session per case (−40 s each); `Skip-Event` stopped pressing Esc in a script's own event phase 13 (`5947f1c`), which had made `Route-Fall` stall ~10 s.
+
+**Not fixed / open:**
+* The host's save while apart (same patch as the capture, through `Hook_SaveCapture`) wasn't tried in game: the instances' file mirror showed every slot empty, slots 12 and 14 included, so "No Data" couldn't be confirmed and no slot was written. Unit-tested only.
+* `CoopTest 8` (test hit) with a zombie as group 0 index 0 puts the hit player into a grab (think 2/6, motion `0xC0`) with no grabber: HP stays at 1 and zombies ignore the player (`coll 0x100`) until a room change. Harness only; use a non-grabbing enemy for deaths.
+* A warp of Rebecca to ch0c entry 0 during the cable car didn't settle in 20 s (not investigated).
+* Billy's player doesn't see Rebecca's fall cutscenes (design, M15).
+* Mixed door skip during the fall: not tried; the spectator never takes a door (it follows by warp).
+* Splits 5, 6 and 11 weren't run again this night.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -2756,12 +2808,12 @@ Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-j
 2. After `swapPlayer(2)` at game start, do the camera, HUD and sub-screen follow Billy correctly?
 3. With the mode 7 and 8 calls skipped, does the inventory work, and what happens if the player is hit while it's open?
 4. Can a `cPlayerThink` be put on the partner with its input getter on a network-fed channel 1, and can it shoot?
-5. Does a snapshot captured with `0x6136D0` and loaded on another PC reproduce the state, including the partner in another room? **Yes for flags and bags, partner in the same room** ([M2](#m2-shared-state)): loaded from the title screen, and from the guest's own game via the title screen; not from inside the game (assert at `0x618C94`). The partner in another room wasn't tried.
+5. Does a snapshot captured with `0x6136D0` and loaded on another PC reproduce the state, including the partner in another room? **Yes for flags and bags, partner in the same room** ([M2](#m2-shared-state)): loaded from the title screen, and from the guest's own game via the title screen; not from inside the game (assert at `0x618C94`). ~~The partner in another room wasn't tried.~~ **Partner in another room: broken, then fixed** (15 Dec 2026, `7a7fa47`): the host's capture now puts the parked puppet's node where the other player is and swaps the players in the guest's record ([Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026)).
 6. Can `GetISteamGenericInterface` return `SteamNetworkingMessages002` with this `steam_api.dll`? **Yes** (probe, Dec 2026): see [Steam](#steam). ~~Sending over it isn't tested yet.~~ (done: the user's two-account Steam test on 14 Dec 2026 worked, [Co-op Steam Invites](Co-op-Steam-Invites#two-account-checklist-worked-14-dec-2026); whether that session used `ISteamNetworkingMessages002` or the `ISteamNetworking005` fallback wasn't recorded)
 
 ## Open items
 
-What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`). The list comes from every older *Not done / Known bugs / Open / Untested* list on this page and on [[Co-op Network]] and [[Co-op Steam Invites]], minus the items later sections fixed (those are struck through where they were written). Each item links to where it is described. What works: [What works now](#what-works-now).
+What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026) items on `t3/coop-night-splits-1`). The list comes from every older *Not done / Known bugs / Open / Untested* list on this page and on [[Co-op Network]] and [[Co-op Steam Invites]], minus the items later sections fixed (those are struck through where they were written). Each item links to where it is described. What works: [What works now](#what-works-now).
 
 ### Bugs and limits seen in game
 
@@ -2779,7 +2831,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`). The list co
 * **Minor, seen once or harmless:**
   * One sh00 resync right after the pl0f respawn ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).
   * An Action trigger's replayed rest runs flag and camera ops on the non-owner ([M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)).
-  * `kPreEventOps` has no `BgSeContinue` ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).
+  * ~~`kPreEventOps` has no `BgSeContinue` ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).~~ (fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
   * A type 6 trigger restarted after an unrelated cutscene of more than 1 s is sent as a new run ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
   * The other player's bag messages apply while the inventory shows it ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
 * **Design limits:**
@@ -2791,7 +2843,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`). The list co
 * **Not fixed, needs a look:**
   * `EndSkippedTimer` reads `TimeAttackEnd` from a straight run of ops only ([M7](#m7-leech-form-marcus-visible-game-over-split-4), [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
   * After sh0e's Demo 31, `CharChange2` (KeepOwn) leaves Rebecca on the upper floor; only partly checked ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
-  * A parked puppet keeps its arrange node, so a resync places it by the host's record ([Resync or join during a grab](#resync-or-join-during-a-grab), [question 5](#open-questions-need-the-game)).
+  * ~~A parked puppet keeps its arrange node, so a resync places it by the host's record ([Resync or join during a grab](#resync-or-join-during-a-grab), [question 5](#open-questions-need-the-game)).~~ (fixed for captures, `7a7fa47`: the node goes where the other player is; between captures the lists still differ and are healed by the room resync)
   * The trigger audit's leftovers: `sh06 T11`, triggers whose conditions read puppets, and the type 41 triggers with more ops ([M6c trigger audit](#unsure-triggers-decoded-static)).
 * **Harness-only states** (not reachable in play):
   * tr0f T6 with flag 98 set by hand before Demo 2 crashed both games ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable)).
@@ -2803,7 +2855,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`). The list co
 * **Enemies:** hunters, crows, Cerberus, Plague Crawlers and the bosses other than the Centurion and the Queen Leech. The knife in game ([M5](#m5-enemies)).
 * **Menus:**
   * The gamepad's pause menu in co-op, which the pause rule doesn't cover ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable), [M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
-  * The guest's death in a menu from a real bite, and a spectating guest in a menu ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
+  * The guest's death in a menu from a real bite ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). ~~A spectating guest in a menu.~~ (tried: it showed the other player's bag and couldn't be closed; fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
 * **Network robustness** ([M13, Not done](#not-done)):
   * Disconnects at bad moments (a barrier, a choice, a valve, mid-door, the guest's load).
   * A 20-minute run.
@@ -2818,7 +2870,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`). The list co
   * Doors that move both characters, `(flags & 3) == 2` ([M1](#m1-networked-puppets)).
   * A puppet left hidden in a room whose enemies keep running ([M1](#m1-networked-puppets)).
   * Mixed door skip: a `TriggerFired` in the first ~0.7 s of the late player's door, room loads other than doors, and the direct-playback path in game ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
-  * A snapshot with the partner in another room ([question 5](#open-questions-need-the-game)).
+  * ~~A snapshot with the partner in another room ([question 5](#open-questions-need-the-game)).~~ (tried: it was broken; fixed in [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026)). Still not tried: the host's save made apart (no free slot could be confirmed).
 * **Items and saves:**
   * Picking up a dropped item, real drops, and killed enemies in a hand-off `RoomNodes`. After a join, the guest's HP comes from its own save ([M2](#m2-shared-state)).
   * Box mode's item box in co-op ([M9](#saving-in-co-op)).

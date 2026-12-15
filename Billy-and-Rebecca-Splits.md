@@ -316,7 +316,7 @@ Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC
 | 7 BasementTrapdoor | `dm0b` | T5 | `CharChange2` | KeepOwn |  |  |  | Only Rebecca enters the vent: the door runs on the Rebecca PC; on the Billy PC the script ends here (forces Rebecca) |
 | 7 BasementTrapdoor | `dm0b` | T5 | `TraceOff` | Skip |  |  |  | No AI partner to leave behind |
 | 7 BasementTrapdoor | `dm02` | T5 | `TraceOff` | Skip |  |  |  | No AI partner |
-| 7 BasementTrapdoor | `dm02` | T5 | `CharChange2` | KeepOwn | Spectate | Play | 8 BasementRescue | Rebecca falls into dm05: her player spectates Billy's 5:00 run until dm05 T5 (forces Billy) |
+| 7 BasementTrapdoor | `dm02` | T5 | `CharChange2` | KeepOwn | Spectate | Play | 8 BasementRescue | Rebecca falls into dm05: her player spectates Billy's 5:00 run until dm05 T5 (forces Billy). On the Billy PC her unit stays parked below the floor with no AI; on hers the pauses T5 left are undone where its script ends ([Co-op, Splits night](Co-op#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026)) |
 | 8 BasementRescue | `dm05` | T5 | `TimeAttackEnd` | HostTimer |  |  |  | Stop the 5:00 timer |
 | 8 BasementRescue | `dm05` | T5 | `TraceOn` | SpectateEnd | Play | Play |  | Rebecca is rescued |
 | 9 CableCar | `ch03` | T2 | `SubAreaCheck` | BothPresent |  |  |  | Both players on the cable car |
