@@ -2994,9 +2994,9 @@ Branch `t3/coop-night-splits-2` (on `coop` `085acfe`), head `b19ba2b`. Jan 28 20
 **Cycle times** (seconds): build 6–24 (incremental), `ctest` 20–22; `Start-Pair` 3–8; `Setup-Tr07` 16–21 (31 with `-ReadSaves`); `Join-FastR` 26–29; `Route-Split5` 38–45; `Route-Split6` 8 (45 before its wait matched the guest's role line); `Route-Split11` 12; `Route-CableCar` 80; `Die` 12; `Continue-Host` 24–31; `Save-Free` 1.4–2.1; resync 3; rejoin 11–12. Cycle 1 → 2: a joined session reused for split 5 → resync → rejoin → split 6 → split 11 (−50 s per case); the split routes moved into the harness.
 
 **Open:**
-* After a guest rejoin in split 5, the guest's copy of the spectating Rebecca stands next to Billy (the record's place) instead of in the Centurion's cage (2904, 2275, 1745) where she is otherwise. Not checked whether the Centurion can hit her there.
-* After a load into pl18 during the fight (a guest resync or rejoin), pl18 T2 runs again on the guest: Movie 34 plays there (skippable; ~14 s) while the host plays. The timer stays the host's.
-* Seen once, not reproduced in 3 tries: after a Continue, the guest's Billy came in at (40, −50, 40) and fell (that session had bot warps of the guest and the save made apart).
+* ~~After a guest rejoin in split 5, the guest's copy of the spectating Rebecca stands next to Billy (the record's place) instead of in the Centurion's cage (2904, 2275, 1745) where she is otherwise. Not checked whether the Centurion can hit her there.~~ (fixed, `df762f9`, [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026))
+* ~~After a load into pl18 during the fight (a guest resync or rejoin), pl18 T2 runs again on the guest: Movie 34 plays there (skippable; ~14 s) while the host plays. The timer stays the host's.~~ (fixed, `ed9eef6`, same)
+* Seen once, not reproduced in 3 tries: after a Continue, the guest's Billy came in at (40, −50, 40) and fell (that session had bot warps of the guest and the save made apart). (Not reproduced in 17 more Continues; the likely cause, a bot action queued before the game over that ran after the load, is fixed: `f92c441`, same)
 * Harness only: the cable car re-armed by hand (flag 217 cleared, the arrange kept) crashed the guest at `0x4B16EC` (`uEnemy43` reads a deleted unit's NULL scene) after the host's fix.
 * The Centurion didn't attack Billy at 1 HP next to it in 85 s, so its real kill wasn't tried (the eliminator's was).
 
@@ -3080,6 +3080,53 @@ The miss "left to nobody" and the guest's missed own pickup are the same: the gu
 * A dropped item's node position differs in its lowest byte between the PCs (a resync heals it; the float's round trip through the unit and the record isn't exact).
 * Every join is followed by one tr08 room resync (nodes 1004–1006 differ: positions and a flag byte); harmless, not explained.
 
+### Splits night 3: the cage, Movie 34 after a load, the Queen Leech takeover, Movie 8, real deaths (15 Dec 2026)
+
+Branch `t3/coop-splits-3` (on `coop` `de25d80`), head `556b1a7`. Jan 28 2025 build, test pair `F:\re0-coop` A/B (A host, B guest, 127.0.0.1:27350). Every case was driven by memory reads and writes, bot actions and the harness (`tools/coop-test.ps1`); cutscenes skipped, waits on log or memory conditions.
+
+**Fixed:**
+
+| Commit | Bug | Cause and fix |
+|---|---|---|
+| `df762f9` | Split 5, guest resync: the guest's Rebecca came in at y −99075 (falling, AI on); guest quit and rejoin: Rebecca stood next to Billy on both PCs instead of in the Centurion's cage | Only the playing PC's sh1d T15 `CheckBgChange` (`opCheckBgChange` `0x569270` rebuilds the variant scene) carries the caged Rebecca to (2904, 2275, 1745), yaw 0, in sh2a. The spectating host keeps its own Rebecca parked below the floor at the key (`kParkDepth`), and the record captured that place. When the guest left, the host unparked her next to Billy and played her, so the rejoin's record had her there. Now the spectator parks below the cage (`SplitPolicy::SpectatorPlace`), the capture lifts her to the cage (`SpectatorParkForCapture`), and a host left alone in split 5 keeps Billy (`SoloPlaysOther`) with Rebecca as the AI partner in the cage, as in single-player. Unit-tested |
+| `ed9eef6` | A guest resync or rejoin during the Queen Leech fight (pl18 T2) played Movie 34 again on the guest, and `Demo_EntryPos` put the guest back at the fight's start | The record restarts the room's triggers from their start. Just before a record, the host now sends the runs in progress (`RunsInProgress`, story message `0x20B`, see below). The guest's loaded run jumps to the host's pc when it reaches its first event (`ReloadedRuns::TakeJump`): the ops before it are not run again. The run then waits at `EventProcWait 23` (Queen Leech HP ≤ 1) like the host's. With the jump, the rejoined guest's puppet leech had HP 0 for a few frames, so `EventProcWait 23` passed and Demo 124 started on both. While enemy sync is on, the guest's 23 now waits until the owner's copy is at HP < 2 (`EnemyEventProcLeechLow`). Unit-tested |
+| `ea9fba6` | Two players through tr06's door at once (both in tr1e after Movie 2): the host held Movie 8 (tr06 T10) 30 s, then played it without the guest | The guest's `EventProcWait 30` (all of the room's enemies dead, `0x585820`) runs in the base room tr06, and enemy sync's local room is the variant tr1e. `EnemyEventProcDead` didn't count tr06 as local, so the guest ran the game's own test on its puppets, whose life isn't synced, and waited. A thread room now counts as local when it is the local room or its base (`ThreadRoomIsLocal`); Movie 8 was held 16 ms |
+| `b21779b` | The host quit during the Queen Leech fight: the guest crashed at `0x4C13AE` (read `0x44`) as it took the leech over | A puppet leech's player slots (`+0x6A10` / `+0x6A14`) are kept null, and its `mpTarget` is the owner's. The game's target pick `0x4C43B0` re-runs the slot fill `0x4C1540` only while `mpTarget` and `+0x6A10` are both null, then reads `+0x6A14`'s position unchecked (`0x4C4415` → `0x4C1380`). The fill in the update hook came too late: the leech's AI runs before that hook in the frame (stack `0x4C24E4` ← `0x727B0E`, no loader frame). The takeover itself now fills the slots (`QlOwnerPlayers` from `ApplyAll`) |
+| `f92c441` | After a game over and Continue, the guest's Billy came in at (298, y, 2115) facing −90° and fell | A harness teleport sent as the player died waited in the bot's queue (room actions wait for a playable frame) and ran on the first frame after the load. Room actions still queued when the game reaches the title are now dropped (`bot: action #N kind=K dropped: its game ended`). This is the likely cause of last night's (40, −50, 40) fall (a session with bot warps of the guest) |
+
+**`RunsInProgress`** (story message `0x20B`, host → guest, sent right before the record of a resync or a join): u8 count (≤ 8), then 12 bytes per run: u16 room, u8 trigger, u8 events (the events the run has played), u32 pc (`0xFFFFFFFF` if the run is inside a subroutine), u32 the pc of its last event. The guest keeps the list for 60 s. A run with events > 0 jumps to the host's pc; a run without a pc skips its first `events` events instead.
+
+**Exe facts** (Jan 28 2025 build):
+* `EventProcWait 23` (`0x583ED0`): not done while game-state flags (`0xA885B0` +4) are non-zero. It finds the arrange node (thread room, type `0x47`, id 0) with `0x40FFC0` and the unit with `0x51FED0`, and is done when HP (`0x522DF0`) ≤ 1. Not done with no unit.
+* `EventProcWait 30` (`0x585820`): enemy nodes `0x40FE40(room, i)` for i < 3, types below `0x70`; alive is `0x521A00` = `!check(+0x4A0) && life (vfunc +0xC8) > const`. All dead → done.
+* Arrange list heads at `sArrange +0x24CE8` (by base room); nodes `+0x28`, stride `0x5C`, `mType` at node `+0x0C`.
+* `0x4C1540` (Queen Leech, `uEnemy47`): clears `+0x6A10` / `+0x6A14`. For each of the two players in its scene, it puts a player whose `0x522AF0` value is 1, 2 or 3 in `+0x6A10`, any other in `+0x6A14`. [enemy_target.h](https://github.com/biorand/re0/blob/coop/src/loader/src/enhanced/coop/enemy_target.h) reads 1..3 as Rebecca, so `+0x6A10` may be Rebecca's slot, not Billy's as `uEnemy47.h` names it (not checked; the loader fills the slots by name). Called from `0x4C1D60` and `0x4C43B0`.
+* pl18 T2 (type 36): `0x89 scene_disp_off`, `0x8B PlayMovie 34`, `0x90 Demo_EntryPos 4,2`, … `0xB5 TimeAttack 9000`, `0xBF EventProcWait 23`, then Demo 124 at `0xF4` and `EventProcWait 24` (the valves) at `0x12D`.
+
+**Tested** (default roles: A Rebecca, B Billy; swapped: A Billy, B Rebecca):
+
+| Case | Result |
+|---|---|
+| Split 5: guest resync | the guest's Rebecca in the cage (2904, 2275, 1745) (after `df762f9`) |
+| Split 5: guest quit, then rejoin (`Rejoin-BLan`), before and after the rebase on `de25d80` | alone, the host keeps Billy and Rebecca is the AI partner in the cage. Rejoin 11.0–11.6 s, the cage on both PCs. The Centurion stayed on the arena floor (y 1200), never closer than 1094 to her in 20 s; split 6 afterwards, both move |
+| Split 11: guest resync (3.6 s) and rejoins (~11 s) | no Movie 34, the guest kept its place, its T2 at `0xBF` like the host's, the host's timer; leech HP 486 on both. Owner's leech at HP 1: Demo 124 on both together (held 17–167 ms), then both in the valve phase (pc `0xFE`) |
+| Split 11: the host quits mid-fight (the guest entered pl18 first; and the host first, so the guest was never the leech's owner) | before `b21779b`: crash at `0x4C13AE` on the guest. After: the guest takes over the leech (routine 1/0), its slots and target are set, it fights the guest and the AI Rebecca (HP 500 → 486) |
+| Continue after a game over: 6 more today (dm0b real deaths of each player, split 5 `Die B`), 11 last night and early today (slots 15–19, both roles, deaths of each player) | every spawn right but one: the harness's stale teleport (fixed, `f92c441`). (40, −50, 40) not seen again |
+| A real enemy kills one player while the other is in another room (outside a split): dm0b's eliminators (`Die-Real`), B in tr21, both ways | game over on both PCs (`GameOver from the other player`), both titles, Continue puts both at the save's places, no asserts |
+| Both players through the same door at the same moment, same direction (`Run-DoorCase`, delay 0): plain door each way, door into a cutscene each way | pass, doors 8.0–8.7 s; Movie 2 released 0.27–0.30 s after the later door. MovieA's "fail" was the harness's count: the guest's own T8 started the same frame (`replay of tr06 T8 not started: already running here`). Found the Movie 8 bug (`ea9fba6`) |
+| Inventory open on A in tr21 while B triggers Movie 2 elsewhere; the map (Q) on B while A triggers it; C pressed on B as A's barrier announced Movie 2 (elsewhere and in the same room) | elsewhere: no pull, no hold; the menu stays open (paused alone, M16). Same room: the press is taken by the movie; both skip together |
+
+**Cycle times** (seconds): build 5–7 incremental, 42 after a rebase; `ctest` 25. `Start-Pair` 4.5–8; `Setup-Tr07` 15–17; `Join-FastR` 24–38; joined pair from nothing 52–68; `Start-FromSave` 50–60; `Route-Split5` 36–38; `Route-Split6` 7–9; `Route-Split11` 10–15. Resync 3.0–3.6; rejoin 10.6–12.6; `Continue-Host` 24–27; `Die` 12–17; `Die-Real` 22–24; 4 `Run-DoorCase` cases 130.
+* Cycle 1 → 2: the real-death case, from a hand-typed loop and a Continue that hung 40 s (a `Setup-Tr07` process never reads `data0.bin`) to `Die-Real` + `Continue-Host`, which now refuses such a process at once: 100+ → 46–52 s per case.
+* Cycle 2 → 3: the Queen Leech takeover from a fresh joined pair straight to pl18 (`Route-Split11`) and a host quit: 68–78 s per check, with no route through the earlier splits.
+
+**Open:**
+* Harness only: a warp of both players from pl18 into pl18 during the fight crashed the host at `0x4C13AE` right after the room reloaded with a fresh leech (no takeover: "took over pl18: 0/0 units"). Probably not reachable in play (no way to reload pl18 mid-fight on the host was found; its doors weren't checked); not tried again after `b21779b`.
+* Harness only: with roles swapped, a bot warp of the host's Billy from ch14 to tr07 entry 0 (the post-crash train, variant tr1f) asserted at `0x618C94` (camera cut out of range).
+* The split 6 game over wasn't tried: `Die` needs a live enemy and the Centurion was already dead there.
+* Before the jump (`ed9eef6`), the guest's pl18 T2 restarted only on the first resync in a process, not on later ones. Not looked into.
+* Other bosses with player slots weren't checked for the same takeover crash.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -3094,7 +3141,7 @@ Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-j
 
 ## Open items
 
-What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026) items on `t3/coop-night-splits-1`, the [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026) items on `t3/coop-night-splits-2`). The list comes from every older *Not done / Known bugs / Open / Untested* list on this page and on [[Co-op Network]] and [[Co-op Steam Invites]], minus the items later sections fixed (those are struck through where they were written). Each item links to where it is described. What works: [What works now](#what-works-now).
+What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026) items on `t3/coop-night-splits-1`, the [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026) items on `t3/coop-night-splits-2`, the [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026) items on `t3/coop-splits-3`). The list comes from every older *Not done / Known bugs / Open / Untested* list on this page and on [[Co-op Network]] and [[Co-op Steam Invites]], minus the items later sections fixed (those are struck through where they were written). Each item links to where it is described. What works: [What works now](#what-works-now).
 
 ### Bugs and limits seen in game
 
@@ -3127,7 +3174,8 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * The Billy player spectates the whole cable car stretch, ch03 to pl0f ([Billy and Rebecca Splits](Billy-and-Rebecca-Splits#spectating)).
   * A player standing in a doorway blocks the other for 2.5 s ([Player push](#player-push-the-players-collide-again)).
 * **Not fixed, needs a look:**
-  * After a guest rejoin in split 5, the guest shows the spectating Rebecca next to Billy instead of in the Centurion's cage; after a guest resync or rejoin in pl18 during the fight, Movie 34 plays again on the guest. A Continue once brought the guest's Billy in at (40, −50, 40), falling (not reproduced) ([Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)).
+  * ~~After a guest rejoin in split 5, the guest shows the spectating Rebecca next to Billy instead of in the Centurion's cage; after a guest resync or rejoin in pl18 during the fight, Movie 34 plays again on the guest.~~ (both fixed, [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)) A Continue once brought the guest's Billy in at (40, −50, 40), falling (not reproduced in 17 more Continues; likely a stale bot action, fixed in `f92c441`) ([Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)).
+  * Bosses other than the Queen Leech weren't checked for a crash when the guest takes them over (the leech's was fixed, [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)). Whether the leech's `+0x6A10` slot is Billy's or Rebecca's is unsure (same).
   * `EndSkippedTimer` reads `TimeAttackEnd` from a straight run of ops only ([M7](#m7-leech-form-marcus-visible-game-over-split-4), [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
   * After sh0e's Demo 31, `CharChange2` (KeepOwn) leaves Rebecca on the upper floor; only partly checked ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
   * ~~A parked puppet keeps its arrange node, so a resync places it by the host's record ([Resync or join during a grab](#resync-or-join-during-a-grab), [question 5](#open-questions-need-the-game)).~~ (fixed for captures, `7a7fa47`: the node goes where the other player is; between captures the lists still differ and are healed by the room resync)
@@ -3137,6 +3185,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * tr06 T9–T11 with flag 73 set but T8 never run requested a game over ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
   * The guest's own arrange node after the bot's `WarpRoom` ([Resync or join during a grab](#resync-or-join-during-a-grab)).
   * The cable car re-armed by hand (flag 217 cleared, the arrange kept): the guest crashed at `0x4B16EC` ([Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)).
+  * A warp from pl18 into pl18 during the fight crashed the host at `0x4C13AE`; a bot warp of the host's Billy from ch14 to tr07 (variant tr1f) asserted at `0x618C94` ([Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)).
 
 ### Not tried in game
 
