@@ -1259,11 +1259,11 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 
 **Not done / known problems**
 
-* Each PC runs its own enemies (M2): a zombie in `sh01` attacked B's Billy on B, and the same zombie on A had nobody to attack. A died in `sh04` from its local copy of an enemy.
+* ~~Each PC runs its own enemies (M2): a zombie in `sh01` attacked B's Billy on B, and the same zombie on A had nobody to attack. A died in `sh04` from its local copy of an enemy.~~ (fixed in [M5](#m5-enemies): one PC runs a room's enemies, the other shows puppets)
 * Doors with `(flags & 3) == 2` (both characters move) weren't found near the Hall, so that path is untested. The code doesn't need anything special for it: the next playable frame hides or places the puppet again.
-* Shooting and aiming: the motion is copied (aim poses are layer 0/1 motions), but bullets, muzzle flash and hits aren't sent (needs events). The weapon copy (`setWeapon`) didn't run in these tests (nobody changed weapon).
+* ~~Shooting and aiming: the motion is copied (aim poses are layer 0/1 motions), but bullets, muzzle flash and hits aren't sent (needs events).~~ (done in [M5](#m5-enemies): `ShotFired` makes the puppet fire, and hits go to the enemy's owner) The weapon copy (`setWeapon`) didn't run in these tests (nobody changed weapon).
 * While the remote player is in a room this PC doesn't show, the puppet stays in the room where it was hidden; that room's enemies keep running and may walk to it (it is far below the floor, and hits on it are dropped).
-* The puppet keeps its collision: standing still on the other player's path blocks them (as in the spike). (M5: the puppet is not solid any more, see [M5](#m5-enemies).)
+* ~~The puppet keeps its collision: standing still on the other player's path blocks them (as in the spike). (M5: the puppet is not solid any more, see [M5](#m5-enemies).)~~ (fixed: not solid since M5; solid again since [Player push](#player-push-the-players-collide-again), never pushed, and it lets a trapped player through)
 
 ### M2: shared state
 
@@ -1308,10 +1308,10 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 
 **Not done / known problems**
 
-* **Fixed: right after each join ~37 rooms differed once** and were resynced from the host: all of them locfix nodes (slots ≥ 1000) differing at node `+0x52`, inside record `+0x44..+0x4F` (a unit matrix row), which the save record doesn't restore. `HashRoom` now leaves those 12 bytes out; the next join had 0 mismatches. (The `37 fixed` in the screenshots is from before.)
+* ~~**Fixed: right after each join ~37 rooms differed once** and were resynced from the host: all of them locfix nodes (slots ≥ 1000) differing at node `+0x52`, inside record `+0x44..+0x4F` (a unit matrix row), which the save record doesn't restore. `HashRoom` now leaves those 12 bytes out; the next join had 0 mismatches. (The `37 fixed` in the screenshots is from before.)~~ (fixed in M2)
 * A hand-off `RoomNodes` usually arrives after the new owner has already built the room (ownership changes when it enters), so only pickups are applied then. Killed enemies were not tested (the bot can't shoot); they are nodes stored on teardown like the items, so they should travel the same way. Enemies still run on each PC (M5).
 * Picking up a *dropped* (dynamic-node) item wasn't triggered from the bot (the player didn't face it); the code path is the same `0x4DE730` hook.
-* The inventory couldn't be opened from the harness (Tab, I, pad Start/Back/Y), so drops went through the F5 test item and exchanges through the bot's `GiveItem` on the partner's bag; inventory *Give/Exchange* and real drops are untested. (M5: the key is **C**, and it works through the bot: [M5](#m5-enemies).)
+* The inventory couldn't be opened from the harness (Tab, I, pad Start/Back/Y), so drops went through the F5 test item and exchanges through the bot's `GiveItem` on the partner's bag; ~~inventory *Give/Exchange* and~~ (done: Give and Exchange in the inventory in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)) real drops are untested. (M5: the key is **C**, and it works through the bot: [M5](#m5-enemies).)
 * After a join the guest's character has the HP of its own save (the host's puppet carried it into the record). Its bag is the host's.
 
 **Debug menu (F5, only with `role=` then; in a co-op session now)**: *Co-op: resync from the host* (guest), *Co-op: desync test (flag 0x2D0 here only)*, *Co-op: drop test item here*.
@@ -1360,13 +1360,13 @@ Checked in game on Jan 28 2025 `re0hd.exe` with two instances on one PC (branch 
 
 **Not done / known problems**
 
-* **Children** (`arrangeSlot −1`: Marcus's `0x44`/`0x45`/`0x41`, bats, `0x3B`) aren't synced: each PC runs its own. Their hits on the local player apply locally, their hits on the puppet are dropped (no `PlayerHit`: no net id), and hits on them stay local. Marcus's `0x41` leeches come from routine code (`0x4A7110`), so on the non-owner, whose Marcus is a puppet, they don't spawn at all. Next step: net ids `(parent slot, child type, index)` from the parent arrays ([Spawning on the non-owner](#spawning-on-the-non-owner)) and a spawn on the non-owner.
+* **Children** (`arrangeSlot −1`: Marcus's `0x44`/`0x45`/`0x41`, bats, `0x3B`) aren't synced: each PC runs its own. Their hits on the local player apply locally, their hits on the puppet are dropped (no `PlayerHit`: no net id), and hits on them stay local. Marcus's `0x41` leeches come from routine code (`0x4A7110`), so on the non-owner, whose Marcus is a puppet, they don't spawn at all. Next step: net ids `(parent slot, child type, index)` from the parent arrays ([Spawning on the non-owner](#spawning-on-the-non-owner)) and a spawn on the non-owner. (The leech-form Marcus's children: done in [M7](#leech-form-marcus-on-the-non-owner-fixed-leech_sync-on-by-default) and `LeechPieces`. Bats and the other children: still open.)
 * Kill count: the owner doesn't count kills made through the network (the attacker is the puppet); the shooter's PC doesn't count them either yet.
 * The shooter's PC plays the hit effect `0x4C8B80(enemy, hitPos, 0, weapon)` when it sends a hit (part 0; not checked on screen: the zombies were off camera). The reaction motion comes with the owner's state.
 * Grab damage arrives as `GrabEvent.damage`, which bypasses the target's invincibility (direct HP write); with real HP it went the normal way (210 → 173 was the `PlayerHit`).
 * The puppet's shot replay reads the remote aim direction but not the vertical angle; with the auto-aim both PCs aim at the nearest enemy, which may differ for a moment.
 * The knife (melee, `HitInfo +0x14` set) is routed but wasn't checked in game: the bot's `EquipSlot` changed Billy's bag but not the weapon in his hand.
-* Only zombies (`sh14`, `sh08`, `sh11`) and Marcus (`sh04`, `sh16`) were tried (`sh09`, `sh0e`, `sh1c` had no enemies in this save); hunters, crows, Cerberus, Plague Crawlers and bosses weren't.
+* Only zombies (`sh14`, `sh08`, `sh11`) and Marcus (`sh04`, `sh16`) were tried (`sh09`, `sh0e`, `sh1c` had no enemies in this save); hunters, crows, Cerberus, Plague Crawlers and bosses weren't. (Later: the Centurion in [M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving), the Queen Leech in [M10](#the-queen-leech-is-one-shared-enemy-c09fe6d). The others are still not tried.)
 * `puppet result` in the log is the raw `eax` of `0x512570` (the game reads `al`).
 
 **Review checks (Dec 2026)**: a join capture changed **0 bytes** of `cSaveManager` outside the 20 records and 20 mirrors (`+0x00..+0xC8`, `+0x23A708..+0x23A7C8`, `+0x474E08..+0x474EC0`; the capture logs the count every time), and the guest still logged `borrowed save slot 20 restored` after the join.
@@ -1404,13 +1404,13 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 
 **Not done / known problems**
 
-* **Splits 3–11 not tried in game** (M6b tried 3, 9 and 10: [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)). Only split 1 (spectate) and split 2 (the join) ran. A split from the Hall saves (slots 4/5) wasn't tried. `endScript` (a `CharChange2` that forces a character) is untested.
-* **Shared death not re-tested with story on.** The bot's `SetHp 0` doesn't kill. The code path is the M5 one plus `GameOverPolicy`.
-* **Warped into a demo room** (fixed in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip): the rest of the script runs after a direct playback): a PC warped (not walked) into `tr08` while Demo 2 plays gets no script copy and plays the demo **directly**. Billy's unit is then created without `PlayerEquip` (that op is in T11's script), and B asserted at `ResourcePtr.h:181` (from `0x50DFFB`). Through the real door the script is replayed and there's no crash. Next step: run the event's `PlayerEquip` after a direct playback, or pull through the door instead of a warp.
-* The skip vote is **keyboard Esc only** (M6b: an XInput pad's Start or Back votes too). A gamepad's skip button still skips locally, and then the other PC continues after the 15 s end timeout. The pressed Esc reaches a background window only through the bot's focus override (`sApp+0x2551`). Without the bot, an alt-tabbed player skips when the window is focused again.
-* While spectating, the guest's status line is cut at 64 columns (`spectating until Billy joins, Demo 2, Esc: s…`). **Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet):** 112 columns.
-* Some triggers start every frame while their condition holds, and the script exits at once (tr08 T10/T11 after Demo 2). Each is still sent once a second. That's harmless, because the replay's script exits too, but it's network noise.
-* After the join, A logs `our change to Billy's bag (proposal 1/2) was rejected by its owner: nothing of ours to undo`, and the status line shows `desync 3` on both: the room `tr08` nodes differed (`first differing byte per node: 45+58:02>01`) and were resynced. The flag hashes and bags agree after it. **Found in M6b: the zombie's variant byte (node 45 `+0x58`), fixed.** The guesses at the time: the join script's flags or room changes run on both PCs (`SubMove`, Flag 64 → `tr21`), or Demo 2's room changes on the spectating PC.
+* ~~**Splits 3–11 not tried in game** (M6b tried 3, 9 and 10: [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)). Only split 1 (spectate) and split 2 (the join) ran. A split from the Hall saves (slots 4/5) wasn't tried.~~ (done: every split ran by [M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving); 4 in M7, 3 and 8 in M8, 5–7 and 11 in M9) `endScript` (a `CharChange2` that forces a character) is untested.
+* ~~**Shared death not re-tested with story on.** The bot's `SetHp 0` doesn't kill. The code path is the M5 one plus `GameOverPolicy`.~~ (done in [M7](#game-over-for-both-players-works-no-change-needed): a game over ends the game for both)
+* ~~**Warped into a demo room** (fixed in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip): the rest of the script runs after a direct playback): a PC warped (not walked) into `tr08` while Demo 2 plays gets no script copy and plays the demo **directly**. Billy's unit is then created without `PlayerEquip` (that op is in T11's script), and B asserted at `ResourcePtr.h:181` (from `0x50DFFB`). Through the real door the script is replayed and there's no crash. Next step: run the event's `PlayerEquip` after a direct playback, or pull through the door instead of a warp.~~ (fixed in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip))
+* ~~The skip vote is **keyboard Esc only** (M6b: an XInput pad's Start or Back votes too). A gamepad's skip button still skips locally, and then the other PC continues after the 15 s end timeout. The pressed Esc reaches a background window only through the bot's focus override (`sApp+0x2551`). Without the bot, an alt-tabbed player skips when the window is focused again.~~ (fixed in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip): Start or Back on an XInput pad votes too)
+* ~~While spectating, the guest's status line is cut at 64 columns (`spectating until Billy joins, Demo 2, Esc: s…`). **Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet):** 112 columns.~~ (fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet))
+* ~~Some triggers start every frame while their condition holds, and the script exits at once (tr08 T10/T11 after Demo 2). Each is still sent once a second. That's harmless, because the replay's script exits too, but it's network noise.~~ (fixed in [M6c](#m6c-split-10-choice-authority-partner-only-triggers): sent once per streak)
+* ~~After the join, A logs `our change to Billy's bag (proposal 1/2) was rejected by its owner: nothing of ours to undo`, and the status line shows `desync 3` on both: the room `tr08` nodes differed (`first differing byte per node: 45+58:02>01`) and were resynced. The flag hashes and bags agree after it. **Found in M6b: the zombie's variant byte (node 45 `+0x58`), fixed.** The guesses at the time: the join script's flags or room changes run on both PCs (`SubMove`, Flag 64 → `tr21`), or Demo 2's room changes on the spectating PC.~~ (fixed in [M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip): the zombie's variant byte)
 * The trigger type table was fixed after the run: **type 12 is "the room's p1-th enemy is dead"** (`0x564D00`), shared state, so it's RoomAuto now, not Local. tr0f T05 (Marcus dead → the join) would otherwise run on both PCs. The run above joined through T06.
 
 ### M6b: desync after the join, direct playback, splits, trades, pad skip
@@ -1436,12 +1436,12 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 
 **Known bugs / open**
 
-* **Split 10 SpectateEnd asserts on the Billy PC** (above). **Fixed in [M6c](#m6c-split-10-choice-authority-partner-only-triggers):** it was a second Billy respawned by pl0f T4. The swap wasn't the cause.
-* **tr00 T3: each PC shows its own "Who will stay behind?" choice.** Different answers set Flag 109 differently on the two PCs. **Fixed in M6c:** the host answers and the guest takes its answer.
-* tr00 T4 (type 11, while flag 121 is set and 113 clear) runs every second on the host and is replayed on the guest. It runs `PlayerEventStart 2` and `ChPosSet 0x30000` on the partner (puppet). **Fixed in M6c:** class PartnerOnly, runs on neither PC.
-* After the cable car, A's `SubDelete` clears Billy's partner node (sh00 node 46, type 5 → 0), but B keeps its parked Billy, so the sh00 room hash differs again every ~6 s (`46+0C:05>00`, healed each time). **Fixed in M6c:** B runs `SubDelete` on its own Billy too.
-* An enemy puppet showed in T-pose on the spectating B in ch03. **Cause found in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet)** (the leech-form Marcus's pieces and body are moved by its routines, which a puppet skips). Not fixed.
-* Esc on a spectating guest (outside events) left B's screen black (`SubMenuMode` 13, a message with a choice). **Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet):** a spectator's Esc is held back outside events.
+* ~~**Split 10 SpectateEnd asserts on the Billy PC** (above). **Fixed in [M6c](#m6c-split-10-choice-authority-partner-only-triggers):** it was a second Billy respawned by pl0f T4. The swap wasn't the cause.~~ (fixed in [M6c](#m6c-split-10-choice-authority-partner-only-triggers))
+* ~~**tr00 T3: each PC shows its own "Who will stay behind?" choice.** Different answers set Flag 109 differently on the two PCs. **Fixed in M6c:** the host answers and the guest takes its answer.~~ (fixed in [M6c](#m6c-split-10-choice-authority-partner-only-triggers))
+* ~~tr00 T4 (type 11, while flag 121 is set and 113 clear) runs every second on the host and is replayed on the guest. It runs `PlayerEventStart 2` and `ChPosSet 0x30000` on the partner (puppet). **Fixed in M6c:** class PartnerOnly, runs on neither PC.~~ (fixed in [M6c](#m6c-split-10-choice-authority-partner-only-triggers))
+* ~~After the cable car, A's `SubDelete` clears Billy's partner node (sh00 node 46, type 5 → 0), but B keeps its parked Billy, so the sh00 room hash differs again every ~6 s (`46+0C:05>00`, healed each time). **Fixed in M6c:** B runs `SubDelete` on its own Billy too.~~ (fixed in [M6c](#m6c-split-10-choice-authority-partner-only-triggers))
+* ~~An enemy puppet showed in T-pose on the spectating B in ch03. **Cause found in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet)** (the leech-form Marcus's pieces and body are moved by its routines, which a puppet skips). Not fixed.~~ (fixed in [M7](#leech-form-marcus-on-the-non-owner-fixed-leech_sync-on-by-default): the leech-form Marcus's children are bound to their resources)
+* ~~Esc on a spectating guest (outside events) left B's screen black (`SubMenuMode` 13, a message with a choice). **Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet):** a spectator's Esc is held back outside events.~~ (fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet))
 * The "replay ran the rest of an Action trigger" path (ch03 T2 on B) runs flag and camera ops on the non-owner too. Harmless here (same flags), but Action triggers are otherwise not replayed.
 
 ### M6c: split 10, choice authority, partner-only triggers
@@ -1482,12 +1482,12 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (bra
 **Known bugs / open**
 
 * One sh00 resync right after the pl0f respawn (`46+19:00>04`, record `+0x11` of Billy's old node). Healed once, not repeated.
-* `DeleteOwnCharacter` leaves `sPlayer+0x3C` pointing at the deleted unit until the game clears it (logged `partner none` at the next door). Nothing uses it in between (the spectate code checks the character), but it is a dangling pointer for a few frames.
+* ~~`DeleteOwnCharacter` leaves `sPlayer+0x3C` pointing at the deleted unit until the game clears it (logged `partner none` at the next door). Nothing uses it in between (the spectate code checks the character), but it is a dangling pointer for a few frames.~~ (not real: [M11](#risk-a-the-partner-pointer-after-a-spectators-own-delete-not-real), the slot lets go after 1 frame)
 * The choice is keyed by (room, trigger). If the host never reaches the choice (the host's player isn't in that room), the guest waits up to 120 s and then answers itself.
 * At M6c only tr00 T4 was PartnerOnly. All triggers were surveyed statically in the [M6c trigger audit](#m6c-trigger-audit). After the [EventProc decode](#unsure-triggers-decoded-static) there are 12 PartnerOnly triggers and 66 Local ones.
-* The sh1d split (5) can't be reached from the Hall save by flags alone. The Facility Key isn't placed.
-* An enemy puppet showed in T-pose on the spectating B in ch03 (M6b). Cause found in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet), not fixed.
-* Esc on a spectating guest outside events (M6b, `SubMenuMode` 13). Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet).
+* ~~The sh1d split (5) can't be reached from the Hall save by flags alone. The Facility Key isn't placed.~~ (split 5 played in [M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving), its items given by the bot)
+* ~~An enemy puppet showed in T-pose on the spectating B in ch03 (M6b). Cause found in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet), not fixed.~~ (fixed in [M7](#leech-form-marcus-on-the-non-owner-fixed-leech_sync-on-by-default))
+* ~~Esc on a spectating guest outside events (M6b, `SubMenuMode` 13). Fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet).~~ (fixed in [M6d](#m6d-plain-user-run-spectator-esc-leech-puppet))
 
 ### M6c trigger audit
 
@@ -1598,7 +1598,7 @@ The scanner's guard rule: a local flag is a guard when the trigger reads it, onl
 
 **Still open**
 
-* Story-flag partner zones (pl0d 269, sh0e 147): because the owner writes the flag, it says whether the **non-owner's** character is in the zone. So the examine works when the owner presses and the other player stands in the zone. When both are in the room and the guest presses, the flag describes the guest and the event doesn't start. Fixing that needs a condition change, not a class: on the owner, evaluate the pair for either character (as types 14/15 do) instead of only the partner. Not done. It needs a game check of `pl0d T6` and `sh0e T10`.
+* ~~Story-flag partner zones (pl0d 269, sh0e 147): because the owner writes the flag, it says whether the **non-owner's** character is in the zone. So the examine works when the owner presses and the other player stands in the zone. When both are in the room and the guest presses, the flag describes the guest and the event doesn't start. Fixing that needs a condition change, not a class: on the owner, evaluate the pair for either character (as types 14/15 do) instead of only the partner. Not done. It needs a game check of `pl0d T6` and `sh0e T10`.~~ (fixed in [M8](#partner-zones-that-set-a-flag-pl0d-t7t8-flag-269-sh0e-t12t13-flag-147): on the owner either character counts; sh0e checked in game, pl0d unit-tested only)
 * `sh06 T11` (`PlayerDamage 0x30000`) stays RoomAuto.
 * Other triggers whose only writes are room local flags (not partner zones; for example `bt02 T14`/`T15` on enemy conditions) keep their class. On the non-owner their condition reads puppets. Not checked.
 * Type 41 triggers with more ops keep RoomAuto: `ch05 T15`, `ch0a T9`, `pl0b T8` and `pl13 T11` run `scene_disp_on` together with object moves or BGM flags taken from flags. They look like per-PC room setup too.
@@ -1631,8 +1631,8 @@ Nothing else was found that works only with the bot. The focus hook (`InstallKey
 
 **Known bugs / open**
 
-* The leech-form Marcus is invisible or T-posed on the non-owner (above).
-* LAN between two PCs and `transport=steam` weren't run (one PC, `127.0.0.1`).
+* ~~The leech-form Marcus is invisible or T-posed on the non-owner (above).~~ (fixed in [M7](#leech-form-marcus-on-the-non-owner-fixed-leech_sync-on-by-default))
+* ~~LAN between two PCs and `transport=steam` weren't run (one PC, `127.0.0.1`).~~ (done: LAN by the user on two PCs, [M14](#m14-lan-fixes-game-over-the-guests-new-game-the-first-train-fight) and [M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable); Steam between two accounts on two PCs by the user on 14 Dec 2026, [Co-op Steam Invites](Co-op-Steam-Invites#two-account-checklist-worked-14-dec-2026))
 
 ### M6e: leech-form Marcus pieces (not visible yet)
 
@@ -1651,11 +1651,11 @@ Checked in game on the Jan 28 2025 `re0hd.exe` with two instances on one PC (`F:
 
 **Default build (leech_sync off):** the same route ran with no leech traffic and no assert, `net connected ... lost 0`. That run ended up in ch14 after the skips.
 
-**Not done:** goal 2, whether a game over still ends the game for both players with story sync on (last checked in M5), wasn't run (no time left).
+~~**Not done:** goal 2, whether a game over still ends the game for both players with story sync on (last checked in M5), wasn't run (no time left).~~ (done in [M7](#game-over-for-both-players-works-no-change-needed))
 
 **Known bugs / open**
 
-* The leech-form Marcus is still invisible on the non-owner: its children have no model there (above). Fixed in M7.
+* ~~The leech-form Marcus is still invisible on the non-owner: its children have no model there (above). Fixed in M7.~~ (fixed in [M7](#leech-form-marcus-on-the-non-owner-fixed-leech_sync-on-by-default))
 * `0x1CC` is sent and applied only with `leech_sync=1` (on in every session since M7). Both players must use the same build (protocol 3).
 
 ### M7: leech-form Marcus visible, game over, split 4
@@ -1697,12 +1697,12 @@ T2 ran on A only (`trigger tr00 T2 (type 2, Action) runs here`; B: `not replayed
 
 **Known bugs / open**
 
-* On B, T2's other skipped ops before Demo 19 (`PlayerPause`, `SetBGMFlag 40`, `BgSePause`, `SetEffectFlag 0`/`1`, `UpCutEndDoff`) don't run. Nothing visible came of it in these runs.
-* B's tail also runs T2's `ParamFlagMB 1, flag[354], 2` after the return (Param slot 1 is filled by `FlagParamMB` on the PC that opened the panel). The flag sync made the hashes equal again (`mismatches 3`).
+* ~~On B, T2's other skipped ops before Demo 19 (`PlayerPause`, `SetBGMFlag 40`, `BgSePause`, `SetEffectFlag 0`/`1`, `UpCutEndDoff`) don't run. Nothing visible came of it in these runs.~~ (decided in [M8](#split-4-the-ops-the-tail-skipped-before-demo-19-decided): the audio and effect ops run before the direct playback)
+* ~~B's tail also runs T2's `ParamFlagMB 1, flag[354], 2` after the return (Param slot 1 is filled by `FlagParamMB` on the PC that opened the panel). The flag sync made the hashes equal again (`mismatches 3`).~~ (fixed in [M8](#split-4-the-ops-the-tail-skipped-before-demo-19-decided): the tail skips it)
 * The skip logic of `TimeAttackEnd` reads a straight run of ops; a `TimeAttackEnd` in a branch the other PC didn't take would also end the timer here.
-* The brake timer itself isn't synced (`HostTimer` is still "each PC runs its own").
+* ~~The brake timer itself isn't synced (`HostTimer` is still "each PC runs its own").~~ (fixed in [M8](#shared-countdown-timer-timersync-protocol-4): `TimerSync`, the host's timer)
 * A real split 3 → 4 (the runner's card in tr0a) wasn't played: the flags were set by the bot and the panel solved by memory.
-* The leech-form Marcus's positions differ by a few units on the non-owner (per-piece timers).
+* ~~The leech-form Marcus's positions differ by a few units on the non-owner (per-piece timers).~~ (fixed in [M12](#leech-form-marcus-pushed-out-of-the-grabbed-rebecca-e5a619c): the parent matches; the pieces are 4–5 units apart, the playback delay)
 
 ### M8: shared countdown timer, split 4's skipped ops, either-character zones, split 8
 
@@ -1813,9 +1813,9 @@ pl0d wasn't checked in game; its rows are unit-tested only.
 
 #### Known bugs / open
 
-* Inside a menu, the host's menu-counted timer stops at 0.01 and doesn't run out; it runs out when the menu closes.
-* The guest's timer is snapped often while its player is in a menu or the up-cut (counted as corrections). It shows the right value, but the counts are high.
-* Splits 5–7 weren't played. Split 7 is the dm02 70V up-cut puzzle. Splits 5/6 need the Facility Key in sh1d, which [M6c](#m6c-split-10-choice-authority-partner-only-triggers) found isn't reachable by flags. pl0d T7/T8 weren't checked in game.
+* ~~Inside a menu, the host's menu-counted timer stops at 0.01 and doesn't run out; it runs out when the menu closes.~~ (fixed in [M9](#timer-edge-cases): the host's glue closes the menu)
+* ~~The guest's timer is snapped often while its player is in a menu or the up-cut (counted as corrections). It shows the right value, but the counts are high.~~ (fixed in [M9](#timer-edge-cases): the guest counts in its menus too)
+* ~~Splits 5–7 weren't played. Split 7 is the dm02 70V up-cut puzzle. Splits 5/6 need the Facility Key in sh1d, which [M6c](#m6c-split-10-choice-authority-partner-only-triggers) found isn't reachable by flags.~~ (played in [M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)) pl0d T7/T8 weren't checked in game.
 * After sh0e's Demo 31, `CharChange2` (KeepOwn) leaves Rebecca on the upper floor; only partly checked.
 * sh1e stays black after split 4 on the Hall save (flag 170, a harness effect: see M7's route).
 * The `TimeAttackEnd` read by `EndSkippedTimer` is still a straight-run read (M7).
@@ -1919,8 +1919,8 @@ On the guest that state is the host's world as the guest mirrors it, with the ot
 
 #### Known bugs / open
 
-* **Split 11:** the Queen Leech isn't puppeted, and the valve sequence has no co-op design (see above).
-* **A spectator owns the room's enemies** while the other player fights them. This works, but each hit takes a round trip.
+* ~~**Split 11:** the Queen Leech isn't puppeted, and the valve sequence has no co-op design (see above).~~ (fixed in [M10](#the-queen-leech-is-one-shared-enemy-c09fe6d))
+* ~~**A spectator owns the room's enemies** while the other player fights them. This works, but each hit takes a round trip.~~ (fixed in [M10](#enemies-go-to-the-playing-player-while-the-other-one-spectates-05a71a1): the room goes to the playing player)
 * **`kPreEventOps` has no `BgSeContinue`.** It runs `BgSePause` before a direct playback but not the op that undoes it; this hasn't caused a problem yet.
 * **A message open when the host's timer runs out** waits for the player to close it.
 * **The guest can't save**, even with a different save file.
@@ -2042,10 +2042,10 @@ This wasn't triggered in game (it needs both at once).
 
 #### Known bugs / open
 
-* The Queen Leech's head and tentacle idle motions and the spit projectiles aren't mirrored (cosmetic, see above).
+* ~~The Queen Leech's head and tentacle idle motions and the spit projectiles aren't mirrored (cosmetic, see above).~~ (fixed in [M12](#the-queen-leech-idle-motions-and-the-spit-7dd83e1))
 * The valve turn starts by Action near the stand point, with no facing check. If Rebecca dies or is hit, the turn can be redone. The Billy PC sees her puppet's motion. There is no camera cut to her on the Rebecca PC (she is the controlled unit, so the camera is already hers).
-* The ending was checked to the staff roll only. The results screen and the clear-data save weren't reached; only a confirmed empty slot may be written.
-* The pl18 owner was the host in every run. The guest owning pl18 wasn't tried (the code is symmetric).
+* ~~The ending was checked to the staff roll only. The results screen and the clear-data save weren't reached; only a confirmed empty slot may be written.~~ (done in [M11](#after-the-staff-roll-the-results-and-the-clear-save))
+* ~~The pl18 owner was the host in every run. The guest owning pl18 wasn't tried (the code is symmetric).~~ (settled in [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks): with both players in pl18 the host always owns it)
 
 ### M11: role swap, the results screen and the clear save, three risks
 
@@ -2126,11 +2126,11 @@ All of them had already been run in game: splits 1 and 2 (the new game and the j
 
 #### Known bugs / open
 
-* Risk (c) above: the Queen Leech's idle motions and spit aren't mirrored.
-* The leech-form Marcus is still a few units off (risk (b)), and the parent's offset during the grab is unexplained.
-* With the roles swapped, the guest's brake timer runs 0.13 s behind the host's: inside the snap band, so it isn't corrected.
+* ~~Risk (c) above: the Queen Leech's idle motions and spit aren't mirrored.~~ (fixed in [M12](#the-queen-leech-idle-motions-and-the-spit-7dd83e1))
+* ~~The leech-form Marcus is still a few units off (risk (b)), and the parent's offset during the grab is unexplained.~~ (fixed in [M12](#leech-form-marcus-pushed-out-of-the-grabbed-rebecca-e5a619c))
+* ~~With the roles swapped, the guest's brake timer runs 0.13 s behind the host's: inside the snap band, so it isn't corrected.~~ (fixed in [M12](#the-guests-timer-converges-00871a7))
 * The results' counts (shots, time) are each PC's own.
-* On the guest the Save Game list still opens after the ending. A slot fails, and Esc, then Yes, goes to the title. Skipping it needs the phase-6 save screen.
+* ~~On the guest the Save Game list still opens after the ending. A slot fails, and Esc, then Yes, goes to the title. Skipping it needs the phase-6 save screen.~~ (fixed in [M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d))
 * On the guest the options menu can't save its settings either (its whole-file write is refused). The settings still apply for the session.
 * No unit test covers the save guard (it's game glue), and no host clear save was loaded back.
 
@@ -2316,7 +2316,7 @@ The user ended the session before these:
 
 #### Known bugs / open
 
-* A corpse on the puppet PC can drift 60–90 units from the owner's after its death (seen once, cause not found; now moved back only once).
+* A corpse on the puppet PC can drift 60–90 units from the owner's after its death (seen once, cause not found; now moved back only once). (M14 added `DyingFix::Settle`: a corpse that plays another motion than the owner's resting one for 1.5 s is driven from the owner's state. The drift wasn't measured again.)
 * Story messages and `TimerState` share one reliable stream: a resend stalls every story message behind it (1–2 s at 10% loss). Cutscene barriers and choices only wait longer; the timer now rides through it.
 
 ### M14: LAN fixes (game over, the guest's new game, the first train fight)
@@ -2436,8 +2436,8 @@ Not tested: the pause menu (no key found to open it; pause mode 3 follows game-s
 
 Open:
 
-* While the guest was in the inventory, its enemy inbox reached 1023 (sync inbox 28). The inboxes aren't drained in a menu (seen with the M15 loader; not investigated).
-* With `Warp A 15 0` (tr0f entry 0 lies inside zone 4), T6 started before the guest followed, and the guest asserted at the end of Demo 26 (`array.h:50` from `0x618C94`, stack `0x61DB59` `0x53F900` `0x60859B`). `0x618C94` is the snapshot load that asserts from inside the game ([M2](#m2-shared-state)). Not checked on the old loader; entry 2 avoids it. **Later:** not the warp. Entry 2 hit it too, 3 of 3. Cause and fix: [Demo 26 crash on the guest](#demo-26-crash-on-the-guest-tr0f-join).
+* ~~While the guest was in the inventory, its enemy inbox reached 1023 (sync inbox 28). The inboxes aren't drained in a menu (seen with the M15 loader; not investigated).~~ (fixed in [M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu): a running menu takes its inboxes in)
+* ~~With `Warp A 15 0` (tr0f entry 0 lies inside zone 4), T6 started before the guest followed, and the guest asserted at the end of Demo 26 (`array.h:50` from `0x618C94`, stack `0x61DB59` `0x53F900` `0x60859B`). `0x618C94` is the snapshot load that asserts from inside the game ([M2](#m2-shared-state)). Not checked on the old loader; entry 2 avoids it. **Later:** not the warp. Entry 2 hit it too, 3 of 3. Cause and fix: [Demo 26 crash on the guest](#demo-26-crash-on-the-guest-tr0f-join).~~ (fixed: [Demo 26 crash on the guest](#demo-26-crash-on-the-guest-tr0f-join))
 * Once, tr0f T6 ran with flag 98 set by hand before Demo 2, and both games crashed at `0x57F61F` in `EventProc 13`. Playing Demo 2 first avoids it.
 
 ### M16: the inventory and the map in co-op (pause only when alone, no backlog, death in a menu)
