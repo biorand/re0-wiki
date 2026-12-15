@@ -2821,11 +2821,11 @@ Drift: mean / p95 in units at the best lag (110–130 ms). "Kill" = the shooter'
 | Zombies (researchers) | `0x6A`, `0x6B` | sh11 | pass | Drift 0.5 / 1.1; kills A 3→4, B 1→2; dead on both after re-entry. |
 | Zombies (maintenance) | `0x5A`, `0x5B` | pl01 | pass | Drift ≤ 0.4 / 1.0; kills on each PC. |
 | Edward, train and other zombies | `0x10`–`0x1A`, `0x50/0x51`, `0x15` | tr06/tr07 | not rerun | The zombie class (`uEnemy10` and its subclasses, one damage entry `0x4200C0`), covered by M5 and M14; the three variants above passed. |
-| Cerberus | `0x2A` | tr09; tr02 guest first | pass | 6/6 bites on the guest routed; owner bitten locally; drift 0.3–2.1 / ≤ 5.6; kills fixed (`11bef5b`); hand-off B→A on the host's arrival with no jump. Falls through the floor: not reproduced in ~40 runs, guarded (`ed255ef`, [Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)). Its pin kills a player who doesn't struggle, at any HP (vanilla). |
+| Cerberus | `0x2A` | tr09; tr02 guest first | pass | 6/6 bites on the guest routed; owner bitten locally; drift 0.3–2.1 / ≤ 5.6; kills fixed (`11bef5b`); hand-off B→A on the host's arrival with no jump. Falls through the floor: not reproduced in ~40 runs, guarded (`ed255ef`, [Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)). Its pin kills a player who doesn't struggle, at any HP (vanilla). Its pin on the non-owner now holds and kills as in single player (it let go after 1.8 s before; fix `859040d`, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)). |
 | Crow | `0x2B` | sh09 | pass | Perched crows wake and attack: 2 `PlayerHit` and 2 grabs on the guest; drift ≤ 2.7; the guest's kill counts on the guest (B 2→3). A hit at +100 misses a crow: use `-Height 10`. |
 | Plague Crawler | `0x2C` | sh0e | pass | Hit once; killed, counted, stays dead. It sits on a ledge at Y 900, out of reach of the warp spot: with the players beside it, 9 attacks on the guest routed, drift 1.0–1.2 ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)). |
-| Hunter | `0x2F` | sh08, sh11, dm0a (guest first) | pass | 7–10 hits on the guest routed; drift ≤ 1.3 / 1.0; the kill counts at the end of its death (routine 4, ~5 s), on both PCs alike. Its decapitation (group 6 index 3) kills at any HP, the HP floor or not: as in single player, a game over for both. |
-| Lurker | `0x30` | pl0c | partial | Hit once (105 → 89); the guest's kill counts on the guest; dead after re-entry. It stayed in routine 1 sub 0 in the water with the players next to it: no attack seen. Its AI is a 27-state machine (`0x454400`, `+0x6DC4`) parked in state 26 in pl0c; zone, act flag and a forced state didn't wake it ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)). |
+| Hunter | `0x2F` | sh08, sh11, dm0a (guest first) | pass | 7–10 hits on the guest routed; drift ≤ 1.3 / 1.0; the kill counts at the end of its death (routine 4, ~5 s), on both PCs alike. Its decapitation (group 6 index 3) kills at any HP, the HP floor or not: as in single player, a game over for both. Its follow-up blow (6/6) on the non-owner was missing (0 of 16), fixed (`d6b402c`, 5 of 9, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)). |
+| Lurker | `0x30` | pl0c, pl16 (as pl1f) | pass after a fix | Hit once (105 → 89); the guest's kill counts on the guest; dead after re-entry. It wakes in pl16 with flag 241 (behaviour 7, trigger (850, −200, 1400)). Its swallow didn't pull the non-owner, which stayed held for good; fixed (`49049b0`): swallowed, struggled free (8.47 s, single player 8.14 s) or eaten, spat when shot during the pull, its death on both ([Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)). |
 | Giant spider | `0x34` | dm00 | pass after 3 fixes | See *Fixes* 2–4. Drift 0.1–0.8 / ≤ 2.5; quaternions equal on both; 3 kills by both PCs on both; stays dead. Stress after `085acfe`: 12 runs, 18 kills, the guest as owner too, no crash ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)). |
 | Small bat | `0x35` | ch00 (and the Giant Bat's) | pass after a fix | See *Fixes* 5. Drift 2–3 / 4–6 (fast fliers); dead on both; kills on each PC. A dead bat lies at Y −710 on the owner too (native). |
 | Eliminator | `0x39` | sh08 | pass | Hit once; 4/4 attacks on the guest routed; drift ≤ 0.9; kills A 0→1, B 0→1. |
@@ -2835,7 +2835,7 @@ Drift: mean / p95 in units at the best lag (110–130 ms). "Kill" = the shooter'
 | **Giant Bat** | `0x3C` | ch01 | pass | Start: EF83, flags 214/404, re-entry. Drift 4.1 / 12.3 (a 7 m flier); it carries Rebecca repeatedly, the same on both PCs (3–6 apart), always released. The host's kill: **Demo 92 once on both** (held 33 ms at the barrier), flags 213/238 on both, both play on. |
 | Proto-Tyrant (2nd) | `0x38` | pl13 | pass | Start: the guest in zone 6 (local flag 2), the host in camera 4/5 → pl13 T5, Demo 112 on both, skipped. Drift 0.8 / 2.2; 2 hits on the guest; hits once; the guest's kill counted on the guest; flag 260 (T6) on both; stays dead. |
 | Proto-Tyrant (1st) | `0x37` | bt02 | pass | From a warp to the floor: hits once from both (300 → 288), drift 0.3 / 1.1, 4 hits on the guest routed; the guest's kill: event `10:1/103` on both, barrier released 17 / 34 ms, both play on ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)). |
-| Centurion | `0x3A` | sh1d | pass (brief) | Hits once from both; the guest's kill: dead on both, counted on the guest. No story context (its death trigger T9 needs flag 178), and no attack seen in 15 s (again in 20 s on night 2: routine 1 subs 0–1 only). |
+| Centurion | `0x3A` | sh1d, sh2a | pass | Hits once from both; the guest's kill: dead on both, counted on the guest. No story context (its death trigger T9 needs flag 178), and no attack seen in 15 s (again in 20 s on night 2: routine 1 subs 0–1 only). Its attacks on Billy in split 5 (B's PC runs it): 17 hits (rows 15/0, 15/2) in 115 s, the same HP on both PCs; A as owner can't be reached there ([Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)). |
 | Queen Leech (1st) | `0x46` | pl17 | pass (recheck) | Intro (Demo 33) skipped; drift 0.9 / 2.4; it grabbed the guest's player (grab and release logged on both); hits once; the guest's kill: the end demo (`p1701`) once on both, released together (16 ms). |
 | Queen Leech (2nd) | `0x47` | pl18 | pass | [M10](#m10-the-queen-leech-the-pl18-valves-and-the-ending-spectator-hand-off), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save). Rerun from a warp in both role sets, to the ending and the staff roll on both; a guest crash entering pl18 second, fixed on `coop` (`b22be28`) ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)). |
 
@@ -3175,6 +3175,94 @@ The earlier report's growth (22–38 handles over 22 minutes) was checked with p
 * Two drops by the non-owner still in flight at once, each picked up before its answer: each pickup waits for its own temp slot's answer, but which unit is which isn't tied to the answer. Unit-tested one at a time only.
 * `Valve/B/Suspend`'s rejoin takes 32 s, because the rejoin replays Demo 124 and the manual's item screen.
 
+### Enemy sweep, night 3: grabs and pins on the other player, the Lurker's swallow, the Centurion (15 Dec 2026)
+
+Branch `t3/coop-enemies-3`, rebased on `coop` `a35ec07`: fixes `859040d`, `d6b402c` and `49049b0`; harness `3f00ffe`, `8f443d8`, `3fda2f7`, `786bc9d`, `5c1b60d` and `fac48ca`; re0-inspect `7b3868c`. Jan 28 2025 build, test pair `F:\re0-coop\p2` (A host Rebecca, B guest Billy, 127.0.0.1:27360). Driven by memory, bot actions and loader test actions only (one exception: `Route-Split5`'s own winch and pickup keys).
+
+**New tools:**
+* `Test-Pin <victim> <owner> [-NoStruggle] -Code <room> [-Types] [-FarEntry]` and `Sweep-Pins` (the combos `B+ A+ B- A-`): the victim beside the nearest enemy, the HP floor on, struggling (CoopTest 17 `i3 = 1`) or not, both PCs' `fight` views recorded. `Grab-Episodes` cuts a recording into the victim's damage episodes (think state 2): length, subs, hit rows (group/index as the view shows them), lowest HP, grab phases, how it ended. `Sub-Episodes` does the same for an enemy routine/sub.
+* `Solo-Pin`: the same on one instance with no session (`Start-I A ''` with `lobby=local` in its `[coop]`, then `Solo-NewGame`): the single-player reference. `Arm-Room -On A` arms one instance only. The test struggle (CoopTest 17) only presses keys while a session runs, so single-player numbers are without struggling.
+* `LurkerState`, `Lurker-Swallow <victim> <owner> [-BackX] [-NoStruggle] [-ShootAt s -Shots n -PerTick k]` (below).
+* re0-inspect's `fight` view shows each player's yaw.
+
+#### Fix 1 (`859040d`): a grabbing enemy reads the remote player's own struggles
+
+Every grab and pin asks `uEnemyBase::targetStruggles` (`0x4C8ED0`, 22 call sites) each frame. The controlled player struggles when its think says a struggle button is down (vtable `+0x34`); any other player, the AI partner and so the puppet, *rolls* by HP (one frame in 4 above 100 HP). A pinned puppet therefore "struggled" free in ~1.8 s whatever its player did: the [night 2 difference](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026). The weight of a struggle (`uEnemyBase::struggleWeight`, `0x4CAAE0`, 27 call sites) is 1.5 with a gamepad (`sGamePad +0xBCD`), else 1.
+
+Now both are patched at every call site. For the puppet, a struggle is one of the remote player's real presses: `PlayerState` v3 carries a counter of the frames that player's think says it struggles while in think state 2, and a flag for gamepad input; the owner takes one press per ask (`puppet_struggle.h`, unit-tested: stale presses after 400 ms dropped, at most 16 pending, reset on a release or a new connection). The Cerberus pin's half weight in Danger, which the game gives only the controlled player (`0x4CF05D`), applies to the puppet by the remote condition (`uEnemy2a::kPinOtherWeightReturn`, the return address of the other-target call).
+
+#### Fix 2 (`d6b402c`): an enemy reads the remote player's think state
+
+Enemies read their target's think state and sub through `cPlayerThink::state` (`0x8FBD10`, a shared `+8` getter, 32 calls in the enemy code) and `sub` (`0x4F9BE0`, 15 calls). The puppet's own think state is put back after every hit, so it always read 0. Seen: a Hunter's follow-up blow (row 6/6, kind 4) wants its target in a damage state (`0x448CC5`): **0 of 16** hits on B were followed up against 3 of 6 on A. A zombie leaves a player another zombie holds (2/6, 2/9) alone (`0x41A232`), and the Lurker swallows only a player not in a damage state (`0x4520E7`). For the puppet the patched calls answer the remote player's state from its last `PlayerState`. After it: **5 of 9** B episodes had the follow-up.
+
+#### Fix 3 (`49049b0`): the Lurker reels in the other player too
+
+How it wakes (static, then in game): its AI is the 27-state machine at `+0x6DC4` (`0x454400`), which runs only in routine 1 sub 0. The behaviour comes from the room and camera cut (`0x451B80`: pl0f 0–2, pl0a 3–4, pl0c 5, pl16 6, **pl16 with flag 241 (loaded as pl1f) 7**). State 0 decides whether it comes up at all, once per behaviour (done mask `+0x6E20`; behaviour 7's gate `0xB0F1` always appears and needs flag 241). State 1 waits for a player within 100 of the behaviour's trigger point (pl16 local (850, −200, 1400), on the −200 catwalk). In state 7 it swallows a target in front of it, on its level and more than 310 away (`0x455580 == 0xF`: routine 1 sub 6, the lunge, hit row 7/3 → think 2/10), else it lashes its tongue (sub 1). `Lurker-Swallow` sets flag 241, warps both into pl16 with the owner first, clears the owner's done mask and state, puts the victim on the trigger, and backs it off along the catwalk to local x 240 once the frog is up (~20–27 s a run; the frog chooses the tongue about one run in three: retried).
+
+The swallow (sub 7) turns the target toward the frog each frame (target vtable `+0xE4`, `0x5295F0`, 10°), and in step 2 **pulls it 7 units a frame toward itself** while its motion frame is under 32 and the tongue tip (`+0x6DD0`) is out of reach (`uEnemy30::pull`, `0x4554C0`: forward through the collision move `0x526DB0`, in steps of the stage sphere `+0x1070`'s radius, scaled by the frame delta; called at `0x44FB2E`, and at `0x44F029` / `0x44F07B` in sub 5). In reach, step 3: the player is inside, struggles lower `+0x6DCC`, the end is the spit (grab phase 1) or the swallow (row 7/4) and death. A hit while it holds a player (sub 7, step > 0) makes it spit (`+0x6D94 |= 0x2000`, grab phase 3) only if the struggles have used up `+0x6DCC`, it dies, or the hit has `HitInfo` flag `0x1000` (`0x45358A`).
+
+**Bug:** on the owner's PC the pull moved the remote player's *puppet*, which the network position undid the next frame. The real player (B) was never pulled: it stood at x 2219 in think 2/10 step 2 looping motion `0xCF`, the owner's frog stayed in sub 7 step 2 for good (24 s and more, its counter at −2750 from B's relayed struggles), and both were stuck until both players left the room. Moving B into reach by hand (memory write) let the frog go on to step 3 and the whole swallow then played out as in single player. (With B alone in pl16, its PC owning the frog, Billy is pulled the same as Rebecca: 2217 → 2423.)
+
+**Fix:** a trampoline at the pull's three call sites (`ObserveLurkerPull`, arguments left in place: the reference is the caller's and the game releases it) sends each pull on the puppet in a `GrabEvent`: the reserved u16 is now `pull` (tenths), and phase `kGrabNoPhase` (`0xFFFFFFFF`) means no phase change (round trip in `coop_enemy_test`). The victim's PC moves its own player the same way while it is in think state 2. The frog's turn of its target is done there too (`TurnSwallowed`, while the player is in 2/10 step 2 and the frog's state is routine 1 sub 7).
+
+| Case (pl16 as pl1f) | Single-player path (the victim's PC owns the frog) | Co-op, the victim doesn't own it |
+|---|---|---|
+| Swallow, struggling | A pulled 2242 → 2441 in ~2.3 s (two bursts), spat (phase 1) at 4.4 s, free after 8.14 s | before: held 24 s and more, never pulled. **After: pulled 2217 → 2440, phase 1 at ~3.5 s, free after 8.47 s** |
+| Swallow, no struggle | A swallowed (7/4) and dead, game over | B swallowed (7/3, 7/4 4.2 s later), "Billy died: game over for both" |
+| The other player shoots it (handgun) | — | A's 3 shots 3.2–4.8 s into the swallow, after step 3 began: no spit (no `0x1000` hit, counter not used up), B swallowed and dead. 4 shots at once during the pull (110 → 78): **spat, grab phase 3 on B, free** |
+| Its death | — | shot to −50 by A: routine 2/2 on both, "puppet slot 571 dies" on B, its corpse driven from the owner's state |
+
+The victim's view: its own player in think 2/10 (motions `0xCE`, `0xCF`, then `0xFB` after a spit), the controls locked by the think as in single player, its yaw toward the frog (92–96°) on both PCs.
+
+#### Grabs and pins on each player (Test-Pin)
+
+Seconds from the grab to its end (`free` unless noted); `+` struggling, `-` not. In single player (`Solo-Pin`, no session) only `-` can be measured.
+
+| Enemy (room) | B, the non-owner | A, the owner | Single player (`-`) |
+|---|---|---|---|
+| Cerberus (tr09) | before fix 1: let go after 1.8 s either way. After: `+` free ~1.1 s after the pin (episode 4.11 s); `-` pinned 4.7 s, then the lethal 1/5, game over for both | `+` free; `-` dead (night 2) | pin 1/1 (think 2/7): let go at 5.80 s and 5.86 s; pin 1/3: the lethal 1/5 at 9.61 s, dead. Two pins, as in co-op |
+| Zombies (tr1e) | `+` 3.09–3.33; `-` 5.89, 5.93, 7.30, after fix 2 4.91–5.93 | `+` 3.10–3.18; `-` 6.37–7.95 | 5.92, 6.92, 7.91, 7.94 (phase 2 = a second zombie joins the bite). B's shorter ones are inside this spread: **no co-op difference** |
+| Crows (sh09, Y 300) | `+` 1.64; `-` 2.95 | `+` 0.75; `-` 3.37, 4.93 | not measured |
+| Plague Crawler (sh0e, Y 900; pin 3/4) | `+` 4.07; `-` 6.51, the lethal 3/8, dead, game over | `+` 4.03, 4.17; `-` 6.63, dead | not measured |
+| Leeches (tr0c) | `+` 3.41; `-` 4.35 | `-` 2.52 | not measured |
+| Mimicry Marcus (sh04, A away at (1074, 300, 3266)) | `-` 5.09 ×2 (grab 21/3, ~60 HP) | `-` 5.30–6.42 | not measured |
+| Hunter (dm0a, sh08) | follow-up 6/6: 0 of 16 before fix 2, 5 of 9 after; the decapitation (6/3) not seen on B in ~2 min | the decapitation killed A in sh08 (game over) | not measured |
+| Eliminator, giant spider | no grab: neither has a struggle site | | |
+
+No assert or crash in any of these runs (one harness-only assert: a warp into pl0f with `Arm-Room` respawned a second Billy, `cPlayerThink.cpp:1022` at `0x4FADF2`, as in M6c).
+
+#### The Centurion's attacks (Route-Split5)
+
+`Route-Split5` (32 s from a joined pair): Rebecca spectates, Billy plays in sh2a with the Centurion (`0x3A`, HP 600), **B's PC runs its AI** (`AI:me`). With Billy kept within 120–250 of it for 40 + 75 s (HP floor, not invincible): 17 hits on Billy, all rows 15/0 and 15/2 (15 HP each, think 2/1), no grab. The HP sequence was the same on both PCs (999 974 959 944 …, 929 904 999 …), and the Centurion's routine/sub/motion counts matched within 1–3 frames (1/0 m1, 1/1 m2 and m9, 1/2 m3 and m8, 1/4 m7 and m9). **Pass.** A as the owner can't be reached here: Rebecca is out of play for the whole fight, so the host's PC only spectates.
+
+#### Single player against co-op (enemies)
+
+What still behaves differently from single player after these fixes, from the measurements above and night 2:
+* **A Lurker's swallow of the other player** waits for that player's PC to apply the pulls: ~0.1 s more than in single player (8.47 s against 8.14 s).
+* **Struggles of the other player** reach the owner ~one network delay late, one press per ask: a pin can last a few frames longer than in single player.
+* **Zombie grabs, dog pins, the Hunter's follow-up, the Plague Crawler's pin, the Centurion's hits:** no difference measured.
+* Not measured against single player: crows, leeches, Marcus (their co-op numbers are above).
+
+#### Cycle times
+
+| Step | Time |
+|---|---|
+| build (incremental) / unit tests (16) | 5–23 s (first 68 s) / 20–29 s |
+| `Fresh-Pair` | 43–72 s (`Join-Fast2` 25–37 s, still the slowest step) |
+| `Warp-Both` | 3.5–5.6 s |
+| `Test-Pin` | 16–47 s |
+| `Lurker-Swallow` (warp out and back included) | 19–27 s; ~70 s with a fresh pair |
+| `Route-Split5` | 32 s |
+| `Solo-NewGame` / `Solo-Pin` | 15–17 s / 22–42 s |
+
+Cycle 1 → 2: 40 s → 22 s per Lurker case (removed the fresh pair: a warp out to pl15 and back resets the frog). Cycle 2 → 3: 92 s → 42 s per `Solo-Pin` (`Arm-Room -On A`: the stopped B instance timed out every flag). The longest part of finding the Lurker bug was a temporary hardware write watch on the player's position (a vectored handler and `Dr0`/`Dr1` set from a helper thread; not committed). It showed that the same game code moves the player on both PCs, which led to the pull.
+
+#### Open
+
+* The Hunter's decapitation on the non-owner wasn't seen (random, ~2 min tried).
+* Proto-Tyrant's grabs (struggle sites `0x478608`, `0x4797DC`) and the Queen Leech's grab weren't rerun with the struggle relay.
+* The Lurker's other rooms (pl0f, pl0a, pl0c behaviours 0–5) weren't run; their swallow is the same sub 7.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -3189,13 +3277,14 @@ Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-j
 
 ## Open items
 
-What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026) items on `t3/coop-night-splits-1`, the [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026) items on `t3/coop-night-splits-2`, the [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026) items on `t3/coop-splits-3`, the [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026) items on `t3/coop-items-2`). The list comes from every older *Not done / Known bugs / Open / Untested* list on this page and on [[Co-op Network]] and [[Co-op Steam Invites]], minus the items later sections fixed (those are struck through where they were written). Each item links to where it is described. What works: [What works now](#what-works-now).
+What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026) items on `t3/coop-night-splits-1`, the [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026) items on `t3/coop-night-splits-2`, the [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026) items on `t3/coop-splits-3`, the [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026) items on `t3/coop-items-2`, the [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026) items on `t3/coop-enemies-3`). The list comes from every older *Not done / Known bugs / Open / Untested* list on this page and on [[Co-op Network]] and [[Co-op Steam Invites]], minus the items later sections fixed (those are struck through where they were written). Each item links to where it is described. What works: [What works now](#what-works-now).
 
 ### Bugs and limits seen in game
 
 * **Results counts are per PC.** Kills, shots and time on the results screen are each PC's own, and ~~kills made through the network count on neither PC~~ (fixed: they count on the shooter's PC, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)) ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
 * **Enemies falling through the floor on the owner** (two Cerberus, one spider; cause unknown, not seen again after the Dec 2026 fixes): [Enemy sweep, Open](#open-1). Now guarded: a unit 3000 below its ground goes back where it was first seen, with a log line of its last frames ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).
-* **A dog's pin can't kill the non-owner player.** On the owner's PC the dog lets the other player's puppet go after ~1.8 s; in single player (and on the owner's own player) a pin that isn't struggled out of kills at any HP ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).
+* ~~**A dog's pin can't kill the non-owner player.** On the owner's PC the dog lets the other player's puppet go after ~1.8 s; in single player (and on the owner's own player) a pin that isn't struggled out of kills at any HP ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).~~ (fixed: the owner reads the other player's real struggles, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026))
+* **Grabs on the other player, not rechecked after the struggle relay:** the Hunter's decapitation on the non-owner (not seen in ~2 min), the Proto-Tyrant's grabs (`0x478608`, `0x4797DC`), the Queen Leech's grab, and the Lurker in its other rooms ([Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)).
 * **Enemy children aren't synced** (the Giant Bat's summoned bats; the ch00 bats, which are arranged, are puppets since the Enemy sweep; `0x3B`, Marcus's `0x41` leeches). Each PC runs its own, their hits on the puppet are dropped, and Marcus's leeches don't spawn on the non-owner ([M5](#m5-enemies)). The leech-form Marcus's body and pieces are synced ([M7](#m7-leech-form-marcus-visible-game-over-split-4)).
 * ~~**Story messages and `TimerState` share one reliable stream.** Under loss a resend holds every story message behind it (1–2 s at 10% loss) ([M13](#m13-robustness-under-a-bad-network-partly-done)).~~ (fixed: the timer's refresh states are unreliable; story message delay at 400 ms / 10% loss mean 161–217 → 59–124 ms, [Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026))
 * ~~**Room ownership and hand-offs are keyed by the room a player stands in (a variant such as tr1e), the arrange lists and room hashes by the base room.** A variant's hand-off sends an empty list; the node events and the base room's resync carry its items~~ (fixed: one key, the arrange list room, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
@@ -3238,7 +3327,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Not tried in game
 
-* **Enemies:** ~~hunters, crows, Cerberus, Plague Crawlers and the bosses other than the Centurion and the Queen Leech. The knife in game.~~ (tried with synthetic hits from both PCs, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)). Still not tried: ~~the first Proto-Tyrant (bt02)~~ (pass, [Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)); the Lurker's swallow, ~~the Plague Crawler's~~ (pass, same) and the Centurion's attacks (it didn't attack Billy at 1 HP in 85 s, [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)); real (keyed) shotgun and knife use ([M5](#m5-enemies)).
+* **Enemies:** ~~hunters, crows, Cerberus, Plague Crawlers and the bosses other than the Centurion and the Queen Leech. The knife in game.~~ (tried with synthetic hits from both PCs, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)). Still not tried: ~~the first Proto-Tyrant (bt02)~~ (pass, [Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)); ~~the Lurker's swallow~~ (pass after a fix, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)), ~~the Plague Crawler's~~ (pass, same) and ~~the Centurion's attacks~~ (it didn't attack Billy at 1 HP in 85 s, [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026); pass with Billy kept near it, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026); the host's PC as its owner not reachable); real (keyed) shotgun and knife use ([M5](#m5-enemies)).
 * **Menus:**
   * The gamepad's pause menu in co-op, which the pause rule doesn't cover ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable), [M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
   * The guest's death in a menu from a real bite ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). ~~A spectating guest in a menu.~~ (tried: it showed the other player's bag and couldn't be closed; fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
