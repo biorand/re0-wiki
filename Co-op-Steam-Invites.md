@@ -2,7 +2,7 @@
 
 Research for joining a co-op game through a Steam invite ([Co-op](Co-op), [Co-op Network](Co-op-Network)). The host invites a friend; the friend's game either starts with a connect string or gets a join callback; the guest's title menu is locked while the link is up; a host already in a game freezes behind the game's own status box while its game is sent to the guest; a guest already in a game gets a Yes/No box first.
 
-**Status: built (#176, branch `t3/coop-steam-invite`; inviting from the friends list and the invite dialog on `t3/coop-invite-dialog`; the fixes from the first two-PC test on `t3/coop-invite-feedback`, [M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)) and tested in game over UDP on one PC.** How a friend gets invited: [Inviting](#inviting-the-friends-list-and-the-invite-dialog). Sections 1-4 below are the static research it started from; [Implementation](#implementation-176) is what was built and what the game showed. The two-account Steam cases are untested: see the [checklist](#two-account-checklist-untested). Research sources: the Jan 28 2025 `re0hd.exe` (packed SHA-256 `67418c3a…bc14b`, unpacked with Steamless 3.1.0.5, Ghidra 12.2 headless and capstone scripts), the game's `steam_api.dll` (FileVersion `02.19.34.93`), the message archives `nativePC\arc\message\msg_<lang>.arc`, the public Steamworks SDK 1.29 headers (`isteamfriends.h`, `isteammatchmaking.h`, `isteamutils.h`, `steam_api.h` from the [rlabrecque/SteamworksSDK](https://github.com/rlabrecque/SteamworksSDK) mirror) and the Steamworks documentation pages read in Dec 2026. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
+**Status: built (#176, branch `t3/coop-steam-invite`; inviting from the friends list and the invite dialog on `t3/coop-invite-dialog`; the fixes from the first two-PC test on `t3/coop-invite-feedback`, [M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption)) and tested in game over UDP on one PC; the user reported that the two-account Steam test (two PCs, two Steam accounts) worked on the night of 14 Dec 2026.** How a friend gets invited: [Inviting](#inviting-the-friends-list-and-the-invite-dialog). Sections 1-4 below are the static research it started from; [Implementation](#implementation-176) is what was built and what the game showed. Which steps of the [two-account checklist](#two-account-checklist-worked-14-dec-2026) were seen wasn't recorded. Research sources: the Jan 28 2025 `re0hd.exe` (packed SHA-256 `67418c3a…bc14b`, unpacked with Steamless 3.1.0.5, Ghidra 12.2 headless and capstone scripts), the game's `steam_api.dll` (FileVersion `02.19.34.93`), the message archives `nativePC\arc\message\msg_<lang>.arc`, the public Steamworks SDK 1.29 headers (`isteamfriends.h`, `isteammatchmaking.h`, `isteamutils.h`, `steam_api.h` from the [rlabrecque/SteamworksSDK](https://github.com/rlabrecque/SteamworksSDK) mirror) and the Steamworks documentation pages read in Dec 2026. Lines marked *(inferred)* are reasoning from the code, not something the code says directly.
 
 ## Summary
 
@@ -20,7 +20,7 @@ Research for joining a co-op game through a Steam invite ([Co-op](Co-op), [Co-op
 
 ## Implementation (#176)
 
-Loader files: `src/coop/invite.h` (pure logic, `coop_invite_test`), `lobby.h/.cpp` (the Steam and local lobby backends, callback 333), `invite_glue.cpp` (boxes, the freeze, going live), with hooks in `sync_glue.cpp` (the title, the join record) and `config.cpp` (the runtime session).
+Loader files (in `src/loader/src/enhanced/coop/`): `invite.h` (pure logic, `coop_invite_test`), `lobby.h/.cpp` (the Steam and local lobby backends, callback 333), `invite_glue.cpp` (boxes, the freeze, going live), with hooks in `sync_glue.cpp` (the title, the join record) and `config.cpp` (the runtime session).
 
 ### Setup
 
@@ -92,13 +92,13 @@ Invite dialog boxes (group `0x11`, the rotating ids; `Box::Invite`):
 
 Logs: guest `not let in (a private lobby needs a lobby invite): knocking …`, `rich presence biorand_knock = lobby #xxxx: SetRichPresence true`; host `friend #xxxx knocked on our lobby #yyyy: InviteUserToLobby true`.
 
-Whether Steam really refuses a private lobby to someone without a lobby invite wasn't seen (it needs two accounts); either way the guest gets in: at once, or after the knock.
+Whether Steam really refuses a private lobby to someone without a lobby invite isn't known: the two-account test (14 Dec 2026) worked, but which way the guest got in wasn't recorded. Either way the guest gets in: at once, or after the knock.
 
 #### Seen
 
 * **One PC, UDP** (`lobby=local`, A and B bot-driven): the plain join is unchanged (live 0.3 s after the request). With `lobby_invite_only=1`: B refused (response 3), knock written, A's lobby invite 0.6 s later, B in on its next try, live **2.3 s** after the first refusal. The dialog asked for (bot CoopTest 13) showed *not with lobby=local* over the logos, and *You are already in a co-op game.* while connected (`box 13`).
 * **Steam, one account** (instance A, with `invite_presence=0` so the user's own game's rich presence on the same account stays untouched): Steam up and logged on, private lobby open (data 4/4 read back), callbacks 333, 337 and 331 registered. `ActivateGameOverlayInviteDialog` opened Steam's **"Choose Friend to Invite"** dialog (`GameOverlayActivated_t` 31 ms later; nothing was picked or sent).
-* Not seen: `connect_private` written by a real game and the friends list's *Invite to Play* (the user checks it), accepting it (337 / cold start), the knock against Steam, two accounts.
+* Not seen: `connect_private` written by a real game and the friends list's *Invite to Play* (the user checks it), accepting it (337 / cold start), the knock against Steam. ~~Two accounts.~~ (done: the user's two-account test on 14 Dec 2026 worked, [checklist](#two-account-checklist-worked-14-dec-2026); which of these paths it took wasn't recorded)
 
 ### The guest at the title while linked
 
@@ -197,7 +197,9 @@ Cycle times: mid-game join 51.5 s → 33.7 s (a New Game by CoopTest 11 instead 
 
 The test instance started Steam (`Steam is up (app 339340, overlay enabled …)`) but Steam reported **not logged on** in that process, and `CreateLobby` failed with `EResult 3` both times; the lobby now waits for the logon. So the lobby's creation and read-back on Steam's servers are untested. A cold start with `+connect_lobby <a made-up id>` parsed it (`#d9ac`), tried to enter (`response 5`) and showed *Couldn't join your friend.* once the dialog existed.
 
-### Two-account checklist (untested)
+### Two-account checklist (worked, 14 Dec 2026)
+
+**Done by the user** on the night of 14 Dec 2026: two PCs, two Steam accounts (the user and a friend). The user reported that it worked. Which steps below were tried and which log lines were seen wasn't recorded, so the open questions they would settle (whether Steam enforces the private lobby, the cold start with `+connect_lobby`, the knock against Steam) stay open.
 
 Two Steam accounts that are friends, both with this loader (`t3/coop-remove-ini` or later) and no `--host` / `--join` on the command line (invites are on by default; no file is needed). Check each log for `invite:` lines.
 
@@ -332,7 +334,7 @@ Addresses: [Executable](Executable#co-op-176-m19-closing-the-sessions-end-load-g
 
 #### Untested
 
-* Two PCs and Steam (only `lobby=local` on one PC).
+* ~~Two PCs and Steam (only `lobby=local` on one PC).~~ (done: the user's two-account Steam test on two PCs, 14 Dec 2026, worked: [checklist](#two-account-checklist-worked-14-dec-2026); whether these four fixes were each looked at wasn't recorded)
 * A disconnect while a caption is held (covered by the unit tests: the hold is dropped).
 * A guest that refuses a load (`LoadGameAck` 0).
 * A guest already in its own game when the host loads.
@@ -363,9 +365,9 @@ Cycle times: launch → O1 → both in tr07 13.6 s; finding 2 runs 45 s each (`S
 * ~~Once live, the role is fixed until the game restarts~~ (M19: a live invite session ends when the other player is gone; either player can host or join again, at the title or in a game, without a restart). A session from the command line (`--host` / `--join`) keeps its role, as before.
 * The menu items aren't greyed out.
 * The sound goes on during the freeze (as in the inventory).
-* The knock's Yes/No needs `lobby_invite_only=1` locally; with Steam it needs a private lobby that refuses friends without a lobby invite (not seen with two accounts).
+* The knock's Yes/No needs `lobby_invite_only=1` locally; with Steam it needs a private lobby that refuses friends without a lobby invite (not known: the two-account test worked, but whether a knock happened wasn't recorded).
 * A **mid-game** join still waits for the guest's load (the game's own ~10 s, its start caption included) with the host frozen. A Load Game or New Game from the title is in step (M19).
-* Not tested: the friends list's *Invite to Play* from `connect_private` (Steam's code says it should show), accepting it, the knock against Steam, two accounts, languages other than English. The overlay invite dialog opens (seen on one account).
+* Not tested: the friends list's *Invite to Play* from `connect_private` (Steam's code says it should show), accepting it, the knock against Steam, languages other than English. ~~Two accounts.~~ (done 14 Dec 2026 by the user: [checklist](#two-account-checklist-worked-14-dec-2026)) The overlay invite dialog opens (seen on one account).
 * The friends list offers *Invite to Play*, not *Join Game*, by design: a friend can't join without being invited.
 
 ## 1. The status box (`sDialog` / `uGUIDialog`)
