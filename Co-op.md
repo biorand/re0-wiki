@@ -3813,10 +3813,10 @@ Branch `t3/coop-world` (on `coop` `f5e7cb4`). Jan 28 2025 build, test pair `F:\r
 
 ##### Still open
 
-* **pl0c T4 after the skipped `CharChange2`**: the script's other `0x20000` ops (`ResetAccessary`, the item screen) still act on the presser, so item 76 goes to the presser's bag.
+* ~~**pl0c T4 after the skipped `CharChange2`**: the script's other `0x20000` ops (`ResetAccessary`, the item screen) still act on the presser, so item 76 goes to the presser's bag.~~ (fixed: `ItemFetch`, the item screen on the other player's PC, [leftovers](#leftovers-the-other-players-item-screen-after-a-skipped-charchange2-box-modes-item-box-triggers-that-read-the-partner-branch-t3coop-leftovers))
 * **`anim_settype` on room objects** isn't mirrored (no Action trigger seen needing it).
 * **Flags 88, 192, 242, 247, 253, 282** stay out of `kLiveBgChangeFlags`: 88 has no script writer (tr14 has no scene); 192 is dm02 T5's fall, no live swap in single-player either; 242/282: bt02 T5 swaps itself in its tail after Demo 179, bt04 T4/T5 don't swap; 247 is the Proto-Tyrant's death (bt02 T14); 253 is pl0b T6, and pl11 is reachable only by that lift. None was played in game.
-* **Not tried:** a real split 3 → 4 (the card and the panel by keys); triggers whose conditions read the puppets (pl0d T9's `player_check_animno 0x30000` among them); a direct playback released while the late player still loads (unit-tested only; direct playbacks with both settled ran in tr11, sh0e and pl0d).
+* **Not tried:** a real split 3 → 4 (the card and the panel by keys); ~~triggers whose conditions read the puppets (pl0d T9's `player_check_animno 0x30000` among them)~~ (pl0d T9 tried: same result on both PCs; `InRoomCheck 0x30000` fixed, [leftovers](#leftovers-the-other-players-item-screen-after-a-skipped-charchange2-box-modes-item-box-triggers-that-read-the-partner-branch-t3coop-leftovers)); a direct playback released while the late player still loads (unit-tested only; direct playbacks with both settled ran in tr11, sh0e and pl0d).
 
 #### Sessions, joins and the network: the host plays on during a join, re-forms at splits, design limits (branch `t3/coop-session-2`)
 
@@ -4193,7 +4193,7 @@ The save tests used local files (`save_file=`), never the shared `data0.bin`.
 
 ##### Still open
 
-* **Box mode's item box** (`item_box=box`) in co-op wasn't tried. Its save point goes through the same lock (`Hook_SavePoint`), but no box save point was placed in a test room.
+* ~~**Box mode's item box** (`item_box=box`) in co-op wasn't tried. Its save point goes through the same lock (`Hook_SavePoint`), but no box save point was placed in a test room.~~ (tried with tr04 T5's box point: the lock in both orders and rejoins pass, [leftovers](#leftovers-the-other-players-item-screen-after-a-skipped-charchange2-box-modes-item-box-triggers-that-read-the-partner-branch-t3coop-leftovers))
 * Only sh0f's crate was pushed. Crate puzzles whose flags depend on where the crate ends up weren't tried, nor a crate on a lift (sh09's sits on the lift at y 1000).
 * With the players on opposite sides, neither push moves the crate. The game checks a push against other characters (`__pushObstCheck_OtherObst`), and each player stands in the other's way. This is as in the game, not a co-op bug.
 * The pushed position isn't kept when both players leave the room. The game doesn't keep it either.
@@ -4366,6 +4366,79 @@ Not tried in game: the spectating player's wear (`DriveSpectated`, the same code
 
 Cycle 1 → 2: the 15 Dec attempt's in-game retry loop (100 s per try) → reading `charLoad` / `preLoad` / `0x520240` in the exe first, then one 2.7 s `Wear` + `weapons` read per change. The crawler: natural attacks with the victim placed (20 s, none) → the step written directly (2–5 s).
 
+#### Leftovers: the other player's item screen after a skipped CharChange2, box mode's item box, triggers that read the partner (branch `t3/coop-leftovers`)
+
+Branch `t3/coop-leftovers` (rebased on `coop` `6992b06`; **protocol 25**: `ItemFetch` `0x20D`). Jan 28 2025 build, test pair `F:\re0-coop\p2` (A host Rebecca, B guest Billy), 127.0.0.1:27360. Commits: `862e4b3` (ItemFetch, the tail's stale answers), `270d363` (the item box record of the borrowed slot; box-point lock cases), `e690ef9` (InRoomCheck on the other player's character). The split 3 re-form item (Billy at (350, 69)) was fixed on `t3/coop-robust` by `9a4f5be` (PartnerOnly triggers held between going live and the story's start); it was dropped here.
+
+##### Fixed
+
+* **pl0c T4 / T5 after the skipped `CharChange2`** (`862e4b3`). After KeepOwn the script's `0x20000` is the other player's character, so the item screen and `ResetAccessary` belong to that player's PC:
+  * `Sub_ReadyGet` (op `0x74`, `0x568B80`; it calls `SubPict_Ready_Get(nullptr, item, count)`, `0x5D75D0`) in a swapped own run with the other player in the room sends **`ItemFetch` `0x20D`** (room, trigger, item, count) and skips `Sub` (op `0x73`, `0x568980`: step 0 pushes room phase 5, it returns 0 while the phase is 5). The other PC opens the item screen on its own player (a private thread with `00 74 item count 00 73 00 78`, run from the late frame once it is playable). Its `Sub_GetResult` (op `0x78`, `0x568E30`, the result in thread `+0x30`) goes back as a `ChoiceResult`, which the presser's `Sub_GetResult` waits for (120 s; 0 on a disconnect or when the other player leaves the room).
+  * `ResetAccessary 0x20000` (op `0x105`, `0x56DF80`) in that run is skipped (it reset the presser's parts); the carried player's own PC resets its character after `PlayerAddChild`. Tails swap its subject (`kSubjectOps`).
+  * **pl14 T4** (Billy presses: KeepOwn, then the item): the tail on the other PC took the answer of the mes choice from before the event and ran ahead into Demo 114, whose menu close pressed Esc on the presser's item screen. A tail now drops the answers of its trigger from before its event started (`ChoiceAuthority::DropBefore`).
+* **A join's capture overwrote the item box saved with the borrowed slot** (`270d363`). `CaptureRecord` stores the game into the spare slot (20) with `storeGameData` and puts the slot back; the item box's slot hook recorded the live box as slot 20's box, and the next save wrote it to `data0.bin` (`itembox: saved to slot 19` at every join). `ItemBoxKeepSlotRecords` keeps the record during the capture (`itembox: slot 19 stored by a co-op capture ...: its box record kept`).
+* **`InRoomCheck 0x30000, room` read the parked puppet** (`e690ef9`). The op (`0xB9`, `0x56E880`) compares the unit's scene's base room (`getScene()` `+0x08`) with the room. The other player's puppet stays in this PC's room (below the floor) while that player is elsewhere, so "the partner is in the room this door leads to" was always false. dm09 T5 (the door into dm0a) reset flag 394 and `EventParamSet 9` with the other player in dm0a, where dm0a T14 (type 6) reads 394. The answer now comes from the other player's last state (`PlayerState.listRoom`); in the other player's replay or tail, where the script's partner is this player's character, from this player's own room. Users: dm02 T5 (sh06), dm09 T5 (dm0a), sh12 T4 (sh12 itself), and the doors into tr08 (tr07 T2, tr09 T1, tr0f T1: per-PC flag 103).
+
+##### Decided without a change
+
+The script scan for ops whose subject is the partner (`0x30000`) in a condition or a branch:
+
+| Op | Triggers | Decision |
+|---|---|---|
+| `player_check_animno 0x30000` (`0xF5`, `0x573030`: vtable `+0x10C`, `0x51B200`, returns `+0x4A4`) | pl0d T9 (type 6, camera cut 2, PlayerAuto) | Same on both PCs. T9 runs on the PC whose camera is in cut 2 (near the panel, zone 4) and sets that PC's room local flag 0 when the partner, the other player's puppet, plays motion 51/52. The puppet copies the remote's motion (`animSet(t.motion0)`). pl0d T6 (the panel) is an Action: it runs only on the presser's PC (the other PC logs "not replayed: an action") and reads the presser's local flag 0, so the refusal is about the other player, as in single player. The replay of T9 on the other PC reads that PC's own partner, the right one there. |
+| `SubAreaCheck` (`0x569DA0`: main and sub `getScene()` equal) | pl0d T9 and others | Already the co-op gate `BothPresent` (the other player in this room). pl0d T9's `FlagSet 269, 0` with the other player out of the room can't fight T7 (flag 269 = a character in zone 5): T9's cut 2 isn't in zone 5 (flag 269 read 0 at zone 4 over 15 samples). |
+| `OnCameraBit 0x30000` | type 35 camera triggers (Local) | Write flag 55, which no script and no loader code reads. |
+| `ResSurfFoot` / `ResSurfFootFront 0x30000` | sh09 T7/T8, sh1a T6/T7 (Actions), sh1d T17 (RoomAuto) | The floor under the puppet's feet, whose position is the other player's. |
+| `EventCamCheck` | pl18 T2 | Local split ([Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)). |
+
+The other KeepOwn `CharChange2` runs (audit): pl0c T5 is T4's twin (fixed with it); pl14 T4 fixed; tr0a T4/T5's `DispWeapon 0x20000` after the swap acts on the presser, which is harmless because tr00 T4's `HideWeapon` doesn't run in co-op (the tail does its own); pl18 T2 (`Sub_ReadyGet 177`, a file, straight into the bag, and `PlayerEquip 0x30000`) is the Local split; ch03 T2, dm02 T5, sh1d T15 and tr00 T3 are split rows (`SplitTable`).
+
+##### Tested
+
+| Case | Result | Time |
+|---|---|---|
+| pl0c T4, A presses (Rebecca's run, Billy on the lift) | item 76 on B's own item screen, into Billy's bag; bags agree; flag 255 1/1 | 21.1 s (setup 10 s) |
+| pl0c T4, B presses | Rebecca gets it on A's screen; agree | 12.5 s |
+| pl0c T4, the other player declines (Esc) | flag 255 0/0, no item, agree | 14.9 s |
+| pl14 T4, A presses (no character change) | her own screen, item 129 | 26.4 s |
+| pl14 T4, B presses (KeepOwn, then ItemFetch) | A's screen gave 1 after 3450 ms; A's tail took it after 3467 ms; the stale answer dropped; agree | 25.3 s |
+| Box mode (`item_box=box`, a BioRand mod with seed 4242, tr04 T5's box point): A then B, B then A, at 0 and 300 ms | one box opens each time, the other gets "the other player is using it"; item 32's stacks and the bags the same on both | 9.2–9.8 s a case |
+| Box open on the host, B restarts and joins | B waits at the title while the host's box is open (the host's sync inbox waits for its menu); 4.6 s after the box closes B is in tr04 with the host's box | — |
+| B holds the box (took 32:60 out, sent at once), B's game quits | the host refuses the box until its net timeout (10 s), then resets the lock; after B's rejoin both open in turn, boxes and bags equal | 20 s |
+| B rejoins (capture into slot 20) | `its box record kept`; the guest gets the host's box | 10 s |
+| pl0d: P0d-Probe (cut, flag 269, local flag 0 at zones 2, 4, 5 and the pit) | cut 2 at zone 4 only; 269 = 1 only in the pit (zone 5) | ~6 s |
+| pl0d T9 with A's puppet at motion 51 (`puppet_motion=off` on A, written) | A's local flag 0 = 1, B's 0; T6's choice 1 then gives `mes 2` (pc `0x452`), no event | 2–5 s |
+| pl0d T6 with the puppet idle | choice 1 starts the panel's event (`wait_movie 1728`); both PCs go to pl1b, flags 270 / 401 agree | 10 s |
+| dm09 T5 with B in dm0a | A's flag 394 stays 1 (30 samples during the door; before the fix it went to 0); log `Billy is in dm0a (the other player's last state); the unit here said no` | 12.8 s |
+| dm09 T5 with B in dm09 (control) | 394 → 0 at the door, as in single player (dm0a T14 sets it again) | 8.5 s |
+| Smoke after the rebase on `6992b06` | pl0c T4 fetch, a box-lock case, dm09 T5: pass; build 0 warnings, unit tests 19/19 | 93 s (setup 40 s) |
+
+##### Harness
+
+`coop-test.ps1`, section "Open items day, leftovers": `Test-Fetch` (a trigger's item for the other player's character: both bags, the flag, the fetch log), `P0d-State` / `P0d-Probe`. `Box-Lock` uses a room's own box point when `$BoxPointTrig` is set (tr04 T5) and `$BoxWaitMs` is the wait for the lid; `Test-BoxLock` compares the item's stacks with the count before the case.
+
+##### Cycle times
+
+| Step | Time |
+|---|---|
+| build incremental / after a rebase; unit tests (19) | 5–30 s / 54–96 s; 20–29 s |
+| `Deploy` + `Setup-Tr07` + `Join-Fast2` | 36–44 s |
+| `Fresh-Invite` / `Rejoin-BLan` | 61 s / 8.7–10 s |
+| `Test-Fetch` | 12.5–26 s |
+| box-lock case / four with a put-back each | 9–12 s / 64 s |
+| pl0d T9 / T6 case | 2–5 s |
+| dm09 door case | 8.5–13 s |
+
+Cycle 1 → 2 (box): `CoopTest 46` → the room's box point (`RunTrig 5`), wait 1.5 → 3.5 s for the lid. The "Ok" column was false only because Billy started with a stack of item 32: baseline counts instead of a re-run. Cycle 3 (rejoin with the box open): 98 s spent waiting on a join the host held; the next case closed the box first (4.6 s). Cycle 4 (pl0d motion): writing B's own `+0x4A4` never reached A's puppet (the remote state kept the idle motion), so A was restarted once with `puppet_motion=off` (44 s) and the puppet's motion written directly, 2–5 s a case after that. Cycle 5 (dm09): reading 394 after the door showed 1 in both cases (dm0a T14 sets it), so A's flag is now sampled every 30 ms during the door.
+
+##### Still open
+
+* **sh12 T4** (`InRoomCheck 0x30000, sh12`, then `TraceCheck`, which co-op maps to `BothPresent`): with the other player in sh12, the player who leaves runs the cleanup (`EventProc 16`, BGM flag 22, effect flags 37–40, flag 411 = 0), although the other player stays. In single player the cleanup runs only if the partner follows. Not tried in game.
+* **dm02 T5** (`InRoomCheck 0x30000, sh06`: `SetEnemyFlag 117, 0`) and the doors into tr08 with the other player in tr08 (this PC's flag 103 now kept, as in single player) weren't tried in game.
+* What plays motions 51 / 52 in pl0d (the panel's other side) wasn't found; T9 was tested with the motion written.
+* Box mode: the lid's animation (`anim_settype2`) isn't mirrored (cosmetic). A guest that joins while the host's box is open waits at the title until it closes. A guest that quits with the box open holds the lock until the host's 10 s timeout.
+
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -4426,7 +4499,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * ~~After sh0e's Demo 31, `CharChange2` (KeepOwn) leaves Rebecca on the upper floor; only partly checked ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).~~ (fixed: her PC's rest of T10 attached her to the lift unpaused; she now rides down, `920200a`, [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world))
   * ~~A parked puppet keeps its arrange node, so a resync places it by the host's record ([Resync or join during a grab](#resync-or-join-during-a-grab), [question 5](#open-questions-need-the-game)).~~ (fixed for captures, `7a7fa47`: the node goes where the other player is; between captures the lists still differ and are healed by the room resync)
   * sh16 with the guest in first: when the host came in and took the room over, one leech jumped ~280 units on the guest (seen once, [cutscenes](#cutscenes-and-events-billy-before-the-join-a-cutscene-one-player-watches-enemies-that-come-in-after-an-event-branch-t3coop-cutscenes)).
-  * The trigger audit's leftovers: ~~`sh06 T11`~~ (PartnerOnly, T10's twin, `3f45499`), triggers whose conditions read puppets, and ~~the type 41 triggers with more ops~~ (scene setups run on each PC, `293ee94`; sh1a T11 is type 6) ([M6c trigger audit](#unsure-triggers-decoded-static), [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world)).
+  * The trigger audit's leftovers: ~~`sh06 T11`~~ (PartnerOnly, T10's twin, `3f45499`), ~~triggers whose conditions read puppets~~ (decided per op; `InRoomCheck 0x30000` fixed, [leftovers](#leftovers-the-other-players-item-screen-after-a-skipped-charchange2-box-modes-item-box-triggers-that-read-the-partner-branch-t3coop-leftovers)), and ~~the type 41 triggers with more ops~~ (scene setups run on each PC, `293ee94`; sh1a T11 is type 6) ([M6c trigger audit](#unsure-triggers-decoded-static), [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world)).
   * ~~**Room objects moved by the other player's action** stay where they were on this PC until it comes back into the room: the Action triggers with an `obj_move` animation (ch04 T9's bust, pl01 T6, pl0b T3/T4/T6, pl0c T4/T5, pl13 T4, bt02 T6), by audit only. Seven variant flags (88, 129, 192, 242, 247, 253, 282) have a writer without `CheckBgChange` and don't swap the other player's room live ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).~~ (fixed: the presser's PC sends the objects' states, `85d7b8f`; a lift carries the other player, `03d9be8`, `17c2fdc`; flag 129 swaps live, `293ee94`, the other six need no live swap; [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world))
   * Door skip `always` before the join: a 15 ms fade-out at the train doors on the host (not co-op) ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).
   * ~~A player's character in a running map moved 24–32 units twice while the other player took an item (its controls were the no-input pad; not reproduced in 3 traced runs, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)).~~ (cause found: the harness's 40-unit step put the taker's puppet inside the contact, and the players' push-out moved the map player; the step now goes away from it, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
@@ -4474,7 +4547,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * ~~A snapshot with the partner in another room ([question 5](#open-questions-need-the-game)).~~ (tried: it was broken; fixed in [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026)). ~~Still not tried: the host's save made apart (no free slot could be confirmed).~~ (tried and fixed, [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026))
 * **Items and saves:**
   * ~~Picking up a dropped item, real drops, and killed enemies in a hand-off `RoomNodes`.~~ (done, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ~~After a join, the guest's HP comes from its own save ([M2](#m2-shared-state)).~~ (no longer: a join from the guest's own game gave the host's HP, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
-  * Box mode's item box in co-op ([M9](#saving-in-co-op)). Its save point goes through the item box lock, but no box point was placed in a test room ([follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups)).
+  * ~~Box mode's item box in co-op ([M9](#saving-in-co-op)). Its save point goes through the item box lock, but no box point was placed in a test room ([follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups)).~~ (tried: [leftovers](#leftovers-the-other-players-item-screen-after-a-skipped-charchange2-box-modes-item-box-triggers-that-read-the-partner-branch-t3coop-leftovers); a join's capture no longer overwrites slot 20's saved box)
   * ~~A guest PC without `data0.bin` ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)).~~ (fixed: its typewriter and options saves make a new file first, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
   * Loading the host's clear save back, ~~and a unit test for the save guard~~ ([M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks)) (the unit test is in; the clear save wasn't written, because the test slot holds a save, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).
 * **Steam.** The two-account test worked (the user, 14 Dec 2026), but its details weren't recorded, so these stay open:
