@@ -4698,7 +4698,7 @@ Run-Regression -Sessions Soak                 # 20 minutes under the network sim
 | `S2/S5.split3` | M8 split 3: tr00's choice, Demo 13, the brake's timer on both PCs within 6 ticks (0.2 s, sampled together) |
 | `S2/S5.split4` (F) | M7/M8 split 4: tr00's panel solved; Demo 19, Movie 7, sh1e's Demo 30; both play in sh1e, the timer stopped on both |
 | `S2/S5.split5-6` (F) | M9 splits 5-6: the winch and the key (Rebecca spectates, Billy fights the Centurion), its death rejoins them |
-| `S2/S5.split7-8` (F) | M8 splits 7-8: the dm02 panel and the fall (Billy's timed run, Rebecca spectates), the rescue in dm05 |
+| `S2/S5.split7-8` (F) | M8 splits 7-8: the dm02 panel and the fall (Billy's timed run, Rebecca spectates; the watched Billy shown, [review fixes B](#review-fixes-b-the-item-boxs-stale-whole-box-a-spectate-that-starts-with-the-puppet-parked-the-swaps-hold-enemy-hits-after-a-takeover-branch-t3coop-review-fixes-b)), the rescue in dm05 (no unit left with the park hide) |
 | `S3.invite-join` | invites: linked at the title, a New Game, Billy's join |
 | `S3.live-join` | sessions 2 (protocol 19): the guest quits and is invited back; the host plays on (walks) during its load |
 | `S3.reform-host-killed` (F) | sessions: the host crashes; the guest keeps its character and hosts; the old host joins back |
@@ -4936,6 +4936,61 @@ Cutscenes: the overlay draws during them. Before the join, B's label stayed up t
 * A restarted guest's label waits for the host's save to load before it can know its split role (1.3 s at the title / load), then fades in. Before the join, Billy's label shows from the first connected frame.
 * The voluntary watch ends when the other player leaves the room, as designed. A watcher keeps its own character.
 
+#### Review fixes B: the item box's stale whole box, a spectate that starts with the puppet parked, the swap's hold, enemy hits after a takeover (branch `t3/coop-review-fixes-b`)
+
+Six verified findings from the code review of `coop` `34457cf` (BOX-1 and BOX-1b, P1, P5, P7, ES-7, ES-8). Branch `t3/coop-review-fixes-b`, rebased on `coop` `93e5886`, head `507c089`. **No protocol change** (still 25; the box fix uses the `Request` kind that already exists). Jan 28 2025 build, pair `F:\re0-coop\p5` (A host Rebecca, B guest Billy), 127.0.0.1:27390. Commits:
+
+* `a8d7dec`: the item box (BOX-1, BOX-1b), with unit tests.
+* `2a3cfb9`: the spectator and the swap (P1, P5, P7).
+* `7989105`: enemy hits (ES-7, ES-8).
+* `507c089`: `S2.split7-8` checks P1 (the watched character shown, no unit left with the park hide).
+
+##### Fixed
+
+* **BOX-1: the host's whole box while its box is open.** `BoxTick` builds the `Full` (the host's whole box, sent when the guest joins, after a load or when the guest asks) from `ItemBoxContents`, which while the box is open returns the box *at the open* (`s_atOpen`). The same tick first posts the host's live `Change`. So a guest that resynced or joined while the host had the box open with a change got the change and then the old box: the item the host took was back in the guest's box (in the host's bag too). Now, with the box open here and its live tracking on (`s_boxSentValid`), the `Full` is `s_boxSent`: the box as the changes already sent left it. Log: `the whole box sent (3 item(s), open here: as it is now)`.
+* **BOX-1b: a `Full` that comes while the guest's box is open.** It is kept and replayed at the close as the `Full` plus the close's change. That change was `Diff(atOpen, atClose)`: the whole session at the box, including the changes the guest had already sent live, which the host had applied and so were in the `Full`. A deposit was then in the guest's box twice (a removal was only logged as missing). It can happen with the lock: the host's box changes generation (its load or new game) while the guest holds the box, or the guest asks for the box right after a join, when the host answers the lock request at once but sends the join's `Full` at its next tick. Now `BoxSync::OnRemoteFull` takes the box as the guest's sent changes left it when the `Full` came (`s_boxSent`), and the close applies only what changed after that. A change still on its way when the host built the `Full` isn't in it, so a close that used a `Full` asks the host for its box again (`Request`, after the close's own change on the same ordered channel). The host's box has every change of the guest by then. Log: `item box: its box came while it was open here: the host's box asked for`.
+* **P1: a spectate that starts with the puppet parked.** The players apart (the basement fall, split 7: Rebecca in dm02, Billy in dm0b), the puppet is parked (`s_parkedByUs`, hide reason 8). The swap makes it the watched character, and `UpdateSpectatorOwnUnit` then parks this player's own character. But `Park` returned at once while `s_parkedByUs` was set, so the watched character kept hide reason 8 and this player's own wasn't parked. Seen in the regression run of 11:36 (S2): no `puppet parked …: this player spectates` line at split 7, unlike split 5 (players together). Now the start of a spectate shows the parked puppet and clears `s_parkedByUs` first. Log: `spectate: the parked puppet is the watched character now: shown`, then `puppet parked in dm02 (hidden, …): this player spectates`.
+* **P5: the swap's hold.** `SwapHoldCharacters` called `holdLine(kCharaLine, true)` once. Spectate's own hold, ending, lets the same line go (`holdLine(false)`), and enemies could then act during the handshake. Now `UpdateSwap` holds it on every frame while `s_swapHolding`, as spectate does.
+* **P7: the spectator's own unit deleted twice.** In the cable car's split (`SplitPolicy::LocalDeletedBySplit`), `DeleteOwnCharacter` could run again on the next frames: sPlayer's partner slot keeps the deleted unit until it is really gone (`WatchDeletedPartner`), and the unit still passes the checks before the delete. Now the delete is skipped while the partner is `s_deletedWatch`.
+* **ES-7: a takeover's unacked hits.** They are this player's own hits that the old owner never acknowledged. `ApplyEnemyHit` gave them the partner as attacker. Now the attacker is this player's unit when the hit's attacker is this player's character, else the partner; with no such unit the hit is dropped with a log line.
+* **ES-8: a fault in `EnemyOnPlayable`.** A fault caught by `Guarded` in the middle of applying a hit left `s_fromNetwork` set (the damage hooks then let every local hit through unsent) and the frame's `s_apply` queue full (applied again next frame). Now both are cleared when `Guarded` returns false, and `Reset()` clears `s_fromNetwork`.
+
+##### Tested
+
+`ctest` 20/20 (new checks in `TestBoxSync`: the host's `Full` after its change, the old `Full` from the open giving the item back, the guest's close with a `Full` that has its sent deposit, a change sent after the `Full`, and no sent box). Build 0 warnings.
+
+In game (a test mod `coopboxtest` with `item_box=typewriter` in each instance's `mods\`, removed after; `box_items=32:60,40:1,5:6,44:1` on A):
+
+| Case | Result | Time |
+|---|---|---|
+| Joined pair with the box | the guest asked at its join and got the host's box (4 items) | 48 s (setup) |
+| BOX-1: A opens the box (`CoopTest 46`), takes item 44 (sent at once), B resyncs with A's box open | A sent `the whole box sent (3 item(s), open here: as it is now)`; B's box 3 items; after A's close: 44 in A's bag once, in no box, the same on both PCs | 24 s |
+| A opens the box and deposits 44, B quits and rejoins (`Rejoin-BLan`) | B's join waits while the host's box is open (as in [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups)); 1.6 s after A's close B plays; both boxes `[32:60 40:1 5:6 44:1]`, bags equal | 52 s |
+| P1: split 7 (`Route-Fall`: Rebecca in dm02, Billy in dm0b, the puppet parked on A) | the fix's log line; on A the watched Billy's hide `0x0`, A's own Rebecca `0x104` (parked) | 101 s |
+| P1: split 8 (`Route-Rescue`) | `own character back beside the watched character`; all four units hide `0x0` on both PCs | 35 s |
+| `Run-Regression -Quick` on the rebased head | 20 passed, 2 failed. `S1.spectating-label` (alpha 0.89..1, the pulse's low not sampled) passed on the rerun (0.51..0.99). `S1.swap`: the first swap never started, because B's game stalled 1.5 s (no log lines, net send rate 24.7/s, 16 lost; six other games on the machine, CPU 82 %), so its hold began 1.4–2.4 s after A's and A had let go first. The handshake that did start completed in 16 ms; the swap back passed. Passed on the rerun (6.4 s / 6.3 s) | 20.0 min |
+| `Run-Regression -Only 'S2.split7-8'` (the new check) | pass: the watched Billy's hide `0x0` during the fall, no unit with the park hide after the rescue | 220 s (6.0 min with setup) |
+
+Not tried in game: BOX-1b (no in-game way to make the host send a `Full` while the guest holds the box, short of a host load; the unit tests cover it), P5, P7, ES-7, ES-8 (no test action makes the fault or the unacked hits; code and the regression's swap, cable car and takeover cases).
+
+**Harness note.** `Box-Move` (`CoopTest 44`) moves an item and closes the gap by shifting the rest up a slot. Taken from before a two-slot item, it leaves that item on an odd slot, a view the game's own box screen never shows (`IsTidy` false). The live tracking then sends nothing (`ItemBoxLiveContents` waits for a tidy view, as between the steps of an exchange), and the close doesn't commit the take: the item was in the box and in the bag (seen with the herb in front of the handgun). Take only items after the last two-slot item, or deposit.
+
+##### Cycle times
+
+| Cycle | Time |
+|---|---|
+| Build / unit tests | 38–72 s / 27 s |
+| Joined pair with the box mod (`Reg-SetupJoined`) | 48 s |
+| A box case (open, take, the guest's resync, close, compare) | 17–24 s |
+| The guest's rejoin with the host's box open | 52 s |
+| Split 7 then 8 (P1) | 136 s |
+| `Run-Regression -Quick` (shared machine, loaded) | 20.0 min |
+
+##### Still open
+
+* BOX-1b's residue: a change of the guest's that was still on its way when the host built the `Full` is taken as in it. From the close until the host's new `Full` arrives (one round trip), such a take shows in the guest's box again, or such a deposit is missing. The new `Full` puts it right.
+* `Box-Move` and two-slot items (above): a harness limit.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -5023,6 +5078,9 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * **sh1f T4 / pl21 T2** pull the other player into the room the presser is leaving, not through the door with it (design question, [partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
 * ~~**The "Spectating" label faded out while spectating** (Ted, 16 Dec 2026)~~ (fixed: a guest that spectates in a split lost it at each of its own resyncs and mid-game rejoins, when the story session is off; between story sessions it now follows the split roles the flags give, and it pulses 0.5..1.0, `781d446`, [label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label))
 * **The guest crashed once at `0x526490`** (`getScene` on a null unit, from an `EventProc` in the rest of sh1d T8 right after a directly played Demo 38), with roles swapped, in a session the guest had rejoined mid-split-7. Not reproduced ([label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label)).
+
+* ~~**Code review of `coop` `34457cf`, findings BOX-1, BOX-1b, P1, P5, P7, ES-7, ES-8:** the host's whole box sent while its box was open was the box at the open (a guest that resynced got the host's take back); a whole box that came while the guest's box was open applied the guest's sent changes twice; a spectate that started with the puppet parked kept the watched character hidden; the swap's hold set once; the spectator's own unit deleted again; a takeover's unacked hits with the partner as attacker; `s_fromNetwork` left set after a fault.~~ (fixed, [review fixes B](#review-fixes-b-the-item-boxs-stale-whole-box-a-spectate-that-starts-with-the-puppet-parked-the-swaps-hold-enemy-hits-after-a-takeover-branch-t3coop-review-fixes-b); BOX-1 and P1 tested in game)
+* BOX-1b's residue: a change of the guest's still on its way when the host built its whole box is taken as in it until the host's next whole box, one round trip later ([review fixes B](#review-fixes-b-the-item-boxs-stale-whole-box-a-spectate-that-starts-with-the-puppet-parked-the-swaps-hold-enemy-hits-after-a-takeover-branch-t3coop-review-fixes-b)).
 
 ### Not tried in game
 
