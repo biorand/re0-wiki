@@ -5042,7 +5042,7 @@ The code review's shared root cause (S1, ST1, ES-1; the verifier confirmed it wi
 
 Also, the desync check stopped for the rest of the connection: `SyncSession`'s sent and received counts never matched again, so `Comparable` never held. Two things made the counts drift. The guest's title ask for the host's game was posted past the session (not counted), and `ResetSession` drops `s_inbox`, which holds messages the host had already counted.
 
-Commits `9d5c6d0` (the markers, tests) and `95e68d3` (`CoopTest 48`, `Quit-Rejoin`), on `coop` `93e5886`. **Protocol 26.** Jan 28 2025 build, test pair `F:\re0-coop\p3` (A host Rebecca, B guest Billy), 127.0.0.1:27370.
+Commits `410ff5f` (the markers, tests) and `33c3914` (`CoopTest 48`, `Quit-Rejoin`), on `coop` `507c089` (tested in game and by the regression on `93e5886`; the rebase onto `507c089` was clean and passes `ctest`). **Protocol 26.** Jan 28 2025 build, test pair `F:\re0-coop\p3` (A host Rebecca, B guest Billy), 127.0.0.1:27370.
 
 ##### The fix: one Restart message per stream
 
