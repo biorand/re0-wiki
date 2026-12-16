@@ -4057,7 +4057,7 @@ Cycle 1 → 2 (takeover targets): `Boss-Cycle` (168–277 s on the boss takeover
 
 #### The pause menu's Esc and Options, the reload after a death (branch `t3/coop-pause-death`)
 
-The loader's three pause-menu and game-over features from `staging` ([[Pause Menu]], PR #188: Esc opens the pause menu, an Options row in it, the reload of the last save after a death) cherry-picked onto `coop` (7 commits) and made right in co-op. Head `26cb590` on `coop` `e1725cb`; **protocol 21** (`DeathReload`, 0x19B). Jan 28 2025 build, pair `F:\re0-coop\p6` (127.0.0.1:27400), both instances loaded from slot 16 (the cable car save) through the host's Load Game; no save slot written. How it works: [[Pause Menu#co-op]].
+The loader's three pause-menu and game-over features from `staging` ([[Pause Menu]], PR #188: Esc opens the pause menu, an Options row in it, the reload of the last save after a death) cherry-picked onto `coop` (7 commits) and made right in co-op. Head `a4d76a7` on `coop` `ddb822a`; **protocol 22** (`DeathReload`, 0x19B). Jan 28 2025 build, pair `F:\re0-coop\p6` (127.0.0.1:27400), both instances loaded from slot 16 (the cable car save) through the host's Load Game; no save slot written. How it works: [[Pause Menu#co-op]].
 
 **Changes.**
 * `SetPauseEscBlocker` (loader) and `PauseEscBlockedByCoop`: Esc doesn't open the pause menu on an Esc the co-op code pressed (`StoryInjectingInput`) or with the other player's game over coming. The player's own Esc during a synced event, the opening or the start caption is a vote and never reaches the game (the input filter), so nothing else was needed.
@@ -4088,7 +4088,7 @@ The loader's three pause-menu and game-over features from `staging` ([[Pause Men
 | Guest's death with the host in its pause → Options (running) | the Options closed by the interrupt's Esc in 0.4 s, the menu in 0.6 s; reload; agree; no hard resync |
 | Death at the cable car split (Rebecca plays, Billy spectates) | reload of slot 16, roles back to play/play, agree (this run found the hard resync above) |
 | Host without a tracked slot (LoaderTest 3), guest's death | `no reload` sent; both titles at their menus, drawn (as before) |
-| Rebased on `e1725cb`: Esc, Options, guest death and host death | pass (both play 24–28 s after the death) |
+| Rebased on `e1725cb`, then on `ddb822a` (protocol 22): Esc, Options, host death, guest death, no slot | pass (both play 24–30 s after the death) |
 | Unit tests | 19/19 (`TestPauseDeath`, the spectator's pause menu), 0 warnings |
 
 **Cycle times** (seconds): build 8–53 incremental, `ctest` 25–32; stop, deploy and `Start-FromSave` (slot 16) 43–72; Esc open+close 1.3–6.4; Options open 2–6.6, Cancel/Back case 7–18; a death to both playing 20–28 (7–9 of it the start caption); `Continue-Host` 23–37; `Ride-CableCar` 93. Helpers in `coop-test.ps1`: `LoaderTest`, `PauseScr`, `Open-PauseOptions`, `OptListCur` (the Options list's cursor, list object `+0x29C`, written: no key navigation), `Quit-Case`, `Reload-Case`, `Wait-Reloaded`.
