@@ -122,6 +122,10 @@ Checked with the loader (`staging`, 15 Dec 2026) from the title: Video → resol
 
 **The cause found: the co-op guest.** On the co-op branch the guest refused every write of the save file, the options save too ([[Co-op]], save guard), so the guest got "Failed to save" (`0x11/0x11`) and lost its `data0.bin` options at every restart. Reproduced with a guest instance (`--join 127.0.0.1`): `coop: sync: save op 3 (slot 21) refused`. Fixed on `t3/enhanced-options-audio-coop`: the options save (op 3, slot `0x15`) goes through on the guest (`--join <this PC's LAN address>`: `coop: sync: the options are saved on the guest`, message `0x11/0x0E`, `data0.bin` written), except when both instances share one `data0.bin` (UDP to the loopback) or a join load borrows a slot. Resolution and key bindings (`config.ini`) were not affected by the guard; they need a clean exit, as without the loader.
 
+### From the pause menu (16 Dec 2026)
+
+The loader adds an **Options** row to the in-game pause menu, between Back and Quit Game. It opens the status screen's own manager (`sSubMenu +0x68`, the in-game list: Enhanced, Display, Audio, Controls, Brightness, Video, Quit Game, Back), with the two things the status screen does for it: the manager's cUnit flags `0x400 | 0x800` (the inventory turns them on at `0x5D8315`), and move line 22, which the pause (mode 6) stops, let run while it is open. Closing it comes back to the pause menu; the options save to `data0.bin` as from the status screen ("Saving", "Saved"), and its Quit Game goes to the title. Details: [[Pause Menu#options-in-the-pause-menu-loader]].
+
 ### Checked in game (Windows, December 2026)
 
 From the title and in game: the entry, its help line, the page with its title, Door skip changed with left/right and kept by Confirm or Cancel, the setting read back after a restart, and the real Video page (labels, values, help, title) unchanged afterwards.

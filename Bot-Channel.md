@@ -144,6 +144,17 @@ Since 15 Dec 2026 (`t3/enhanced-options-audio`). Kinds 17 and 18 stay with NewGa
 * **19 `AudioTest`**: answered on the pipe thread, the ack's message is the sound output's state. `i0 = 0` reports, `1` makes the output again on Windows' default device (as a device change would), `2` on XAudio2 device `i1` (0–63). Message: `on dev 0/1 rebinds 1 fail 0 src 1/1 cyc y`. See [[Audio]].
 * **20 `SaveGame`**: the debug menu's Save game (save screen, no Ink Ribbon). Checked on the pipe thread first: `Rejected` with the reason as the message (`not in a game`, `game over`, `during a door or room change`, `during an event`, ...), else queued and run at the next playable frame (checked again there). See [[Debug Menu#save-game-refusals]].
 
+## LoaderTest (21)
+
+Since 16 Dec 2026 (`t3/enhanced-pause-death`), for the [[Pause Menu]] features. `i0`:
+
+* **0** report, answered on the pipe thread: `slot 1 step 0 pause 1 gui 3 row 1/3 opt 0 mgr 0 phase 1` (the tracked last slot counted from 1, the reload's step, `sGamePause` state, `uGUIPause` state, the cursor's row / rows, Options open, the Options manager's state, the room phase).
+* **1** starts the game over for the controlled player (`sGameOver::initGameOver(unit, 0)`, without the death's motion). Queued and run at a playable room frame; `Ok` means queued.
+* **2** loads slot `i1` (0–19) from the title through the reload's path (op 5, then `aInGameStart` in mode 1, as Load Game). Refused later (log `death: test load of slot N refused: not on the title screen`) elsewhere.
+* **3** forgets the tracked slot, as a new game would.
+
+Note: `UiState.pauseOpen` is `sSubMenu` mode 9, which is the status screen's Options, not the pause menu; the pause menu is `*0xDCBEA8 +0x24 == 1`.
+
 ## Title Screen, NewGame and SkipMovie (#171)
 
 [#171](https://github.com/biorand/re0/issues/171) lets a client boot to the first room without reading the screen: the snapshot reports the title screen state, `NewGame` starts a game from the title main menu, and `SkipMovie` skips the logos, the title movie and in-game movies. Everything below comes from static analysis of the Jan 28 2025 exe (decrypted SteamStub `.text`); none of it has been run in the game yet.

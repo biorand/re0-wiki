@@ -395,7 +395,7 @@ Statically verified in the unpacked Jan 28 2025 Steam `re0hd.exe` (image base `0
 | Address / Offset | What | Notes |
 |---|---|---|
 | `0x00E2DAA4` | `sGUIMessage*` -> `+0x3B0 uGUIInGameMessage*` | `+0x278 i32 choiceType`, `+0x27C requestChoice`, `+0x284 i32 phase`, `+0x298 i32 choiceCount`, `+0x2A0 i32 selectedChoice`, `+0x2AC u8 visible`, `+0x2C0 cGUIObjMessageGame*` (`+0x184` group, `+0x188` msgId) |
-| `0x00DCEBD0` | `sSubMenu*` | `+0x2C i32 mode` (`13`=closed, `8`=map, `9`=pause), `+0x5C uGUIFile*` (`*(u32*)(+0x0C) & 0xC00`), `+0x60 uGUISubMenu*` (`+0x2B4` cursor, `+0x2B8` partnerCursor, `+0x2C8` onPersonal, `+0x2C9` partnerOnPersonal) |
+| `0x00DCEBD0` | `sSubMenu*` | `+0x2C i32 mode` (`13`=closed, `8`=map, `9`=its Options, not the pause menu: corrected 16 Dec 2026), `+0x68 uOptionManager*` (the in-game Options), `+0x5C uGUIFile*` (`*(u32*)(+0x0C) & 0xC00`), `+0x60 uGUISubMenu*` (`+0x2B4` cursor, `+0x2B8` partnerCursor, `+0x2C8` onPersonal, `+0x2C9` partnerOnPersonal) |
 | `0x00DCBEA4` | `sFade*` -> `+0x20 uGUIFade*` | `+0x274 u32 colorARGB`, `+0x280 u8 fadeDone` (`0`=fading) |
 | `0x00DCBE98` | `sEventDemo*` | `+0x38 u32 flags` (`& 0x8` skippable per `0x00549AB6`) |
 | `0x00DCC018` | `sSaveManager*` | `+0x20 cSaveManager*` (`+0x04 op`, `+0x08 busy`, `+0x0C result`, `+0x10 slot`, `+0x14 arg`, `+0xC8 + n*0x1C850` slot records ×20: `+0x04` savePoint, `0x0C` = clear save; `+0x08` = `sGameState+0x60`), `+0x24 i32` current slot (set by a successful save or load), `+0x28 u8 savePoint`. `getResult = 0x00613C10`, `isBusy = 0x00613C30`, **`requestLoad(slot) = 0x00613C40`** (op 5, `ret 4`, one argument; handler `0x00612E30`), `update = 0x00613C50` (op dispatch `0x006133D0`: 1 `0x00612AD0`, 2 `0x00612C40`, 3/4 `0x00613080`, 5 `0x00612E30`, 6 `0x00612D20`), `applySlot([+0x24]) = 0x00613C90`, `requestSave(slot, 0) = 0x00613CB0` (op 3, `ret 8`), `requestCopySave(dst, 0) = 0x00613CC0` (op 4, `ret 8`: copies slot `[+0x24]` over `dst` and **writes** the file; used by the save screen when `sGameState+0x5C == 1`; it does not load). Slot `0x15` = whole file. |
@@ -406,6 +406,28 @@ Options save (Jan 28 2025): `uGUIOptionTop::move` (`0x005C7C30`, states at `0x00
 Save/load screen (Jan 28 2025): dispatch `0x005D2A70`, load page `0x005D3520`, load worker `0x005D18F0` (calls `0x00613C40`), save worker `0x005D1D00` (calls `0x00613CB0`, or `0x00613CC0` when `sGameState+0x5C == 1`), confirm menu `0x005D36F0` (result `+0x3C8`: 3 load, 4 clear-save New Game, 5 Leech Hunter), read by the title in `0x005ECA90`. Until [#127](https://github.com/biorand/re0/pull/127) the bot channel's `LoadSlot` called `0x00613CC0` and mode 2, which is why it started a new game (#95).
 
 See [[Bot Channel]] for pipe protocol and client details, and [[References]] for links.
+
+### Pause menu, keyboard and game over (Jan 28 2025, 16 Dec 2026)
+
+See [[Pause Menu]].
+
+| Address | What |
+|---|---|
+| `0xDCBEA8` | `sGamePause*` (vtable `0xCE5DBC`, move `0x601610` at slot `0xCE5DD4`): `+0x20 uGUIPause*`, `+0x24` state (0 closed, 1 open, 2 waits for focus), `+0x28` pause grace (`0x6016F0` sets, `0x601600` reads), `+0x29` its key is read. `disableGamePause 0x600F10`, `enableGamePause 0x600FF0` (asks `isPossibleGamePause 0x6014D0`), `forceDisableGamePause 0x601130`, `initGamePause 0x601420`, `isGamePause 0x6014B0`, `updateGamePause 0x601700` |
+| `0x601807` | The keyboard's pause key: trigger bit `0x40000` = `VK_MENU` (Alt); the pad's is Start (`sPad +0x1A0` bit 8) |
+| `0xE2E148` | `sKeyboard*` (a `sGameKeyboard`): VK-indexed bit arrays `+0x120` on, `+0x140` old, `+0x160` trigger, `+0x180` release; DIK→VK table at `+0x20` (`updateState 0x807E10`) |
+| `0xCDFE68` | `uGUIPause` vtable: move `0x5CC820` (slot `+0x20`), `isEndGUI 0x5CC810` (`+0xD8`), `onLoadEnd 0x5CC8F0` (`+0xDC`); `end 0x5CC7D0`, `getResult 0x5CC800`, start `0x5CCF80`, states 1 `0x5CCB40`, 3 `0x5CCC60`, 4 `0x5CCA30`, 5 `0x5CC9B0`; fields `+0x260` state, `+0x268` cursor, `+0x26C` result, `+0x278`…`+0x294` rows, arrow, help, texts, areas |
+| `0x5EF420` / `0x5EF340` | `uGameGUI::getPadTrigger` / `getPadRepeat` (static): Enter, F → `sPad +0xB6C` (Confirm), Esc → `+0xB70` (Cancel), arrows → directions |
+| `0x8836C0` | `uGUI::duplicateInstance(inst)` (`ret 4`); then `parent->addChild(copy)` `0x8758D0` and `setExecute(1)` `0x875030` (as `uGUIDialLock::onLoadEnd` `0x5A61B4`) |
+| `0x5F2E40` | `cGUIObjMessageGame::setMessage(const char*)` (keeps the pointer) |
+| `0x5D6400` | `sGameGUI::getLanguageShortName()` (`*0xE2DAA4`) |
+| `0x5CC350` / `0x5CB320` | `uOptionManager::start` / `isEnd` (reads and clears `+0x49`); `+0x4B` in game, `+0x4C` Quit Game, `+0x54` state; its units on move line 22 |
+| `0x652BC0` / `0x652CE0` | `sGameUnit::isPauseType` / `setPauseType`; masks `0xDB5EF0` (`{move, draw}` ×14; mode 6 `0x9FEFFF7E`); line flags `+0x28 + line*0x18` (`0x2` no move, checked by `sUnit::moveAfter 0x7279E0`, which then needs the unit's `0x400`) |
+| `0x5ADCA0` | `sGameOver::initGameOver(unit, cause)` (`*0xDCE11C`): room phase 14; `youAreDeadUpdate 0x5AE100` ends with `0xDCC131 = 1` and phase `0x17` (`0x5AE79C`) |
+| `0xCE6AA0` | `cRoomPhaseExit` vtable, move `0x608820` (slot `0xCE6ABC`): Leech Hunter → `0xDCC024`, `0xDCC131 == 1` → `aTitle`, else `0xDCC07C` |
+| `0x405140` | `aInGameStart::init` (slot `0xCB5A80`); `aInGameStart`'s parent area type is `aGame`, so starting it from a game keeps that `aGame` |
+| `0x61312E` | `execSave`'s success calls `sExtraData` `0x586E50` (its only caller) right after `sSaveManager +0x24 = slot` |
+| `0xDCC131` | Back to the title's main menu (state `0x1F`); `aTitle +0x38` is the `uGUITitle` |
 
 ### config.ini, sApp and sound (Jan 28 2025, static, 15 Dec 2026)
 
