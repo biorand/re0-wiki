@@ -5033,6 +5033,70 @@ The label agent's two non-crashing tries were split 5 with and without a rejoin,
 * `EventProc 28` still has no NULL check (33 and 35 read `getSub()` too; not checked here). Co-op no longer makes a PC without one of the two characters, except the cable car's spectator (split 9, `DeleteOwnCharacter`), whose split is not in sh1d. A record that left a character out would crash here again, so `Both-Units` is the check to run after any join or resync change.
 * On the host, `FixPlayerNodes` still leaves a parked partner out of the record when it knows no place for it (no `RemotePlayerElsewhere`, no `RemotePlayerLastPlace`). Every rejoin tried here had a place. No case without one was found.
 
+#### Restart markers: a session made anew on one PC on the same connection (branch `t3/coop-restart-markers`)
+
+The code review's shared root cause (S1, ST1, ES-1; the verifier confirmed it with a test program). When the guest's `SyncSession`, `StorySync` or `EnemySync` was made anew on the same connection, the host kept its receive counters for the old one. That happens after the guest's Quit to title and rejoin (`BetweenGames` → `ResetSession` → `EnemyReset`; `SyncActive` false → `DropStory`), and after an F5 Resync, which restarts only the guest's story. The host then dropped these as duplicates:
+* the new guest's first `TriggerFired`, `SplitDirective` and `TimerOp` (a lost `TimeAttackEnd` let the host's timer run out: a game over on both);
+* its `EnemyHit`, `PlayerHit` and `Grab`;
+* its `ShotFired` (not in the review: `ShotCounter` keeps the last counter per character, and a new `EnemySync` counts from 1 again).
+
+Also, the desync check stopped for the rest of the connection: `SyncSession`'s sent and received counts never matched again, so `Comparable` never held. Two things made the counts drift. The guest's title ask for the host's game was posted past the session (not counted), and `ResetSession` drops `s_inbox`, which holds messages the host had already counted.
+
+Commits `9d5c6d0` (the markers, tests) and `95e68d3` (`CoopTest 48`, `Quit-Rejoin`), on `coop` `93e5886`. **Protocol 26.** Jan 28 2025 build, test pair `F:\re0-coop\p3` (A host Rebecca, B guest Billy), 127.0.0.1:27370.
+
+##### The fix: one Restart message per stream
+
+A new object posts a Restart before anything else. On the reliable ordered channel the receiver takes it at exactly that point and forgets what it took from the old object. Its own seqs go on: a message of its own already on its way to the new object stays older than its next one.
+
+| Stream | Message | Posted | The receiver resets |
+|---|---|---|---|
+| sync | `SyncRestart` `0x19C` (4: u8 reply, u8[3]) | by a new `SyncSession`'s first call that can post anything (`Start`, `OnLocalFrame`, `OnLocalRoom`, `SendRoomSnapshot`, `SendSave`, `LocalEvent`, `OnMessage`) | its received count; the flags' receive seq (`FlagSync::OnPeerRestart`: `m_recvSeq`, the ack-only flag, and on the guest the pending changes the old host had acked); the desync streaks (`DesyncDetector::ResetStreaks`). It answers a `reply 0` once with `reply 1`. |
+| story | `StoryRestart` `0x20E` (4, reserved) | by `StorySync::SetConnected(true)` (a new session, or a connection again), before the host's split state | trigger and split `m_haveRecv` / `m_recvSeq`; the host's timer `m_ackOp`, the guest's `m_haveState` / `m_stateSeq` |
+| enemy | `EnemyRestart` `0x1CE` (4, reserved) | by `EnemySync::Begin`, right after it is made (the glue's `Create`) | `m_lastHitIn`, `m_lastPlayerHitIn`, `m_lastBatchHitAck`, each puppet's `haveSeq`, the `ShotFired` counters |
+
+The sync counts follow one rule: **whoever posts a `SyncRestart` starts its sent count at 0, and whoever receives one starts its received count at 0.** Neither message is counted (like `StateHashes`). The channel is ordered, so each direction counts the same messages from its last marker on, whatever either inbox dropped before it. The answer covers the other direction. Both sides new at once also works (each answers the other's marker), and so do two markers in a row. Two glue changes go with it:
+* The guest's title ask (`ResyncRequest` Save) goes through `s_session->LocalEvent`, so it is counted and comes after the marker.
+* The host's join snapshot moves the session's marker ahead of the save record (`first`). The record goes first there, and a counted record before the marker put the host's sent count one ahead.
+
+The timer: the host's own `m_sendSeq` needs nothing more. A new guest has no state yet, and a new host's states are taken by a guest that got its marker (`m_haveState` false).
+
+The other streams were checked for the same pattern: bags, rooms, box lock, swap, barrier, choices, caption, new game and join serials, effects, `PlayerState` (per connection), the struggle counter (it takes any change, at most 16 presses), transport. Only `ShotFired` had it (above).
+
+Log lines: `sync: the other PC's session started anew: its counts and the flags' seq start again here (answered)`, `sync: the other PC answered our session's restart: the counts start again both ways`, `story: the other PC's story session started anew: …`, `enemy: the other PC's enemy sync started anew: …`. The 5 s sync line now carries `hashes compared N busy N` and `restarts sent N received N`.
+
+New bot test action **`CoopTest 48`**: this game goes to the title screen, as Quit Game (`SyncGoToTitle`). Harness: `Quit-Rejoin [B]` sends it and waits out the rejoin. It closes events, item screens and the map that a room start can open (dm0b's `TimeAttack`, phase 11).
+
+##### Tested
+
+Unit tests (`ctest` 20/20; the build has 0 warnings). For each stream: the guest restarts, the host restarts, both at once, and the guest twice in a row (two markers arrive).
+* `TestSessionRestart`: two `World` sessions over a lossy link (10 %, 20 ms ± 10). The restarted side drops its inbox for 300 ms while the host changes flags it never hears of. After the restart the counts match, both sides compare hashes again, and the flags heal by the desync resync.
+* `TestFlagPeerRestart`: the ack and the pending-vs-ack rule.
+* `TestStoryRestart`: trigger, directive, `TimerOp` End, `TimerState`.
+* `TestEnemyRestart`: hits on a host enemy, a host enemy's hit on the guest, a guest enemy's hit on the host, shots, puppet states.
+
+With the receive resets taken out, 32 sync, 21 story and 27 enemy checks fail. The both-at-once cases pass either way, as they should.
+
+In game (pair p3, B the guest):
+
+| Case | How | Result | Time |
+|---|---|---|---|
+| Setup | `Setup-Tr07`, `Join-Fast2` | joined in tr21 | 81 s |
+| Baseline | B starts tr0f T8 (`CoopTest 19`); B shoots tr1e's zombies ×3 (`CoopTest 16`); A's zombie hits B's puppet (`CoopTest 8`) | A: `not replayed: an action`; `applied Billy's hit #1..#3`; B: `hit #1 … applied to our player` | 19 s |
+| 1. Guest Quit to title, rejoin | `CoopTest 48` on B | B: session reset, title ask, `the other PC answered our session's restart`, join resumed. A: all three `started anew` lines | 9.8 s |
+| 1a. Guest hits on a host enemy | B shoots ×3 | A: `applied Billy's hit #1`, `#2`, `#3` (the new session's seqs; before the fix all three were duplicates of the old #1..#3) | 4 s |
+| 1b. A host enemy hits the guest | A's zombie hits B's puppet | B: `hit #2 … applied to our player` | (same) |
+| 1c. Desync detection | the 5 s sync lines | A: sent 2 received 3; B: sent 3 received 2. Compared 79 → 84 on A and 13 → 18 on B in 10 s, 0 mismatches | 11 s |
+| 1d. A guest-run trigger | B: tr0f T8 (Action), then tr0f T1 (the zone door, PlayerAuto) | A: `not replayed: an action` (not `duplicate`); `trigger tr0f T1 … replayed from the other player`, door op skipped | 20 s |
+| 2. F5 Resync | `CoopTest 14` on B, then tr0f T1 on B | only B's story restarted (A: `story … started anew`); A replays tr0f T1 | 15 s |
+| 3. A guest timer stop after a rejoin | `Route-Fall`: B's own dm0b T1 started the 5:00 timer (`TimerOp` 1, acked by A). Then `CoopTest 48` on B (it rejoined in dm0b; the room start's map closed), then B into dm05 (T5's `TimeAttackEnd` on B) | A: `timer: the other player's script ended it (op 1): stopped here` with 24 s left. Before the fix, op 1 was at or below A's old ack of 1 and was dropped, so the host's timer ran out. | Route-Fall 115 s, rejoin 92 s (the map waited), rescue 4 s |
+| Regression | `Run-Regression -Quick` on the rebased head | 21 of 22 pass. `S1.door-together` fails: B's door starts 1.2–1.4 s after A's, over the 0.6 s limit, though both go through. The unmodified base (`93e5886`) fails it the same way on this pair (skew 1.38 s), so it is not this change; it looks like the shared machine's load on the bot's simultaneous presses. | 19.9 min; reruns 3.0 min (this branch), 2.9 min (base) |
+
+**Both roles.** The host can't restart its sessions alone on one connection: its title ends the game for both, and its new game or load restarts the guest's too. A restarted host (and both at once) is covered by the unit tests. The guest-owned enemy that hits the host needs a host spectating in the guest's room. That is in the unit tests (`TestEnemyRestart`), not in game.
+
+##### Open
+* The host's `EventBarrier` keeps an event in progress with a guest whose story restarted mid-event (review ST2: no host watchdog). The marker doesn't end it.
+* An enemy hand-off from the old guest object may still wait in the host's pending hand-offs for up to 5 s (review ES-2, unchanged).
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -5051,6 +5115,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Bugs and limits seen in game
 
+* ~~**A session made anew on one PC on the same connection** (the guest's Quit to title and rejoin; an F5 Resync restarts the guest's story). The host kept its receive seqs for the old one and dropped the new guest's first trigger runs, split directives, timer ops (a lost `TimeAttackEnd` ran the host's timer out), hits and shots as duplicates, and the desync check stopped for the rest of the connection (code review S1, ST1, ES-1).~~ (fixed: a Restart marker on each stream, protocol 26, [restart markers](#restart-markers-a-session-made-anew-on-one-pc-on-the-same-connection-branch-t3coop-restart-markers))
 * ~~**The guest's partner AI asserted at a resync while spectating** (`cPlayerSubThink.cpp:1867 target != nullptr`, `subThinkEscape` with no enemy target), once, with split 5's cage flags set by hand in tr1f with its enemies ([Swap and spectating label](#swap-and-spectating-label-16-dec-2026)).~~ (fixed: the spectator's parked unit runs no AI, and an AI escape or fight with no target restarts, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust)). `cPlayerThink.cpp:1022` after pl0f T4 is a harness-only state (below).
 * ~~**Results counts are per PC.** Kills, shots and time on the results screen are each PC's own~~ (fixed: the team's kills, shots and recoveries, the host's saves and time, the clock held from the staff roll, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)); ~~kills made through the network count on neither PC~~ (fixed: they count on the shooter's PC, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)) ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
 * **Enemies falling through the floor on the owner** (two Cerberus, one spider; cause unknown, not seen again after the Dec 2026 fixes): [Enemy sweep, Open](#open-1). Now guarded: a unit 3000 below its ground goes back where it was first seen, with a log line of its last frames ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).
