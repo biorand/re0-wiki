@@ -57,7 +57,7 @@ All integers are little-endian. Structs are written field by field, so there is 
 
 ### Packet header (24 bytes)
 
-**Protocol 11** (`t3/coop-night-disconnects`): the header is unchanged; `RoomNodes` and the room hashes leave out both players' own arrange nodes (each PC's own: a hand-off freed the other's player node), and `TimerState` refreshes (no change since the last state) go on the unreliable channel; starts, stops, mode changes and jumps stay reliable (they had held every story message behind their resends). **Protocol 10** (the co-op review fixes, `t3/coop-review-fixes`): the header is unchanged; HelloReply gets reject reason 9 StillConnected (review S6), and `EnemyDied` `0x1CA` grows to 88 bytes with a `u32 seq` (protocol 9, review S10). **Protocol 5** (M13, `coop-m13-robustness`): the header is unchanged; `TimerState` `0x209` grows to 20 bytes (`u32 hostMs` at `0x10`). **Protocol 4** (M8, `t3/coop-m8-shared-timers`): the header is unchanged; it adds `TimerState` `0x209` and `TimerOp` `0x20A`. **Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
+**Protocol 14** (`t3/coop-doors`, 16 Dec 2026): the header is unchanged; `PlayerState` version 4 grows to 92 bytes with the door in progress (flag `0x100`, `doorRoom`, `doorEntry`, `doorModel`, `doorDir`; [below](#playerstate)). **Protocol 13** (`t3/coop-spectator`): `PlayerState` flag `0x80` frozen. **Protocol 12**: the room state (`PlayerRoom`, `NodeEvent`, `RoomNodes`, ownership) keyed by the arrange list room (tr1f → tr07). **Protocol 11** (`t3/coop-night-disconnects`): the header is unchanged; `RoomNodes` and the room hashes leave out both players' own arrange nodes (each PC's own: a hand-off freed the other's player node), and `TimerState` refreshes (no change since the last state) go on the unreliable channel; starts, stops, mode changes and jumps stay reliable (they had held every story message behind their resends). **Protocol 10** (the co-op review fixes, `t3/coop-review-fixes`): the header is unchanged; HelloReply gets reject reason 9 StillConnected (review S6), and `EnemyDied` `0x1CA` grows to 88 bytes with a `u32 seq` (protocol 9, review S10). **Protocol 5** (M13, `coop-m13-robustness`): the header is unchanged; `TimerState` `0x209` grows to 20 bytes (`u32 hostMs` at `0x10`). **Protocol 4** (M8, `t3/coop-m8-shared-timers`): the header is unchanged; it adds `TimerState` `0x209` and `TimerOp` `0x20A`. **Protocol 3** (M6e, `t3/coop-m6e-leech-marcus-sync`): the header is unchanged; it adds `LeechPieces` `0x1CC`. **Protocol 2** (loader commits after `6e223e0` on `coop`). Protocol 1 had a 20-byte header without `epoch`; a protocol 1 peer is refused with "different co-op protocol version" (its header is still read: the first 8 bytes are the same).
 
 ```c
 struct PacketHeader {      // every datagram
@@ -215,13 +215,13 @@ Lobby and invite support (instead of exchanging SteamIDs by hand) is built (#176
 
 Each PC sends its own character ~30 times a second on the unreliable channel; the other PC drives its partner from it ([[Co-op#m1-networked-puppets]]). Code: `src/loader/src/enhanced/coop/game_format.h` (pure), used by `coop.cpp`; test `coop_game_test`. Game message ids `0x100`-`0x17F` belong to `game_format.h`.
 
-`PlayerState` `0x100` (unreliable, 72 bytes, sent from the late-frame hook every frame that is ≥ 1000/`send_hz` − 2 ms after the last send, so 30 Hz at 60 fps):
+<a id="playerstate"></a>`PlayerState` `0x100` (unreliable, **version 4, 92 bytes** since protocol 14; version 1 was 72 bytes, version 3 86), sent from the late-frame hook every frame that is ≥ 1000/`send_hz` − 2 ms after the last send, so 30 Hz at 60 fps. Code: `game_format.h` (`EncodePlayerState` / `DecodePlayerState`), test `coop_game_test` (`TestPlayerStateLayout`):
 
 | Off | Type | Field | Source (unit = the sender's controlled `uPlayerBase`) |
 |---|---|---|---|
-| `0x00` | u8 | version | 1. A newer version is dropped |
-| `0x01` | u8 | character | 1 Rebecca, 2 Billy (by vtable) |
-| `0x02` | u16 | flags | `0x1` playable (`cRoomPhaseMain` ran this frame), `0x2` aiming (think state 1), `0x4` damage (think state 2), `0x8` dying (think state 3 or HP ≤ 0), `0x10` poisoned (status `0x1`) |
+| `0x00` | u8 | version | 4. Another version is dropped |
+| `0x01` | u8 | character | 1 Rebecca, 2 Billy (by vtable), 0 unknown |
+| `0x02` | u16 | flags | `0x1` playable (`cRoomPhaseMain` ran this frame), `0x2` aiming (think state 1), `0x4` damage (think state 2), `0x8` dying (think state 3 or HP ≤ 0), `0x10` poisoned (status `0x1`), `0x20` spectating (the sender's character is out of play), `0x40` gamepad (`sGamePad +0xBCD`: its struggles weigh more), `0x80` frozen (a pause mode stops `sGameUnit`'s chara line 9; protocol 13), `0x100` door (the sender is in a door transition to `doorRoom`; protocol 14) |
 | `0x04` | u32 | frame | sender's frame counter |
 | `0x08` | u32 | timeMs | sender's clock (QPC, ms, any origin) |
 | `0x0C` | i32 | room | scene `+0x0C` (room id after bgchange), -1 none |
@@ -241,7 +241,16 @@ Each PC sends its own character ~30 times a second on the unreliable channel; th
 | `0x41` | u8 | thinkState | `think+0x08` |
 | `0x42` | u8 | thinkSub | `think+0x0C` |
 | `0x43` | u8 | aimDir | `+0x6954` |
-| `0x44` | u32 | reserved | 0 |
+| `0x44` | i32 | listRoom | scene `+0x08`: the base room whose arrange list holds the character's node (tr06 = 6 while `room` is its variant tr1e), -1 none |
+| `0x48` | f32[3] | origin | scene `+0x20`, the room's origin |
+| `0x54` | u16 | struggles | frames the sender struggled in a damage state (`think+0x34`), counting up and wrapping |
+| `0x56` | i16 | doorRoom | flag `0x100`: the room the door goes to (`sDoorLoad` `mRoom`), else -1 |
+| `0x58` | u8 | doorEntry | its entry (`sDoorLoad` `mEntry`) |
+| `0x59` | u8 | doorModel | the door model as the door started (`mModel`, read in door skip's `BeginDoor` before door skip sets it to 0) |
+| `0x5A` | u8 | doorDir | its direction (`mDirection`) |
+| `0x5B` | u8 | (0) | |
+
+The door fields are what a spectating PC needs to start the same door at once (`RequestRoomWarp(room, entry, model, direction)` → `sDoorLoad::startLoad` `0x552AE0`), and what tells a PC that the other player's door leads out of its room (`doorRoom` ≠ `listRoom`: the puppet fades out). [[Co-op#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors]].
 
 A message that is short, has another version or a non-finite float is dropped (`rejected` in the log line).
 
