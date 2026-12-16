@@ -1554,6 +1554,7 @@ Static, from the unpacked Jan 28 2025 exe in Ghidra (no game run). Branch `t3/co
 | Id | Handler | What it does | Touches | Scanner |
 |---|---|---|---|---|
 | 19 | `0x585640` | Once per period of the script manager's timer (`+0x2C`, period from `sMain+0x38`): SE `0xA2B` and `0xA08` (`0x644940`), then `0x50CA20` on the **controlled** unit. That frees the handle at `+0x6A30` and starts a short effect (`0x55ABA0`, variant 8 or 9 by `getCharId`). The effect's update (`0x50FAB0`) blinks draw bit `0x800` and deletes the effect after a time. *(inferred: the sh/dm thunder and lightning)* | this PC's sound, a visual on this PC's player | presentation |
+| 28 | `0x582530` | `getMain` / `getSub` sorted into Billy and Rebecca (`getCharaID` 1–3 Rebecca), both `getScene`d with no NULL check. If they share a room and Rebecca is within 100 of (1487.2, 2038.3) from the scene origin: Rebecca to (1442.3, 600, 2085.5), vtable `+0xF0`. If her anim (`getPlayerAnimNo2`) is `0x31` / `0x32`: to (930.5, 600, 1518.5) / (832.6, 400, 1518.8) and `resetPlayerState` (`0x516440`). Only in sh1d T8 after Demo 38 (Billy's winch): moves Rebecca off the winch ([crash with no Rebecca](#the-guests-crash-at-0x526490-in-sh1d-t8-a-rejoin-record-with-no-rebecca-branch-t3coop-sh1d-crash)) | Rebecca, on each PC | effect |
 | 33 | `0x582310` | The partner is in room 65 (sh1d), its `getCharId` isn't 1–3, flag `0xB2` is clear and `0xB9` is set, and it doesn't play motion `0x73`. Then: `swapPlayer(0)`, `0x4ECCF0`, `PlayerEventStart 4`, script manager `+0x698` = the now-controlled partner's `+0x6950`, `swapPlayer(0)`, `0x4ECCF0` | the partner (pose); `+0x698` is a per-PC script slot (written by op `0x581FE0`, compared by `0x57EE10`) | partner |
 | 34 | `0x583F90` | The partner is in room 10 (tr0a), flag `0x6F` is set, and it doesn't play motion `0x71`. Then: swap, `PlayerEventStart 1`, swap. After that, tr0a's objects `0x28` and `0x29` (`0x40FFC0(10, 0x70, id)` → `0x51FED0`) are set to the end frame of their motion 2 (`0x521AC0`) | the partner, and two objects posed with it | partner |
 | 35 | `0x582870` | The partner is in room 164 (pl17), flag `0x11D` or `0x11E` is set, and it doesn't play motion `0x78`. Then: swap, `PlayerEventStart 8`, swap | the partner (pose) | partner |
@@ -4991,6 +4992,47 @@ Not tried in game: BOX-1b (no in-game way to make the host send a `Full` while t
 * BOX-1b's residue: a change of the guest's that was still on its way when the host built the `Full` is taken as in it. From the close until the host's new `Full` arrives (one round trip), such a take shows in the guest's box again, or such a deposit is missing. The new `Full` puts it right.
 * `Box-Move` and two-slot items (above): a harness limit.
 
+#### The guest's crash at 0x526490 in sh1d T8: a rejoin record with no Rebecca (branch `t3/coop-sh1d-crash`)
+
+The crash of the [label session](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label): the guest died at `0x526490` (`uCharaBase::getScene`, `ecx = 0`) in the rest of sh1d T8, right after it played Demo 38 directly. Commit `ac475a8` (harness and regression case only). **No loader change, no protocol change** (still 25). Jan 28 2025 build, pair `F:\re0-coop` (A host Billy, B guest Rebecca: roles swapped), 127.0.0.1.
+
+**The op.** After `Demo_Start 38` (`0x3AD`) the rest of sh1d T8 runs `AfterDemo2 0`, then **`EventProc 28`** (`0x582530`; the symbol list's `sEventScript::ori` is a guess). It takes `getMain()` (`0x4EC780`) and `getSub()` (`0x96CD30`), sorts them into Billy and Rebecca by `getCharaID` (1–3 Rebecca), and calls `getScene` on both with no NULL check (the crash's return address `0x5825EA` is the second call: Rebecca's). If both are in one room and Rebecca is within 100 (the double at `0xCC9BF0`) of (1487.2, 2038.3) from the current scene's origin, she goes to (1442.3, 600, 2085.5) and her vtable `+0xF0` runs. If her anim (`getPlayerAnimNo2`) is `0x31` or `0x32`, she goes to (930.5, 600, 1518.5) or (832.6, 400, 1518.8) and `resetPlayerState` (`0x516440`) runs. This moves Rebecca off the winch after Billy's demo. It is right on both PCs: on Rebecca's PC it moves her own character, as single-player's demo would. The op only needs both units to exist.
+
+**The cause.** The guest had no Rebecca at all. In the crashing session (build `c3953bb`) the guest quit while it spectated the fall (split 7), with its Rebecca in dm02 and the host in dm0b. The host's join capture for its rejoin neither moved nor placed Rebecca's node (`players in the record: controlled node 46 …, partner node 43 at (102, 442)` and nothing else). The guest then loaded a record with no Rebecca: `playerChange(2) from 0x0060F115 -> playerChange(1)` found no Rebecca, so the guest kept Billy with no partner. Its doors logged `partner none` from the join to sh1d, and "Rebecca plays again" at the rescue had nothing to take. In sh1d, T8 is the host's Action, so the guest plays Demo 38 directly and runs the rest, and `EventProc 28` read `getSub() == NULL`. Ted's `83b8994` ("a guest rejoining after it left from another room gets its character back there", `RemotePlayerLastPlace`) fixed this capture on coop after `c3953bb`. The label agent's build didn't have it.
+
+**Reproduced** with the crashing build (`c3953bb`, rebuilt in a scratch worktree), harness from the head:
+
+| Step | `c3953bb` | coop head `93e5886` |
+|---|---|---|
+| `Set-Roles -Swap`, Setup-Tr07, `Join-FastR` | joined | joined |
+| `Route-Fall` (split 7: Rebecca spectates) | `A Billy+Rebecca, B Billy+Rebecca` | the same |
+| `Rejoin-BLan` (the guest restarts and rejoins mid-fall) | **`B Billy+none`**; host capture: no node move, no place | `B Billy+Rebecca` (Rebecca parked); host: `node 43 moved … to 88`, `partner (parked here) placed … dm02` |
+| `Route-Rescue` (split 8) | `B Billy+none`, "Rebecca plays again" with no Rebecca | `B Rebecca+Billy`, `own character back beside the watched character` |
+| `Route-Split5` (Billy works the winch; Demo 38 directly on the guest; the rest from `0x3B1`) | **`CRASH access violation at 0x00526490 (read 0x00000FF4) … ecx=00000000; stack: 005825EA 005833E0 0056AD26 …`**: the crash log's address and stack | no crash, twice (the route works the winch twice); the rest skips `PlayerEventStart 4` and swaps `MemoryWeapon`/`HideWeapon`/`ChPosSet 0x20000` as designed |
+| A second rejoin mid-fall (the host only knew the guest as a spectator) | — | `B Billy+Rebecca` both times (`placed … dm0c, list 88`) |
+
+The label agent's two non-crashing tries were split 5 with and without a rejoin, so the guest had a Rebecca there. Only a rejoin while that player's character was in another room lost it.
+
+**Added.** `Both-Units` in `coop-test.ps1` (each PC holds one Billy and one Rebecca, from `re0-inspect players`). The full-only case `S2.split7-rejoin` / `S5.split7-rejoin` (roles swapped: the crash's) in `coop-regression.ps1` (`Reg-SplitCases`): re-arm the fall, `Route-Fall`, `Rejoin-BLan`, the rescue, with both units on both PCs after the rejoin and after the rescue. It passed alone in 197.5 s (setup 118 s).
+
+**Cycle times** (shared machine):
+
+| Cycle | Time |
+|---|---|
+| Build (head) / unit tests | 137 s / 38.5 s (20/20) |
+| Build of `c3953bb` (scratch worktree) | 235 s |
+| Pair with roles swapped (`Fresh-Pair -Swap` / by hand) | 63–135 s |
+| `Route-Fall` / `Rejoin-BLan` / `Route-Rescue` / `Route-Split5` | 100–119 s / 21–37 s / 55–78 s / 120–205 s |
+| Head: the whole crash path (pair to split 5) | ~400 s |
+| `c3953bb`: the whole crash path, crash included | ~550 s |
+| Head: two rejoins mid-fall | 327 s |
+| `S5.split7-rejoin` through the suite | 326 s (setup 118 s) |
+| `Run-Regression -Quick` | 18.5 min: 21 passed, 1 failed (`S1.swap`: "swap False 12.2 s" on the loaded machine; alone afterwards it passed, swap 9.5 s and back 7.8 s, 3.0 min). No loader change in this branch. |
+
+**Still open.**
+* `EventProc 28` still has no NULL check (33 and 35 read `getSub()` too; not checked here). Co-op no longer makes a PC without one of the two characters, except the cable car's spectator (split 9, `DeleteOwnCharacter`), whose split is not in sh1d. A record that left a character out would crash here again, so `Both-Units` is the check to run after any join or resync change.
+* On the host, `FixPlayerNodes` still leaves a parked partner out of the record when it knows no place for it (no `RemotePlayerElsewhere`, no `RemotePlayerLastPlace`). Every rejoin tried here had a place. No case without one was found.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -5077,7 +5119,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * **dm0a T4, the last one out**: the leaver's flag 394 = 0 is undone within the door, before it is synced (also on a PC alone); dm0a's entry setup may not run again ([partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
 * **sh1f T4 / pl21 T2** pull the other player into the room the presser is leaving, not through the door with it (design question, [partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
 * ~~**The "Spectating" label faded out while spectating** (Ted, 16 Dec 2026)~~ (fixed: a guest that spectates in a split lost it at each of its own resyncs and mid-game rejoins, when the story session is off; between story sessions it now follows the split roles the flags give, and it pulses 0.5..1.0, `781d446`, [label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label))
-* **The guest crashed once at `0x526490`** (`getScene` on a null unit, from an `EventProc` in the rest of sh1d T8 right after a directly played Demo 38), with roles swapped, in a session the guest had rejoined mid-split-7. Not reproduced ([label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label)).
+* ~~**The guest crashed once at `0x526490`** (`getScene` on a null unit, from an `EventProc` in the rest of sh1d T8 right after a directly played Demo 38), with roles swapped, in a session the guest had rejoined mid-split-7.~~ Reproduced on the crashing build `c3953bb`: the rejoin's record had no Rebecca, and `EventProc 28` read `getSub() == NULL`. Fixed on coop by `83b8994` (not in that build). No crash on the head; regression case `split7-rejoin` ([sh1d crash](#the-guests-crash-at-0x526490-in-sh1d-t8-a-rejoin-record-with-no-rebecca-branch-t3coop-sh1d-crash)).
 
 * ~~**Code review of `coop` `34457cf`, findings BOX-1, BOX-1b, P1, P5, P7, ES-7, ES-8:** the host's whole box sent while its box was open was the box at the open (a guest that resynced got the host's take back); a whole box that came while the guest's box was open applied the guest's sent changes twice; a spectate that started with the puppet parked kept the watched character hidden; the swap's hold set once; the spectator's own unit deleted again; a takeover's unacked hits with the partner as attacker; `s_fromNetwork` left set after a fault.~~ (fixed, [review fixes B](#review-fixes-b-the-item-boxs-stale-whole-box-a-spectate-that-starts-with-the-puppet-parked-the-swaps-hold-enemy-hits-after-a-takeover-branch-t3coop-review-fixes-b); BOX-1 and P1 tested in game)
 * BOX-1b's residue: a change of the guest's still on its way when the host built its whole box is taken as in it until the host's next whole box, one round trip later ([review fixes B](#review-fixes-b-the-item-boxs-stale-whole-box-a-spectate-that-starts-with-the-puppet-parked-the-swaps-hold-enemy-hits-after-a-takeover-branch-t3coop-review-fixes-b)).
