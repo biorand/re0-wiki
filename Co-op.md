@@ -4439,6 +4439,107 @@ Cycle 1 → 2 (box): `CoopTest 46` → the room's box point (`RunTrig 5`), wait 
 * Box mode: the lid's animation (`anim_settype2`) isn't mirrored (cosmetic). A guest that joins while the host's box is open waits at the title until it closes. A guest that quits with the box open holds the lock until the host's 10 s timeout.
 
 
+#### Second PC (ted-inspiron) acceptance: a clock past 24.8 days, Billy's join at ~5 fps, the guest's title after a slow game over (branch `t3/coop-inspiron`)
+
+The co-op build tested before the play session of 17 Dec 2026 on a second, slower Windows laptop, ted-inspiron. Branch `t3/coop-inspiron` (on `coop` `e690ef9`, head `2d7aa50`); **no protocol change** (25 on `coop`). Jan 28 2025 build, unmodified install `D:\games\re0`, Steam is gbe_fork (an emulator, local saves). Pair `D:\re0-test\coop` (A host Rebecca, B guest Billy), 127.0.0.1:27350, `lobby=local` for the invite cases. Single player on `D:\re0-test\A`.
+
+The laptop's display was off, so with `VSYNC=ON` both unfocused games ran at **5–8 fps** (health lines: frames 113–190 ms on average; see [[Executable#configini-sapp-and-sound-jan-28-2025-static-15-dec-2026]]). That is the slow PC the run was meant to be: every frame, load and fade takes 8–12 times longer than on the main PC. The PC had also been up for **38 days**, which found the first bug.
+
+Commits:
+
+* `5d1690a` adds the process clock, the tail's frame for a subroutine before the entry, and the held directive.
+* `2297027` makes the guest's title hold wait for the host's word, and lengthens the skip's Esc retries.
+* `2d7aa50` adds the item box's debug open guard.
+* Harness: `4526a75` and `73905ee`.
+
+##### Fixes
+
+* **The co-op clock wrapped after 24.8 days of uptime** (`clock.h`, unit-tested in `TestCoopClock`).
+  * **The cause.** The 32-bit clock of `coop.cpp`, `story_glue.cpp` and `enemy_glue.cpp` (`NowMs`) was the performance counter's milliseconds since the PC started, cut to 32 bits. The state machines compare times as `static_cast<int32_t>(deadline - now) > 0`, and many deadlines start at 0 for "none".
+  * **What it did.** Past 2^31 ms (24.8 days; the next 24.8 days of a 49.7-day cycle), a 0 deadline reads as up to 24.8 days in the future. `s_dropReplaysUntil`, the replay test switch, is 0 when off, so the guest dropped **every** trigger replay of the host's (`coop: story: test: replay of tr0f T6 dropped` with no test run).
+  * **The fix.** The clock now counts from its first reading in the process and starts at 2^28 ms (3.1 days). A 0 "never" is long ago and a 0 deadline is in the past for the first 21 days of a game's run, whatever the PC's uptime. The three files share it (`CoopClockMs`). The 64-bit clocks (`sync_glue.cpp`, the transport, invites) were already right.
+* **A tail inside a subroutine laid out before its trigger's entry got no caller frame** (`script_walk.h`, unit-tested in `TestScriptCallerGosub`).
+  * **The cause.** With the replay dropped, the guest played Movie 4 directly and ran the rest of tr0f T6 from `0x2BE`. `FindCallerGosub` only scanned the straight run from the trigger's entry to the op. tr0f T6 enters at `0x38F` and plays Demo 26 in `L_02A3`, which it calls from `0x3A4`, after the op in the file. So the tail had no frame, and its `ret` at `0x33F` popped below the stack.
+  * **What it did.** The `ret` ran tr0f from pc 0, into T0's `GameOver`: `game over requested by 0x0056F264 … (cause 1)` on the guest as Billy joined, and both games went to the title.
+  * **The fix.** `ScriptCallerGosub` takes the gosubs the trigger reaches from its entry: it follows jumps both ways and goes into subroutines, wherever they are in the file. The straight run is still read, and the selection rule (the nearest subroutine start at or below the op that reaches it) is unchanged.
+* **The host's roles directive came before the guest's own SubMove** (`story_sync.h` `HoldDirective`, unit-tested in `TestDirectiveWaitsForLocalCopy`).
+  * **The cause.** At ~5 fps the host's TraceOn directive (tr0f T6) arrived in the same guest frame as the Movie 4 end barrier's release. The guest applied it before its own replay of T6 had reached `SubMove`. At 60 fps the guest's `SubMove` runs a frame before the directive comes.
+  * **What it did.** The guest took Billy over where Demo 2 had left him, in tr08. Its `SubMove` then ran as `tr08 T6`, `PullOther`, and pulled the host out of tr0f into tr08 in the middle of the join.
+  * **The fix.** A directive from an op in a trigger that a thread on this PC still runs waits until this PC's copy runs that op itself (`OnLocalSplitOp`), the copy ends, or 3 s pass. Both PCs compute the same roles from the same ops; the directive only stands in for a PC whose script doesn't get there. A directive for an op this PC's copy already ran (the order at 60 fps) goes at once, so an older directive never overwrites newer local roles. Log: `the other player's roles directive (split op 4 in tr0f T6) waits: this PC's run of that trigger isn't there yet`.
+* **The guest's hidden title gave up before the slow host decided** (`pause_death.h` `TitleHold`, unit-tested).
+  * **The cause.** The host's word (`DeathReload`) comes at the end of its "You are dead", which counts frames. On this PC it came **41.6 s** after the guest's game over (and 45 s in a real death at Billy's join), past the 30 s the hold had.
+  * **What it did.** The guest's title opened its menu (`the title hold ends (no load in 30 s)`) and could ask the host for its game while the host reloaded: the hard resync the hold was made to prevent.
+  * **The fix.** The hold now waits up to 120 s for the word while connected (a hung host drops the connection), then 30 s for the followed load.
+* **A passed skip vote stopped pressing Esc too soon.** Demo 26's fade-in ignored Esc for ~10 s at ~5 fps. A passed vote pressed Esc 8 times, once a second, so a slow PC could keep playing the demo after the other PC had skipped it. Now 30 presses, while the event still plays here. The opening's retry (`OpeningSkipRetry`) went from 10 to 30 too.
+* **CoopTest 46 opened the item box on a closing box** (`itembox.cpp`).
+  * **The cause.** At ~5 fps a box takes seconds to close, and the item box's open flag is cleared at the close's start. The host's grant came while the last box was still closing, and the debug open pushed another inventory phase each time.
+  * **What it did.** The phase stack grew to `[1,5,5,5,5]`. The guest stayed in a sub-screen, and its sync and enemy inboxes filled (92 / 1106).
+  * **The fix.** `ItemBoxDebugOpen` needs the room's main phase with no change pending; the debug menu's own row already waited for `CanRequestWarp`. CoopTest 46 asks for the lock only on such a frame. Players don't reach this path; it is a test action.
+* **Harness** (`coop-test.ps1`).
+  * `RE0_COOP_ROOT` may be any folder of instance folders, not only `F:\re0-coop`. Only processes under it are stopped, suspended or killed.
+  * With `<root>\steam-<I>\steamclient_loader_x86.exe` (gbe_fork's ColdClientLoader, a copy per instance) an instance starts through it (`Start-GameExe`).
+  * `Join-Fast2` waits for tr08 T11's end after Demo 2. At ~5 fps its warp came one frame before T11's `PlayerEquip 0x30000`, and with no partner unit both games faulted at `0x57F61F` (`EventProc 13` in tr0f T6).
+  * Eight forced tries for a demo's skip, and the sliding door's open window is 4 s.
+
+##### Tested
+
+Every case was driven by memory reads and writes, bot actions (`Act`), `CoopTest`, `LoaderTest 21`, `AudioTest 19` and `SaveGame 20`. There were no screenshots and nothing depended on the window focus.
+
+| Case | Result |
+|---|---|
+| Build / unit tests | 0 warnings; 19/19 `ctest` (new: `TestCoopClock`, `TestScriptCallerGosub`, `TestDirectiveWaitsForLocalCopy`, the slow host's `TitleHold`) |
+| Smoke: `Setup-Tr07`, `Join-Fast2`, warp to tr1e, Resync | before the fixes: Billy's game over at the join (above), then the host pulled into tr08. After: join clean; after the hard resync St equal (positions within 2 units, HP equal), enemies equal (types and HP), `ASSERT\|CRASH` 0. Again on the final rebased build: pass |
+| Spectator follows the host's door (`Test-SpectatorFollow`) | B's door started 0.20 s after A's; both into tr06 |
+| Spectator freeze: inventory, map, pause (`Test-SpectatorFreeze`) | pause: pass. Inventory and map: the harness read 600 ms after the key, before the menu opened at this frame rate. With waits for the phase: the spectator stays still and holds, `spectate: the other player's characters stopped there`, animates again after the close. Pass |
+| Spectator's keys (`Test-SpectatorKeys`) | C, Q, F open nothing (phase 1); pad Start opens and closes the pause menu. Pass |
+| "Spectating" label (`LabelPulse`) | "Spectating A" on the spectator, alpha 0.61–1.0; none on the player. Pass |
+| Door start sync, both playing (`Test-DoorTogether` both / A then B 300 ms) | starts 0.18 s / 0.32 s apart; both in tr1e. Pass |
+| Partner fade (`Test-PuppetFade` A → B) | out 1 → 0 in 0.5 s, in 0 → 1 in 0.6 s; `puppet fades out`, parked, shown. Pass |
+| tr15's sliding door (`Test-SlidingDoor`) | 3 of 4 rows pass in the harness; "B walks up" was still opening at the 2.5 s mark (z 105/117). Again with 4.5 s: opens on both in 1.8–2.0 s, shuts on both. Pass |
+| Swap hold (`Test-SwapRoom`) | both orders, cancel by A, cancel then hold again, the real V key: pass (5.2–9.6 s a case). Cancel by B: refused, correctly ("a character is hurt or grabbed": tr1f's zombies) |
+| Item box lock, `item_box=typewriter` (a test mod in each instance's `mods\`), green herb, 4 orders | before the CoopTest 46 fix, the overlapping cases at this frame rate stacked inventory phases (above). After: each case opens one box, the other player gets the note, 1 herb in all, bags equal on both PCs; host first with the guest's box released: the host opens, the guest is refused. Pass |
+| Push block (sh0f crate, `Test-PushAll`) | the harness's 2.5 s key probe is too short at ~7 fps (a push starts after ~65 frames = 8.4 s): 6 rows "not moved". A held push: the crate moved on both PCs, equal (217.7); host's and guest's pushes after the other came back: equal (303.8). Sync pass; the harness needs frame-based waits |
+| Inventory blocked while spectating | see the spectator's keys: pass |
+| Live health in the inventory (each role) | own ECG `0x2` → `0xF424A` (HP 30), partner `0xF4246` (60), back to `0x2` on a heal, live while the inventory runs. Pass |
+| Live join, the host walks / warps during the load (`Test-LiveJoin` Walk, Warp) | the host never froze (moved 621 / 1473), guest load 12.0 / 7.3 s, join 17 / 12.6 s, "Joining game" box closed (resumed), `Check-Agree` ok. Pass |
+| Host leaves and re-invites (`Fresh-Invite`, `Test-Reform A Quit`) | the stayer keeps Billy, the joiner gets Rebecca, both in tr21; ended 1.5 s, join 53.9 s. Pass |
+| Esc pause in co-op, host and guest | opens (state 1, 3 rows) and closes. The host's was paused because slot 20 is a pre-join save (the guest spectates, no other player in the room). Pass |
+| Pause → Options → Cancel → Back, host and guest | the list ignores Esc during its fade-in (~9 s at this frame rate, the game's own list); then one press goes to Back, the next closes. Fade back to alpha 0, line 22 held / released as on the main PC, sound back. Pass |
+| Death reload in co-op, slot 20 (`LoaderTest 2 19` on the host's title, the guest follows) | the host's death: both reload, playing 44 s after, agree, no hard resync. The guest's death: the host's word came 41.6 s after the game over, the title held until the followed load (with the old 30 s it would have opened its menu), playing 98.5 s after, agree, no hard resync. Pass |
+| Death without a slot (zombies, a new game) | both titles, the guest's hold ended on the host's "no reload" |
+| Single player: options across a restart | resolution 1280x768 and `KC_action=KB_G` set in `config.ini`: the window came up 1280x768 and both were kept by the start's write. The file changed behind the running game: its clean exit (window close, 0.7 s) wrote the game's values back. The Audio page's value saved from the pause menu's Options read back after the restart. Pass |
+| Single player: Options save from the title / the pause menu | "Saving" `0x11/0x05`, "Saved" `0x11/0x0E`. Pass |
+| Single player: Esc, pause Options, death reload, debug Save game, AudioTest | Esc open and close 2.5 s; Save game opened the save screen and saved to slot 1 (`death: saved to slot 1`); death reloaded slot 1 (playable 71 s after, stack `[]`); `AudioTest 1`: `rebinds 1 fail 0`. Pass |
+
+##### Cycle times
+
+At 5–8 fps.
+
+| Cycle | Time |
+|---|---|
+| build incremental / after a rebase; `ctest` | 15–30 s / 110–239 s; 40–66 s |
+| `Setup-Tr07`; `Join-Fast2` | 27–67 s; 51–132 s (72–88 s typical) |
+| `Warp-Both`; a hard Resync | 17–21 s; 16–20 s |
+| a door case; fade; sliding door (all rows) | 28 s; 39 s; 44 s |
+| `Test-SwapRoom`; a box lock case | 62 s; 12.6–13.4 s |
+| `Test-PushAll` (with the probe's misses) | 208 s |
+| a live join (setup included); `Fresh-Invite`; `Test-Reform` | 67 s; 138 s; 60 s |
+| start from slot 20; host / guest death to both playing | 31–62 s; 44 s / 98.5 s |
+| single player: boot to the title; load to playable; death to playable; Options with a save | 52 s; 37 s; 71 s; 41–43 s |
+
+##### Still open
+
+* **The harness's wall-clock waits assume 60 fps.** At 5–8 fps the following fail without a game bug:
+  * the push probe (2.5 s);
+  * `Test-SpectatorFreeze`'s 600 ms;
+  * `Join-Fast2`'s Enter on the manual's item screen;
+  * Esc during the Options list's fade-in.
+
+  They need frame-based waits (the bot's frame counter) to run on a slow PC.
+* **Ted's "options don't save".** Not reproduced in single player on this PC: resolution, keys and the `data0.bin` options all survived a restart. `config.ini` is still written only at a clean exit, as without the loader, so a killed or crashed game loses a Video or Controls change. On one PC the two instances share `config.ini`, and the last to close wins.
+* **Death cases not run.** A real death with the death motion in co-op was not run with a slot (LoaderTest only). The guest's options save after a join (`CoopTest 45`, `save_file=`) was not rerun here.
+* The guest's +x push from x 195 didn't start (probably the spot), and was not looked into.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
