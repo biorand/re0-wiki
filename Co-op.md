@@ -4613,6 +4613,223 @@ Cycle 1 → 2 (sh12): the bot's `SetFlag` on the effect flags didn't hold, so th
 * **sh1f T4 and pl21 T2 pull the other player into the room this player is leaving.** Single player brings the partner through the door (`SubMove`, `TraceOn`, `door`). Co-op's `PullOther` warps the other player into sh1f / pl21 as the presser goes on to sh00 / pl17. Pulling into the door's destination instead is a design decision for Ted, so it's left as is.
 * The doors into tr08 were tried with the door's states S1 / S2. A PC that tears tr08 down with 103 = 1 (the other player's puppet in zone 8 when it leaves) and comes back while the other player is in tr08 wasn't forced. In S2 and the preset case the door ended consistent.
 
+#### Regression suite: one command for every milestone's key check (branch `t3/coop-regression`)
+
+`Run-Regression` runs the key check of every milestone and of the 15/16 Dec 2026 fixes against the current build. It uses as few game sessions as it can and writes a pass/fail table with the seconds of each case. Branch `t3/coop-regression` on `coop` `c3953bb` (protocol 25, no network change), head `34457cf`. Jan 28 2025 build, pair `F:\re0-coop\p5` (127.0.0.1:27390).
+
+**How to run it** (PowerShell 7, from a worktree; only your pair's folders):
+
+```powershell
+$env:RE0_COOP_ROOT = 'F:\re0-coop\p5'; $env:RE0_COOP_PORT = 27390
+. .\tools\coop-test.ps1                       # the harness; it loads tools\coop-regression.ps1
+Run-Regression                                # S1 to S4, every case (23–25 min)
+Run-Regression -Quick                         # the key case of each area (8 min)
+Run-Regression -Only 'S1.swap*','S3.*'        # case name patterns
+Run-Regression -Sessions S5                   # splits 1 to 11 with the host playing Billy (11 min)
+Run-Regression -Sessions Soak                 # 20 minutes under the network simulator ($RegSoakMin)
+```
+
+`-NoDeploy` skips the deploy of `artifacts\loader` to the pair. `-KeepGames` leaves both games running at the end. The results go to:
+* the table on screen;
+* `<pair>\logs\regression-<stamp>.json` and `.csv`, plus `.partial.csv`, written row by row, for a runner that dies;
+* each session's `enhanced*.log` of both games, beside them (`<stamp>-<session>-A-enhanced.log`, ...);
+* a frozen game's thread samples (`<stamp>-<case>-<I>-stack.txt`).
+
+**How it works.**
+* **Sessions share their setup:**
+  * **S1:** a `--host`/`--join` pair from the title: the opening, the cases before Billy's join, the join, then both playing.
+  * **S2:** a fresh joined pair: enemies, bosses, splits 3 to 8.
+  * **S3:** a `lobby=local` invite pair: the live join and the re-forms.
+  * **S4:** both games loaded from the host's slot 16: the reload after a death, splits 9 to 11, the Queen Leech to the ending.
+  * **S5** (opt-in): S1's split and join, S2's splits and S4's cases again, with the host playing Billy (`character=`, `Join-FastR`, and one hold-to-swap after slot 16).
+  * **Soak** (opt-in).
+* **Each case names the state it needs** (`prejoin`, `joined`, `invite`, `save`). Before the case, the suite checks that state: both games up, connected, the guest's join done, neither spectating unless expected, both in play. When an earlier case broke the state, the suite sets the pair up again and prints why (`setting up: a joined pair (B '... waiting for host game' (expected spectating))`).
+* **After each case:** the swap hold is let go, the simulator and the timer are off, menus are closed and both games settle. A failed case doesn't fail the cases after it.
+* **A case fails** on its own check, or when a game:
+  * is gone;
+  * logged `CRASH` / `GAME ASSERT` during the case;
+  * has frames that stand still for 5 s after the case. `Thread-Stack` then samples the hung game thread: its EIP and the return addresses on its stack, as exe address or `dinput8.dll+offset`, through `Wow64GetThreadContext` (no debugger is installed). The next case gets a new pair.
+* **Saves:** every game of the suite has `save_file=<pair>\regression\data0-<A|B>.bin` (its own copy of the shared `data0.bin`, copied at the start) and `save_slot_only=19`. No case reads or writes the Steam Cloud file; slot 16 is loaded from the copy. At the end both `enhanced-debug.ini` files are restored to the bot-only file.
+* **Per-case cost:** the state check and the tidy-up take about 2 s, plus 1 s for the freeze check. `Proc` keeps the process it found: `Get-Process` over every pair's games on the machine took 0.3 s a call.
+* **`-Quick`** skips the cases marked F.
+
+**The cases** (F: full run only):
+
+| Case | Checks |
+|---|---|
+| `S1.opening-skip` | M19: New Game, the opening and the start caption skipped by both votes; both in tr07 |
+| `S1.spectating-label` | swap: "Spectating A" on the guest before the join, pulsing |
+| `S1.swap-refused-spectating` (F) | swap: refused before the join (a player is spectating) |
+| `S1.spectator-freeze` (F) | spectator: the host's inventory / map / pause stop the spectator's view; it plays on after |
+| `S1.spectator-keys` | spectator: C / Q / F open nothing; pad Start opens and closes the pause menu |
+| `S1.spectator-follow` (F) | doors: the spectator starts the host's door within 0.5 s (tr07 -> tr06) |
+| `S1.story-npc` | cutscenes: after Demo 2 Billy stands in tr08 on both PCs (not parked) |
+| `S1.join` | M6/M15: Billy's join in tr0f (Movie 4, Demo 26 skipped); both play in tr21, B controls Billy |
+| `S1.agree` | M2: flags, bags, rooms, HP, positions agree; no new mismatch |
+| `S1.watch` | spectator: V watches the other player in the room; own character still; V again gives it back |
+| `S1.swap` | swap: hold V on both: characters swap; swap back |
+| `S1.swap-resync` (F) | swap (protocol 17): after a swap the guest's resync keeps its new character |
+| `S1.swap-refused-menu` (F) | swap: refused while a menu is open |
+| `S1.menu-inventory` | M16/menus: the guest's inventory runs while the host walks; the menu player doesn't move |
+| `S1.menu-pause` (F) | menus: the pause menu runs under the menu rule (no freeze, no backlog), W does nothing |
+| `S1.pause-esc` | pause menu (PR #188 in co-op): Esc opens it on the guest; it runs (no pause mode) and closes |
+| `S1.pause-options` (F) | pause menu: its Options row opens the list on the host while the game runs; Back and close |
+| `S1.menu-map-take` (F) | menus/items: the other player drops and takes an item while the map runs; bags equal, no push |
+| `S1.item-screen` | menus: tr03's herb item screen with Action and W held: no crash (0x60905F), no movement |
+| `S1.typewriter-message` (F) | menus 2: a typewriter's message runs while the other player walks |
+| `S1.typewriter-save` (F) | sessions: the guest saves at tr04's typewriter (slot 19 of its own file); ribbons 2 -> 1 on both PCs |
+| `S1.door-together` | doors: both press the tr1f west door at once: both through it, skew = press skew |
+| `S1.puppet-fade` (F) | doors: the other player fades out at its door and in when it comes back |
+| `S1.sliding-door` (F) | doors: tr15's sliding door opens and shuts on both PCs (each player, both, apart) |
+| `S1.live-power` (F) | doors: the power from the roof swaps the other player's kitchen (tr22 -> tr15) in place |
+| `S1.solo-skip` (F) | cutscenes: a cutscene one player watches alone is skipped by that player's Esc |
+| `S1.warp-trigger` (F) | M6/mixed door skip: tr06 T8 fired during the other player's load is replayed; Movie 2 once on both |
+| `S1.object-action` (F) | world: pl0b T3's turning wall (an Action) turns on the other PC too |
+| `S1.shots-effects` | effects: the guest's SMG burst: the host's puppet draws the same flashes; team shot counts equal |
+| `S1.kills` (F) | M5: tr1e's zombies at HP 1, shot by the guest: dead on both PCs |
+| `S1.reconnect` | M13: the link cut 10+ s while idle: both play on alone, reconnect, agree |
+| `S1.guest-quits` (F) | M13/M19: the guest quits apart; the host plays on; the guest rejoins; agree |
+| `S1.gameover-in-menu` (F) | menus/M7: the guest dies while the host's inventory runs: game over on both |
+| `S2.cerberus-effects` | enemies 4: the Cerberus's bite on the guest: the owner's attack effects played on the guest |
+| `S2.hunter-pin` (F) | enemies 3/4: the Hunter's claws on the guest (owner A); struggles, freed, no assert |
+| `S2.stinger` (F) | bosses: the Stinger (tr0b) fought, killed by the guest; dead on both, no crash |
+| `S2.tyrant-retarget` (F) | enemies 4: the owner walks out of the Proto-Tyrant 2 fight; the other PC takes it over, retargeted |
+| `S2.bats` (F) | enemies 4: the Infected Bat's small bats wake on both PCs |
+| `S2/S5.split3` | M8 split 3: tr00's choice, Demo 13, the brake's timer on both PCs within 6 ticks (0.2 s, sampled together) |
+| `S2/S5.split4` (F) | M7/M8 split 4: tr00's panel solved; Demo 19, Movie 7, sh1e's Demo 30; both play in sh1e, the timer stopped on both |
+| `S2/S5.split5-6` (F) | M9 splits 5-6: the winch and the key (Rebecca spectates, Billy fights the Centurion), its death rejoins them |
+| `S2/S5.split7-8` (F) | M8 splits 7-8: the dm02 panel and the fall (Billy's timed run, Rebecca spectates), the rescue in dm05 |
+| `S3.invite-join` | invites: linked at the title, a New Game, Billy's join |
+| `S3.live-join` | sessions 2 (protocol 19): the guest quits and is invited back; the host plays on (walks) during its load |
+| `S3.reform-host-killed` (F) | sessions: the host crashes; the guest keeps its character and hosts; the old host joins back |
+| `S3.reform-apart` (F) | sessions: the guest crashes in another room; the stayer reloads with the partner where it was; rejoin |
+| `S4.load-in-step` | M19/M2: the host's Load Game (slot 16); the guest follows; both play in ch14 and agree |
+| `S4.death-reload` | pause-death (protocol 22): the guest dies; the host reloads its slot 16, the guest follows; both play, agree |
+| `S4/S5.cable-car` (F) | splits night split 9: the cable car; Billy's PC spectates Rebecca |
+| `S4/S5.split10` (F) | M6c split 10: Rebecca into pl0f, Movie 31 skipped; the spectator plays again (flag 258 on both) |
+| `S4/S5.split11` | M10 split 11: the guest first into pl18 (Movie 34 skipped), then the host; the leech's timer on both within 6 ticks |
+| `S4/S5.queen-leech2` | M10: the Queen Leech shot to HP 1 by the guest: Demo 124 on both, the valve phase (flag 377) |
+| `S4/S5.valves-ending` (F) | M10/M11: the four valves turned by Rebecca, the movies skipped, the staff roll on both |
+| `S5.opening-skip` | M19 with the host Billy: the opening skipped, both in tr07, the host spectating |
+| `S5.split1` | split 1 (host Billy): Demo 2 on Rebecca's PC (the guest); Billy stands in tr08 on both |
+| `S5.join` | split 2 (host Billy): Billy's join in tr0f; both play, the host controls Billy |
+| `Soak.simulator` | M13: rounds of fights, pickups, doors and resyncs under 75+-25 ms / 2 % loss; no crash, states agree, no memory or handle growth |
+
+**Results.**
+
+Final runs on head `34457cf` (`coop` `c3953bb`):
+* **Full** (S1 to S4, run 45): **52 of 53 passed in 1476 s (24.6 min)**. ¹ `S1.shots-effects` failed there with 16 flashes against the puppet's 14 (tolerance 1); its tolerance is 2 since, and it passed in a re-run of that case on the final head. The earlier full run on `a0795a2` took 1378 s (23.0 min); the machine is shared, so a run varies by ~2 min.
+* **Quick** (run 44, `4c8bec8`, no loader change since): **22 of 22 in 473 s (7.9 min)**.
+* **S5** (the host plays Billy, `83cd724`): **12 of 12 in 655 s**: opening-skip 22.4, split1 10.5, join 22.8, split3 57.2, split4 31.0, split5-6 61.6, split7-8 114.2, cable-car 82.6, split10 7.6, split11 11.2, queen-leech2 16.4, valves-ending 102.9 s.
+
+| Case | Full | s | Quick | Detail (full run) |
+|---|---|---|---|---|
+| `S1.opening-skip` | pass | 18.9 | pass 18.8 | decided 8.2 s, tr07 at 13.5 s; again A 1 B 1 |
+| `S1.spectating-label` | pass | 3.9 | pass 4.1 | (setup 1 s) 'Spectating A' alpha 0.61..1 |
+| `S1.swap-refused-spectating` | pass | 4.4 | – | refusal 2 (expect 2) 'refused: a player is spectating ' |
+| `S1.spectator-freeze` | pass | 16.6 | – | (setup 1 s) inventory: still True hold True after True; map: still True hold True after True; pause: still True hold True after True |
+| `S1.spectator-keys` | pass | 5.2 | pass 5.4 | C=1; Q=1; F=1; StartOpens=1; StartCloses=True; HeldBack=2 |
+| `S1.spectator-follow` | pass | 7 | – | skew 0.14 s, rooms 6/6 |
+| `S1.story-npc` | pass | 8.6 | pass 9.2 | A (6229,0,177) B (6229,0,177); this player's character is the story's NPC in tr08 at (6229.0, 0.0, 178.0) until it joins: shown as in single-player, n… |
+| `S1.join` | pass | 14.4 | pass 14.4 | Join-Fast2: 13.1 s (A room tr21(33) phase 1 main state 0x0 stack [0,15] pause 0x0, B room tr21(33) phase 1 main state 0x0 stack [0,15] pause 0x0); B p… |
+| `S1.agree` | pass | 9.4 | pass 9.5 |  |
+| `S1.watch` | pass | 7.2 | pass 7 | Target=1; Status=co-op guest / 0ms / watching Rebecca tr21 (here) / sync ok / AI:peer 0; Cuts (other/watcher)=2/2 1/1 0/0; OwnMoved=0; PhaseAfterC=1; … |
+| `S1.swap` | pass | 12 | pass 12.6 | swap True 4.1 s (A Billy), back True 4.1 s (A Rebecca) |
+| `S1.swap-resync` | pass | 15.8 | – | swap True; resync True (A Billy B Rebecca -> A Billy B Rebecca, 6 s); back True |
+| `S1.swap-refused-menu` | pass | 7.2 | – | refusal 6 'refused: while a menu is open ' |
+| `S1.menu-inventory` | pass | 13.6 | pass 13.6 | M=B; What=inventory; Opened=True; Phase=phase 5 sub-screen; Menu=running>running; Mask=0x00000000>0x00000000; PuppetMoved=366; Moved=0; Inbox=0; Close… |
+| `S1.menu-pause` | pass | 8.3 | – | Menu=pause; M=A; What=pause; Opened=True; StateModesMenu=1/0x00000000/running > 1/0x00000000/running > 0/0x00000000/-; MovedByW=0; Inbox=0; Hp=control… |
+| `S1.pause-esc` | pass | 2.8 | pass 2.8 | slot 20 step 0 pause 1 gui 3 row 0/3 opt 0 mgr 0 phase 1; modes 0x00000000; closed True |
+| `S1.pause-options` | pass | 5.4 | – | slot 0 step 0 pause 1 gui 3 row 1/3 opt 2 mgr 3 phase 1; modes 0x00000000; back: slot 0 step 0 pause 1 gui 3 row 1/3 opt 0 mgr 0 phase 1; closed True |
+| `S1.menu-map-take` | pass | 18.8 | – | Menu=map; M=B; What=other takes; Opened=True; MenuState=running>running; Moved=0; Cond :; Hp=controlled 999 partner 999; Closed=True; Up=True/True; Ba… |
+| `S1.item-screen` | pass | 11.1 | pass 11.5 | Case=tr03 herb; I=A; Opened=True; Tries=1; MovedInMenu=0; Presses=3; PhaseAfter=1; Up=True/True; Pickup=[ 222.375 1734812] coop: sync: local pickup tr… |
+| `S1.typewriter-message` | pass | 13.6 | – | M=A; What=typewriter; Opened=True; Phase=phase 2 2; Menu=running>running; Mask=0x00000000>0x00000000; PuppetMoved=43; Moved=0; Inbox=0; Closed=True; U… |
+| `S1.typewriter-save` | pass | 23.9 | – | B: 2 / A: 2 -> B: 1 / A: 1; file header unchanged; [ 244.390 1738984] coop: sync: typewriter: the save file read first (78 ms; op 5 type 0x16: the mir… |
+| `S1.door-together` | pass | 12.5 | pass 12.3 | Mode=always; Lead=both; LagMs=0; AStart=0.135157; BStart=0.2805401; Skew=0.15; RoomA=30; RoomB=30 |
+| `S1.puppet-fade` | pass | 33.2 | – | out 15 steps, in 16 steps |
+| `S1.sliding-door` | pass | 41.6 | – | together, B walks up: True; together, A walks up: True; together, A+B walks up: True; apart, B alone in tr15: True |
+| `S1.live-power` | pass | 9.9 | – | 34 -> 21 in 0.3720053 s, door z 89 |
+| `S1.solo-skip` | pass | 7.8 | – | Who=B; Event=10:1/4; EndAfterVote=1.02; Vote=the other player doesn't watch it: skips now; OtherPressed=0; Status=co-op guest / 0ms / Rebecca tr11 / s… |
+| `S1.warp-trigger` | pass | 13.4 | – | T8 run 1, replayed 1; First=A; LateSec=0.3; T8Late=trigger tr06 T8 (type 6, PlayerAuto) replayed from the other player (started, after the room load: … |
+| `S1.object-action` | pass | 15.4 | – | obj 125: (3949,594,4499) yaw 0 hide 0x0 -> (6085,-6,4549) yaw 0 hide 0x0, other (3949,594,4301) yaw 0 hide 0x0 (2 states seen) |
+| `S1.shots-effects` | pass¹ | 9.8 | pass 9.7 | flashes B 16 / puppet on A 14; shots A 16 B 16; back to Billy owner 5 slots 3x15 2x1 32x15 0x0 0x0 0x0 personal 105x1 equipped 0 |
+| `S1.kills` | pass | 28.4 | – | Kill-All: done after 15 shot(s); live A 0 B 0; kills A 4 B 4 |
+| `S1.reconnect` | pass | 42.4 | pass 40.6 | plays on ok (1.3 s); rejoin 4.3; agree ok; partner is now AI / story: off (disconnected) |
+| `S1.guest-quits` | pass | 37.3 | – | plays on ok (1.4 s); rejoin 11.3; agree ok |
+| `S1.gameover-in-menu` | pass | 5.5 | – | inventory True (running modes 0x00000000); game over A 0.1 s B 0.3 s |
+| `S2.cerberus-effects` | pass | 17.3 | pass 21 | (setup 52 s) Test-Pin tr09 victim B owner A struggle True: 16 s, 3 episode(s), game over 0, asserts 0/0; attack effects played on B: 3 |
+| `S2.hunter-pin` | pass | 27.2 | – | Test-Pin dm0a victim B owner A struggle True: 26 s, 5 episode(s), game over 0, asserts 0/0 |
+| `S2.stinger` | pass | 23.7 | – | slot 57; Finish-Boss 0x31 on B: hp -1 routine 2/5; events seen: ; log: B: enemy: the owner reports slot 57 dead (routine 2 sub 3); live A 0 B 0 |
+| `S2.tyrant-retarget` | pass | 20.2 | – | owner A: targeting (+0x6A9C=P) after 0.1 s / owner refs: +0x6A9C=P / B took over: pl13: 1/1 units (from the hand-off), 1 setAction, 0 unacked hits |
+| `S2.bats` | pass | 45.7 | – | 18.3 s A 8 awake, B 8 awake / A r1/4 hp10000 (902,165,1,152) / r1/4 hp10000 (967,218,1,510) / r1/4 hp10000 (843,283,1,455) / r1/4 hp10000 (805,290,1,3… |
+| `S2.split3` | pass | 39.4 | pass 39.5 | 27.6 s; timers 6,195 / 6,192, guest - host 0.27 ticks; A 'co-op host / 0ms / Billy tr00 (here) / sync ok / AI:me 0' B 'co-op guest / 0ms / Rebecca tr0… |
+| `S2.split4` | pass | 25 | – | 22.5 s; timers -1 / -1; A 'co-op host / 0ms / Billy sh1e (here) / sync ok / AI:me 4' B 'co-op guest / 0ms / Rebecca sh1e (here) / sync ok / AI:peer 4' |
+| `S2.split5-6` | pass | 39.8 | – | Route-Split5: 31.3 s (A 'co-op host / 0ms / spectating / Billy sh2a (here) / sync ok / AI:peer 1', B 'co-op guest / 0ms / Rebecca spectates / sync ok … |
+| `S2.split7-8` | pass | 122.8 | – | Route-Fall: 86.0 s (timer A 271.31 s / B 271.14 s) / Route-Rescue: 34.3 s / A 'co-op host / 0ms / Billy dm05 (here) / desync 4 / AI:me 0' B 'co-op gue… |
+| `S3.invite-join` | pass | 2.1 | pass 2.2 | (setup 50 s) A: plays Rebecca in tr21(33) (6,820,110); partner Billy in tr21(33) (6,977,180) / B: plays Billy in tr21(33) (6,977,180); partner Rebecca… |
+| `S3.live-join` | pass | 26.6 | pass 26.2 | What=Walk; Joined=True; HostFrozen=0; HostMoved=360; GuestLoad=2.05; GuestFrozen=0.42; JoinSec=3.5; Agree=ok; Sec=25.7 |
+| `S3.reform-host-killed` | pass | 24.7 | – | stayer Billy in tr21(33), joiner Rebecca in tr21(33), join 10.4 s; |
+| `S3.reform-apart` | pass | 31 | – | reload 1.954 s, stayer Rebecca in tr21(33), joiner Billy in tr22(34); |
+| `S4.load-in-step` | pass | 8.9 | pass 7.7 | (setup 47 s) A room 119 phase 1 main state 0x0 stack [] pause 0x0 / B room 119 phase 1 main state 0x0 stack [] pause 0x0; |
+| `S4.death-reload` | pass | 26.7 | pass 27.3 | (setup 1 s) both play 25.6 s, rooms 119/119, agree [], hard resync 0, asserts 0 |
+| `S4.cable-car` | pass | 84.2 | – | Route-CableCar: 82.9 s; B 'co-op guest / 0ms / spectating / Rebecca ch03 (here) / sync ok / AI:peer 1' |
+| `S4.split10` | pass | 7.8 | – | 5.9 s; A 'co-op host / 0ms / Billy pl0f (here) / sync ok / AI:me 1' B 'co-op guest / 0ms / Rebecca pl0f (here) / sync ok / AI:peer 1' |
+| `S4.split11` | pass | 14.1 | pass 11.8 | (setup 1 s) Route-Split11: 9.9 s (A 'co-op host / 0ms / Billy pl18 (here) / sync ok / AI:me 1' timer 296.03, B 'co-op guest / 0ms / Rebecca pl18 (here… |
+| `S4.queen-leech2` | pass | 17.1 | pass 16.3 | End-QueenLeech2: 15.7 s, events at HP 1: A 10:1/124 B 10:1/124; flag 377 A flag 377 = 1 B flag 377 = 1 |
+| `S4.valves-ending` | pass | 98.4 | – | Turn-Valves: 96.7 s, phase A 16 B 16 |
+
+**Regressions and bugs found.**
+* **The spectator's pause menu closed at once** (`S1.spectator-keys`, StartOpens 0, on `coop` `ddb822a`). Cause: the menus merge (`5f74103`, "the pause menu follows the menu rule"): the spectating interrupt closed a spectator's pause menu. It was fixed on `coop` meanwhile by the pause-death merge (`d538ba0`, `menu_pause.h`: a spectator's pause menu isn't closed), and the case passes after the rebase.
+* **A guest rejoining after it quit from another room came back without its character** (`S1.guest-quits`, LAN: the guest quits in tr1f while the host is in tr21, then rejoins). The guest controlled Rebecca's unit, and the host logged `PlayerState of character 1 dropped`.
+  * Cause: `3e17668` (sessions, "the hand-back leaves the other character where it is") keeps the departed player's puppet parked and hidden. The rejoin capture's `FixPlayerNodes` asked `RemotePlayerElsewhere`, which reads the remote state (reset by then), so Billy's arrange node wasn't moved to where Billy was.
+  * Fix `83b8994`: `RemotePlayerLastPlace` (the place where the departed player was last seen, kept while we park its puppet and no state has come since) is the fallback in `FixPlayerNodes`.
+  * Result: the host logs `capture: Billy's arrange node 46 moved from room list 15 to 7`, and the guest resumes in tr1f as Billy (join 10–12 s).
+* **The host froze when it took the Queen Leech over** (`S4.split11`, `S4.queen-leech2`; the freeze check, 3 of 4 tries on the direct route). The guest goes into pl18 first and owns the leech alone; the host comes in and takes it over. Its game thread then never left the frame (log stopped, `received 0` on the guest, the guest took the leech back).
+  * Trace (`Thread-Stack`, then the code read from the game's memory: the exe on disk is encrypted): the routine-1 dispatcher `0x4C24D0..0x4C251E` calls the target pick `0x4C43B0` and then `sub[mSub]` from `0xD85338`. It loops while `mStep` (+0x67AC) is 0 or `mArg` (+0x67B0) isn't 0.
+  * The leech's AI pushes some subs: `0x4C4350` saves routine/sub/step/arg at +0x67B4..+0x67C0 and enters the sub with arg 1, and `0x4C4320` pops back with arg 2. Sub 11 ends with `if (arg == 1) pop; else setAction(1, 16)`, and sub 16's handler is an empty `ret` (`0x9E2AC0`).
+  * The takeover restarted the guest's sub 11 with step 0 and no saved action, so the leech fell into sub 16 with step 0 for ever.
+  * Not from a merge: a bisect found every commit since `a4d76a7` hanging on that route. The full order (cable car and split 10 first) hit it 2 times in 6 runs.
+  * Fix `a0795a2` (`enemy_sync.h` `ChooseTakeoverAction`, unit-tested): a Queen Leech taken over in routine 1 starts its AI again at sub 0, its decide state. After the fix: 4 tries, 3 of them taking it over in sub 11, no hang.
+
+**Harness fixes** (what the merges and the newer builds broke in `tools/coop-test.ps1`, and the suite's own checks):
+* `TitleState` was defined twice: a merge left an older copy whose pattern doesn't match `re0-inspect`'s `title state … menu … cursor …`, and the later definition won. The old copy is gone. An AST check finds no other duplicate function, missing command or alias clash (`R` is PowerShell's `Invoke-History`: the suite's result helper is `Res`). `Route-Split4` and `Route-Split10` were lost in merges and are made again from their recipes ([M7](#m7-leech-form-marcus-visible-game-over-split-4), [M6c](#m6c-split-10-choice-authority-partner-only-triggers)).
+* The menus' mask check compared `0x0` with `0x00000000`. The inventory case's partner stood against a wall (moved 8); it now stands on open floor.
+* The turning wall (pl0b T3) carries the player who turns it into pl13, so the case checks the other PC's wall instead (4499 → 4301).
+* The SMG takes two bag slots. The bot's `SetBagSlot` refused it over the knife, and `CoopTest 41` then put it in the hand with the handgun's bag. Slot 2 is now cleared first, and the guest's two slots and weapon are put back after the case. With the bot's SMG in hand the guest couldn't walk, which failed the reconnect and the kills after it (Open items).
+* `GameOverInMenu`'s test hit needs a live enemy, and tr21 has none: the game over now comes from `LoaderTest 1`.
+* `Rejoin-BLan` waited for the guest in the host's room; since the rejoin fix the guest comes back in its own room.
+* tr06 T8: the PC whose load ends first runs it, not always the one warped first. The case now checks that one PC runs it, the other replays it, and Movie 2 is held and runs on both.
+* The split timers are compared with `Timer-Offset` (both sampled at the same instants). Two reads one after the other differ by the read time: 0.3–0.5 s on a loaded machine, which failed split 11 once.
+* `S1.menu-map-take` makes its own places (it relied on the inventory case's), and `Take-Case` presses Action again (above).
+* `Test-StoryNpc` follows Rebecca's PC (`$RebI`) for the swapped roles. `Pickup-Case` waits up to 3 s more for the pickup guard's take-back (the soak). The Proto-Tyrant case needs a takeover of one unit or more.
+* A runner killed from outside (twice, together with the shell that started it) now leaves its rows in `.partial.csv`; the suite runs detached.
+
+**Splits in both roles.** S4 and S2 (host Rebecca) and S5 (host Billy): splits 1 to 11, the cable car, and the Queen Leech 2 to the ending (the staff roll, phase 16 on both) all pass. S5 on `83cd724`: 12/12 in 655 s. Split 3's character trade and split 9's spectator follow the roles (S5's status lines show the partner as Rebecca on the host).
+
+**Soak** (`Run-Regression -Sessions Soak`: `Test-Soak 20 75 25 2`, 75 ± 25 ms, 2 % loss; 20 rounds, each with a fight in tr1e, three pickups in tr07, doors between the two rooms, and a guest resync every third round):
+
+* **Soak 1** (`d12cb82`): 20 rounds in 20.7 min, no crash, no state difference. Private memory A 1101 → 1094 MB, B 1094 → 1098 MB; handles flat; the net inbox peaked at 13 / 31 messages, the simulator's queue at 44 / 28.
+* **Soak 2** (`a0795a2`): 21 rounds in 20.7 min, no crash, the states agreed after every round. Private memory A 1102 → 1082 MB, B 1088 → 1152 MB: it swings 1080–1152 MB with the room, with no trend in either soak. Handles 864–895. Net inbox peak 12 / 37, outbox 4 / 3, simulator queue 66 / 45.
+* 5 pickup rounds were flagged in soak 2, and none lost or created an item: reads taken before the pickup guard's take-back (`Pickup-Case` now waits for it), one leftover bottle from an earlier failed pickup (A took slot 589 and B slot 591: two bottles), and the taker held by tr1f's own zombie (below).
+
+**Cycle times** (seconds):
+* build: 66 clean, 9–54 incremental; `ctest`: 22–30 (20 tests);
+* `Start-Pair`: 2–9; the opening to tr07: 10–21; `Join-Fast2`: 12–25;
+* the invite pair (dormant, link, New Game, join): 45–55; slot 16 (`Start-FromSave`): 43–52;
+* the per-case check: 3–4 → 1–2, after `Proc` was cached and the per-case `Settle-All` and whole-log crash scan were dropped;
+* full run: 1856 → 1378–1476 (run 7, then the final run), with S1 at 802 → ~510; `-Quick`: 849 → 473.
+
+**Explained since the first runs:**
+* `S1.menu-map-take` (the map player moved 26–36 units while the other player took an item; failed in every full run from `0f8cbf1` on). It is Billy's own idle motion, not the push-out and not the network: Billy standing with no input plays motion `0x020C` after ~25–60 s and walks ~35 units in it, then `0x020F`, every ~16 s. In single player the map pauses the game; in co-op the map player's world runs, so the idle motion plays. The longer S1 left the guest idle long enough. The case now walks the guest a step and puts it back first (a turn doesn't restart the idle timer). Passing since, with the take itself checked (with the case's earlier warp the take had silently failed).
+* `S1.item-screen` failed twice in the trimmed `-Quick`: the first Action press 300 ms after the bot's teleport was ignored, and the second opened the item screen. `Take-Case` and the take act press again, up to 4 times, and report `Tries`.
+* `S1.solo-skip`: the event's phase on the voter was 13 in one run; the case accepted 10–12 only.
+* `S1.shots-effects` (final full run): the owner drew 16 SMG flashes and the puppet 14. Over 15 runs the puppet drew 14 against the owner's 14–16: its burst starts a little later and ends with the owner's, so the last 1–2 flashes depend on where the 1200 ms hold ends. The shot counts were equal; the case now allows 2 flashes.
+
+**Open** (also in [Open items](#open-items)):
+* **The menu player's idle motion runs in a running menu** (above): Billy (and likely Rebecca) can drift ~35 units with the map or inventory open after ~30 s without input. Harmless; a design question whether the menu rule should hold the menu player's idle timer.
+* **With the bot's SMG equipped, the guest couldn't walk** (motion `0x0309`/`0x0266` held; the reconnect and kills after it failed). The case now puts the guest's weapon back. Not compared with single player: the bot's `SetBagSlot` + `CoopTest 41` path may leave a state a player can't reach.
+* **The soak's pickups:** tr1f's own zombie (slot 40, type 0x51) grabbed or blocked the taker in 2 rounds (the item screen closed by the grab, as designed), and `Soak-Fight`'s zombies stay alive. The pickup case doesn't clear the room first. No item was lost or created in either soak.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -4665,6 +4882,10 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * An entering enemy's puppet starts ~0.3 s after the owner's, past its first ~10 frames (the 40-frame entry hold); ch00's bats trail the owner by 50–80 units ([cutscenes](#cutscenes-and-events-billy-before-the-join-a-cutscene-one-player-watches-enemies-that-come-in-after-an-event-branch-t3coop-cutscenes)).
   * The switch-character button watches the other player only when both are in one room; apart it shows a status box. The other room isn't loaded on this PC, and showing it needs a view-only scene (no triggers, an enemy stream for it). A room whose script camera holds the camera target at 2 refuses it ([spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).
 * **Not fixed, needs a look:**
+  * **The menu player's idle motion runs in a running menu:** after ~25–60 s without walking, Billy plays motion `0x020C` and walks ~35 units in it, with the map or inventory open (single player pauses it there). Harmless; whether the menu rule should hold the menu player's idle timer is a design question ([Regression suite](#regression-suite-one-command-for-every-milestones-key-check-branch-t3coop-regression)).
+  * With the bot's SMG equipped (`SetBagSlot` over two slots, then `CoopTest 41`), the guest couldn't walk (motion `0x0309`/`0x0266` held). Not compared with single player; it may be a state the bot reaches and a player can't ([Regression suite](#regression-suite-one-command-for-every-milestones-key-check-branch-t3coop-regression)).
+  * ~~The host froze when it took over a Queen Leech that the guest's AI had in routine 1 sub 11 (sub 16's empty handler looped for ever)~~ (fixed, `a0795a2`: a Queen Leech taken over in routine 1 restarts at sub 0, [Regression suite](#regression-suite-one-command-for-every-milestones-key-check-branch-t3coop-regression)).
+  * ~~A guest that quit in another room than the host's came back without its character on the rejoin~~ (fixed, `83b8994`: the departed player's last place is the fallback for its arrange node, [Regression suite](#regression-suite-one-command-for-every-milestones-key-check-branch-t3coop-regression)).
   * ~~After a guest rejoin in split 5, the guest shows the spectating Rebecca next to Billy instead of in the Centurion's cage; after a guest resync or rejoin in pl18 during the fight, Movie 34 plays again on the guest.~~ (both fixed, [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)) A Continue once brought the guest's Billy in at (40, −50, 40), falling (not reproduced in 17 more Continues; likely a stale bot action, fixed in `f92c441`) ([Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)).
   * ~~Bosses other than the Queen Leech weren't checked for a crash when the guest takes them over (the leech's was fixed, [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)). Whether the leech's `+0x6A10` slot is Billy's or Rebecca's is unsure (same).~~ (every boss and the enemies with player fields taken over in each way: no crash; two leech hangs fixed; `+0x6A10` is Rebecca's, [Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026))
   * ~~After pl13 was reloaded mid-fight, the second Proto-Tyrant stood in routine 1/0; whether pl13 can be left mid-fight in play wasn't checked.~~ (pl13 can be left; the Tyrant waits ~10 s in its first idle motion, then fights, as the game does; not a bug) ~~A takeover after a walk-out can keep the departed player's parked unit as the target for a few seconds~~ (fixed, `dd4cf73`) ([Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026), [Open items day, enemies](#enemies-attack-effects-on-both-pcs-the-infected-bats-bats-takeover-targets-grabs-rechecked-branch-t3coop-enemies-4)).
@@ -4676,7 +4897,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * The trigger audit's leftovers: ~~`sh06 T11`~~ (PartnerOnly, T10's twin, `3f45499`), ~~triggers whose conditions read puppets~~ (decided per op; `InRoomCheck 0x30000` fixed, [leftovers](#leftovers-the-other-players-item-screen-after-a-skipped-charchange2-box-modes-item-box-triggers-that-read-the-partner-branch-t3coop-leftovers)), and ~~the type 41 triggers with more ops~~ (scene setups run on each PC, `293ee94`; sh1a T11 is type 6) ([M6c trigger audit](#unsure-triggers-decoded-static), [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world)).
   * ~~**Room objects moved by the other player's action** stay where they were on this PC until it comes back into the room: the Action triggers with an `obj_move` animation (ch04 T9's bust, pl01 T6, pl0b T3/T4/T6, pl0c T4/T5, pl13 T4, bt02 T6), by audit only. Seven variant flags (88, 129, 192, 242, 247, 253, 282) have a writer without `CheckBgChange` and don't swap the other player's room live ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).~~ (fixed: the presser's PC sends the objects' states, `85d7b8f`; a lift carries the other player, `03d9be8`, `17c2fdc`; flag 129 swaps live, `293ee94`, the other six need no live swap; [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world))
   * Door skip `always` before the join: a 15 ms fade-out at the train doors on the host (not co-op) ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).
-  * ~~A player's character in a running map moved 24–32 units twice while the other player took an item (its controls were the no-input pad; not reproduced in 3 traced runs, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)).~~ (cause found: the harness's 40-unit step put the taker's puppet inside the contact, and the players' push-out moved the map player; the step now goes away from it, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
+  * ~~A player's character in a running map moved 24–32 units twice while the other player took an item (its controls were the no-input pad; not reproduced in 3 traced runs, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)).~~ (cause found: the harness's 40-unit step put the taker's puppet inside the contact, and the players' push-out moved the map player; the step now goes away from it, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2) The 26–36 units the regression suite still saw were Billy's own idle motion `0x020C`, which a running map doesn't pause ([Regression suite](#regression-suite-one-command-for-every-milestones-key-check-branch-t3coop-regression)).
   * **The shared `data0.bin`'s system data** (options, `sGameInfo`'s records) is the test game's since 16 Dec 2026 00:23: a guest's typewriter save from a game that never read the file wrote it (the owner was repaired at 00:28; slots 1–14 unchanged). The original wasn't kept. The write that did it is gone ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)); any whole-file write from a game whose system data was never read from the file can do the same. Since then a whole-file write from a game that never read the file is refused (the blank-mirror guard, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups)).
   * ~~A re-form at a story split (split 1, before Billy joins), a guest invited while its own save screen reads or writes, and the join back-out over Steam weren't tried ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)).~~ (all tried; split 3's forced re-form fixed, the reload at a busy title fixed, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
 * **Harness-only states** (not reachable in play):
