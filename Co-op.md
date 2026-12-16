@@ -4055,6 +4055,52 @@ Cycle 1 → 2 (takeover targets): `Boss-Cycle` (168–277 s on the boss takeover
 * The Eliminator's grabs and the Lurker in pl0a / pl0f weren't reached (above). The death of a held player was checked for the Hunter's neck attack only.
 * Marcus `0x4A2696` and the Plague Crawler's `EffectSpawn` sites weren't seen in game after the change (no attack in those runs); the Eliminator's drool wasn't re-counted.
 
+#### The pause menu's Esc and Options, the reload after a death (branch `t3/coop-pause-death`)
+
+The loader's three pause-menu and game-over features from `staging` ([[Pause Menu]], PR #188: Esc opens the pause menu, an Options row in it, the reload of the last save after a death) cherry-picked onto `coop` (7 commits) and made right in co-op. Head `26cb590` on `coop` `e1725cb`; **protocol 21** (`DeathReload`, 0x19B). Jan 28 2025 build, pair `F:\re0-coop\p6` (127.0.0.1:27400), both instances loaded from slot 16 (the cable car save) through the host's Load Game; no save slot written. How it works: [[Pause Menu#co-op]].
+
+**Changes.**
+* `SetPauseEscBlocker` (loader) and `PauseEscBlockedByCoop`: Esc doesn't open the pause menu on an Esc the co-op code pressed (`StoryInjectingInput`) or with the other player's game over coming. The player's own Esc during a synced event, the opening or the start caption is a vote and never reaches the game (the input filter), so nothing else was needed.
+* `menu_pause.h`: a spectator's pause menu isn't closed by the spectating interrupt any more (it was closed at once; it holds no bag or map). Unit test in `coop_game_test`.
+* The reload: `SetDeathReloadBlocker` (`DeathReloadBlockedByCoop`): only the host reloads; never a guest, never a game started from a co-op record (`LoadRecord`: its tracked slot is the spare slot). The host's reload is taken up by Load Game in step (M19) as a Continue would be. `SetDeathReloadObserver`: the host sends `DeathReload` (1 reloading, 0 not / failed) at its exit. `DeathReloadHoldTitle`: the guest's title is hidden and parked (`0x3A`) from its own game over until the host's word and the followed load (`pause_death.h` `TitleHold`, unit-tested).
+* Found while testing: the guest asked the host for its game as soon as it reached its title (`ResyncRequest` Save). With the reload the host is already loading by then; the request waited in the host's inbox and, once the reloaded session started, the host hard-resynced the game both had just loaded (3 s freeze, the guest reloaded; seen at the cable car split). The guest doesn't ask while the hold is on, nor in its first 3 s on the title after a game over.
+* Merge: co-op's `game/` and `mt/` headers kept, the PR's members added (`sKeyboard::mTrg` kept as co-op's name, `pressed()` added; `sGamePad` both sets of fields; `sBH0Sound` derives from `sSoundManager`; `uGUITitle` both). Bot action numbers: CoopTest 15, AudioTest 19, SaveGame 20, LoaderTest 21 (added to `Re0Harness.psm1` and `BotProtocol.cs`).
+
+**Tested** (every check reads memory or the log; "running" = the other player in the room):
+
+| Case | Result |
+|---|---|
+| Esc in play, host and guest, running | opens (state 1, mode `0x0`, rule "running"), Esc closes; 3 rows |
+| Esc on the guest during Movie 21 (cable car, synced); Esc on the host during Demo 90 | skip votes (`Esc: skip vote for event …`), no pause |
+| The opening and the start caption of a new game (`Test-OpeningSkip`) | votes, skipped, no pause; both in tr07 |
+| The co-op code's own Esc in play (bot skip outside an event) | `pause: Esc: not opened (co-op: …)` |
+| Spectator (the guest at the cable car split): Esc | the menu opens and stays, runs (mode `0x0`); Esc closes (was: closed at once) |
+| Host: pause → Options → Cancel, running | list in 4.5 s, alpha back to 0, line 22 never held (mode 6 off), sound back on close |
+| Host: pause → Options → Cancel → Back, paused (guest elsewhere) | line 22 released while open (`0x3FD`), held after (`0x3FF`), mode `0x40` → 0, sound back |
+| Host: the guest comes in and leaves while the Options are open | running ↔ paused under the open list; it still moves; Cancel and close fine |
+| Guest: pause → Options → Cancel → Back, running (the host walks meanwhile, 126 units) | as the host's |
+| Host (running) and guest (paused): Brightness changed, list closed | "Saving" (`0x11/5`), the save refused by the test guard (`save_slot_only`) → "Failed to save" (`0x11/0x11`), OK, back in the menu, faded in |
+| Guest: Options → Quit Game; pause menu → Quit Game (baseline) | the same: title, then the host's game again by its record (7 s); sound back |
+| Host: Options → Quit Game; pause menu → Quit Game (baseline) | the same: host's title, session reset, the guest stays in its game; sound back |
+| Host's death (LoaderTest 1), host tracks slot 16 | both reload slot 16, the caption opens on both together, flags hash equal, `Check-Agree` clean, no asserts |
+| Guest's death | the same; the guest's title hidden until the followed load |
+| Host's death with the guest in its inventory (running) | the guest's game over from the menu; reload; agree |
+| Guest's death with the host in its pause → Options (running) | the Options closed by the interrupt's Esc in 0.4 s, the menu in 0.6 s; reload; agree; no hard resync |
+| Death at the cable car split (Rebecca plays, Billy spectates) | reload of slot 16, roles back to play/play, agree (this run found the hard resync above) |
+| Host without a tracked slot (LoaderTest 3), guest's death | `no reload` sent; both titles at their menus, drawn (as before) |
+| Rebased on `e1725cb`: Esc, Options, guest death and host death | pass (both play 24–28 s after the death) |
+| Unit tests | 19/19 (`TestPauseDeath`, the spectator's pause menu), 0 warnings |
+
+**Cycle times** (seconds): build 8–53 incremental, `ctest` 25–32; stop, deploy and `Start-FromSave` (slot 16) 43–72; Esc open+close 1.3–6.4; Options open 2–6.6, Cancel/Back case 7–18; a death to both playing 20–28 (7–9 of it the start caption); `Continue-Host` 23–37; `Ride-CableCar` 93. Helpers in `coop-test.ps1`: `LoaderTest`, `PauseScr`, `Open-PauseOptions`, `OptListCur` (the Options list's cursor, list object `+0x29C`, written: no key navigation), `Quit-Case`, `Reload-Case`, `Wait-Reloaded`.
+
+**Open / not done:**
+* The guest's title: the hold first saw it at state `0x20`, so its menu may be drawn for a few frames (under the game over's black) before it is hidden; not seen on screen (unfocused windows capture black).
+* The real options write on two PCs was not run (on the one-PC rig the test guard or the shared file refuses it; now `save_file=` would allow it).
+* After a death the host reloads its own last slot: a newer typewriter save the guest made (its own file) doesn't count.
+* With `shared_death=0`, the host's reload after its own death offers its Load Game to the guest, which follows it out of its game (as a host's Load Game always does). Not run.
+* Other splits' game overs (only split 9, the cable car, was run); they use the same Load Game path as Splits night 2's Continue.
+* The pad's Start and the keyboard's Alt weren't pressed (the bot's keys are DirectInput keyboard keys; Alt is the game's own path, unchanged).
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
