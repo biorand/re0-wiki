@@ -555,6 +555,9 @@ Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, ta
 | `0x517340` | `setGrabPhase` (`+0x69CC`), called by enemy code during grabs; attacker `+0x68FC` (`0x5176F0`) |
 | `0x4F82C7` / `0x4FD010` | `think->die()` thunk (damage subs 17..19) / instant kill (life 0, state 3 sub 4) |
 | `0x5ADCA0` | `startGameOver(uUnit*, reason)` `ret 8`, `this = *0xDCE11C` → phase `0xE` |
+| `0x4F4E80` | `cPlayerSubThink::getSubThinkParam`: with no target given it takes the unit's (`0x50E400`, unit `+0x68FC`, the last attacker; `0x512570` onHit stores it, null too) and asserts `target != nullptr` (`cPlayerSubThink.cpp:1867`, line `0x74B`). Read unchecked by the escape (routine 4, `0x4EEB50`) and fight (routine 5, `0x4EF350`) of the 21-routine SubThinkTable at `0xD89988` (think `+0xD0` routine, `+0xD4` step, `+0xFC` counter) ([[Co-op#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust]]) |
+| `0x4FADD0` | `cPlayerThink` owner check: asserts `(mOwner) && (mOwner->getThink()==this)` (`cPlayerThink.cpp:1022`); a second Billy (pl0f T4's respawn without `SubDelete`) trips it |
+| `0x4ECC30` / `0x4ECCF0` | `sPlayer::playerChange(mode)` (1 Rebecca, 2 Billy; swaps the units' thinks through `0x5177E0`, no repositioning) / `resetAfterChg` (each unit's vtable `+0x104`: Billy `0x51B940`, Rebecca `0x516400`, the think's `+0x2C`) |
 
 ### Co-op shared state, enemies and story (Jan 28 2025 static analysis)
 

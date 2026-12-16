@@ -3885,12 +3885,12 @@ Branch `t3/coop-session-2` (on `coop` `7ea3166`, after `t3/coop-world`). Jan 28 
 
 ##### Still open
 
-* **The guest's timer ~1 frame above the host's (M12).** I tried adding one frame (17 ms) of delivery delay to the guest's extrapolation. The unit model delivers states in the same frame, so the guest then slewed below the host there (2 checks failed). The change was dropped: it needs a frame-accurate read of both timers in game first.
+* ~~**The guest's timer ~1 frame above the host's (M12).** I tried adding one frame (17 ms) of delivery delay to the guest's extrapolation. The unit model delivers states in the same frame, so the guest then slewed below the host there (2 checks failed). The change was dropped: it needs a frame-accurate read of both timers in game first.~~ (fixed after a frame-accurate read, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
 * **The menu items aren't greyed out.** No disabled animation is known; it needs the title `.gui`. The sound during the join freeze is mostly gone: the host no longer freezes, and the guest's freeze is its ~0.4 s settle.
 * **M6c's away rule wasn't reached in game.** The host can't leave tr00 with its choice open, and the case needs the host's copy to branch past the choice. The code path is the 120 s one with an earlier condition.
 * **A Yes during the guest's own save read or write** can't be reached: both take under 1.2 s, less than the question takes to arrive. `SyncGoToTitle` waits for the save manager (code).
-* **After the split 3 re-form**, Billy stood at (350, 69) next to Rebecca, likely tr00 T4 (PartnerOnly moves the partner). Not looked at.
-* **Not looked at** (each harmless and needs its own story spot): the sh00 resync after the pl0f respawn, M6b's replayed Action rest, and the type 6 trigger restarted after a long cutscene.
+* ~~**After the split 3 re-form**, Billy stood at (350, 69) next to Rebecca, likely tr00 T4 (PartnerOnly moves the partner). Not looked at.~~ (fixed: it was T4, in the two frames between the swap back and the story's start, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
+* ~~**Not looked at** (each harmless and needs its own story spot): the sh00 resync after the pl0f respawn, M6b's replayed Action rest, and the type 6 trigger restarted after a long cutscene.~~ (two fixed, the Action rest analyzed as harmless, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
 
 #### Menus, saves and the results: running menus, one item box, team results, a guest without a save file (branch `t3/coop-menus-2`)
 
@@ -4252,6 +4252,62 @@ Branch `t3/coop-enemies-5` (on `coop` `83285a4`, head `4a0b5ec`). Jan 28 2025 bu
 | `Lurker-Room` case (no warp) | 10–24 s |
 
 Cycle 1 → 2 (vomit): `Test-Pin` (20 s and the zombie grabbed instead) → `Force-Sub` on the owner with the victim where the vomit lands (87 units ahead, measured from `+0x6B30`): 7 s a case. Lurker: night 3's `Test-Pin` warps (not reached) → `Lurker-Room` with the gate forced and the done mask cleared on the owner: no fresh pair or re-warp between cases. Molotov: the inventory's key path missed twice (unequipped) → `Wear` for the puppet side. Grabs: `Grab-Force` alone missed on A (other enemies knocked the victim down first) → the others killed with `CoopTest 16 <slot> 3 1` first.
+#### Robustness: two game asserts, the resync leftovers, a resync audit (branch `t3/coop-robust`)
+
+Branch `t3/coop-robust` (rebased on `coop` `4a0b5ec`, protocol 24; **no protocol change**). Jan 28 2025 build, test pair `F:\re0-coop\p3` (A host, B guest), 127.0.0.1:27370. Commits: `e8233da` (partner AI with no target), `b02df60` (trigger dedupe window in menus and events), `6785786` (no state hashes in a room-change frame), `ab41ec0` (the partner's arrange node before SubDelete), `8a3ed19` (guest timer), `9a4f5be` (PartnerOnly triggers before the story starts); harness `38d672f`, `e42af26`, `e8d73bb`, `b7a3d40`, `1dfea5a`, `666b238`, `0f8cbf1`.
+
+##### Fixed
+
+* **`cPlayerSubThink.cpp:1867 target != nullptr` on the guest** (the [Open items](#open-items) assert). `getSubThinkParam` (`0x4F4E80`) takes the unit's target (`0x50E400`, unit `+0x68FC`) when it is given none and asserts on null. Only the escape (routine 4, `0x4EEB50`) and fight (routine 5, `0x4EF350`) routines of the SubThinkTable (`0xD89988`, 21 routines) read it unchecked. Two ways co-op reaches them with no target:
+  * The spectator's own character, parked below the floor, still ran its AI (routine 3/1 seen there). It now gets no AI while parked (`Hook_SubThinkUpdatePad`). Seen once in ~11 runs (B, 0.4 s after a resync into split 5's spectate in tr1f).
+  * A unit handed back to the AI keeps its old routine, while `ReleaseHeld` clears `+0x68FC`. The routine restarts from 0 for 4 as it already did for 5, and a guard logs and restarts any partner AI in 4/5 with no target.
+
+  After the fix: `Repro-1867 -Fresh` gave no assert, and the parked unit's AI stayed at 1/0.
+* **The type 6 trigger restarted after a long cutscene was sent as a new run** ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)). The 1 s dedupe window ran on while the room wasn't in its Main phase (phase 1, the only one that scans triggers). Every record's window is now held while the phase isn't Main (`TriggerAuthority::HoldWindow`). `Test-TriggerAfterMenu` (the inventory open for 3 s, phase 5): sends before 1, after 0.
+* **The sh00 resync after the pl0f respawn** ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)). At ch03 T2's `SubDelete` the puppet's arrange node was still in the list of a room it had left, so the freed node differed between the PCs (sh08 node 46 `+04` 66>2C, confirmed resync). `FixPlayerNodes` now runs before `SubDelete`. `Test-CableCarNodes` (the cable car, pl0f, the respawn): no hash differences or resyncs on either PC, no crash, 99 s.
+* **The guest's timer ~1 frame above the host's** ([M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)). A frame-accurate read first: re0-inspect's `timer` view (`[0xDCBEBC]+0x2C`) on both PCs, lined up by wall clock (`Timer-Offset`): +0.93 / +0.95 frames. The guest's state is shown on average half a frame after it arrives, and the slew's dead band (0.3 ticks) swallowed a smaller correction. The guest now adds half its measured frame time (an average of its frame dt, 8–50 ms) to the delivery delay (`TimerSync::SetFrameLagMs`), and the dead band is 0.1 ticks. Measured: one full frame −0.8; half a frame with the old band +0.84; half a frame with the 0.1 band **−0.19 to −0.21 frames** (4 reads over 25 s).
+* **Billy came back next to Rebecca after the split 3 re-form** ([sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2)). tr00 T4 (type 11, PartnerOnly) is a per-frame script that poses the waiting partner by the brake panel (`ChPosSet`). In single-player it starts every frame. In a session the story suppresses it. An invite host plays Billy while alone, and as the guest joins it swaps back to Rebecca two frames before `StartStory`. In those frames T4 ran unfiltered on the given-up Billy and moved him from his place to (338, 69), one frame before the join's record was captured, and the joiner loaded there. The vanilla game's own swap does the same (a single-player zap from Billy to Rebecca in split 3 puts Billy at (338, 69)). Now a PartnerOnly trigger is suppressed whenever this PC is connected in a session and the story isn't on yet (`BuiltInTriggerClass`, the class without a session config). The capture logs the record's player places (`players in the record: ...`). Test: `Fresh-Invite; Route-Split3; Tp B 900 0 60 0; Test-Reform -Leaver B -How Kill`: Billy at (900, 60) on both PCs after the rejoin (before: (350, 69)), pass, join 9.7 s.
+* **The resync audit** (below): a PC sent its state hashes in the first playable frame of a new room, before its own room was updated. The room set then differed and a room block mismatched (A: tr0c, sh04, pl0a; B: ch04, pl0f). No hashes are sent in a frame whose room changed (`OnLocalFrame(..., hashes)`), and the mismatch log names the differing blocks (`hashes differ (...): room ...`).
+
+##### Not changed
+
+* **`cPlayerThink.cpp:1022` on the host after pl0f's T4** is a harness-only state. `0x4FADD0` asserts `mOwner && mOwner->getThink() == this`. pl0f T4 (RoomEntry entry 0 with flag 258 clear) sets enemy flag 95, which respawns Billy from pl0f's type 5 node. A Billy that ch03 T2's `SubDelete` never deleted makes two Billys and the assert. pl0f entry 0 is reached only from pl0e inside the cable car stretch, where `SubDelete` has run. Reproduced at once by a debug warp into pl0f entry 0. The harness's `Warp` now sets flag 258 first when a Billy unit exists.
+* **M6b's replayed Action rest runs flag and camera ops on the non-owner**: harmless, as analyzed. The rest runs only on a PC that played the event directly, so it needs the camera ops, and the flag ops write what the flag sync writes. No flag hash differed across ch03 T2's rest.
+
+##### The resync audit
+
+`Audit-Session` (a fresh pair, both invincible): pickups on each PC, a door soak tr07 → tr06, warps through 13 rooms in four areas (tr06, tr08, tr09, tr0c, sh00, sh04, sh08, sh0e, dm00, dm0a, ch04, pl0a, pl0f; each entry's events skipped), kills in three rooms, the inventory and the map on each PC, and one guest resync in sh08. Then `Audit-Counts` counts every resync, mismatch and block on both PCs from the logs.
+
+| Run | Mismatches A / B | Room resyncs B | Agree | Time |
+|---|---|---|---|---|
+| Before | 1 / 4 (rooms) | tr08, tr09, sh00 at the hard resync's start | empty | 173 s |
+| After the hash fix | 0 / 0 | the same 3 | empty | 175 s |
+| Final build (rebased) | 0 / 0 | the same 3 | empty | 179 s |
+
+The three room resyncs at the hard resync's start are by design: rooms with stored fixed objects are sent after the record (`+0x49` 00>01, which the record doesn't carry). In each run A's scripted pickup missed (the known missed press of `Pickup-Case`); the bottle stayed on both floors.
+
+##### Tested
+
+| Case | How | Result |
+|---|---|---|
+| 1867, spectator after a resync | `Repro-1867 -Fresh` (split 5 cage flags in tr1f, swap, resync), 1 of ~11 before | no assert; parked AI 1/0 |
+| 1022 | `Warp-Both 156` entry 0 | asserts without the guard (harness-only); with the guard no crash |
+| Trigger across a menu | `Test-TriggerAfterMenu` | sends 1 then 0 |
+| SubDelete node | `Test-CableCarNodes` | 0 hash differences, 0 resyncs, 99 s |
+| Guest timer | `Timer-Offset` × 4 | −0.19 to −0.21 frames (was +0.93) |
+| Split 3 re-form | `Test-Reform -Leaver B -How Kill` (Billy at (900, 60)) | Billy kept his place; pass |
+| Audit | `Audit-Session` | see above |
+
+##### Harness
+
+* **`Fresh-Invite` now deploys the built loader**, as `Fresh-Pair` does. Before, it reused whatever `dinput8.dll` the pair had, and four re-form runs here tested an old build.
+* `Test-Reform`: alone in a split, the stayer plays the character the story has in play. The left character is then the stayer's controlled one, and the swap back at the rejoin is expected (`Info`, not a failure). The joiner is compared with where its character really was.
+* New: `Test-SpectateResyncAi`, `Test-TriggerAfterMenu`, `Audit-Session` / `Audit-Counts`, `Test-CableCarNodes`, `Timer-Offset`, and re0-inspect's `timer` view.
+
+##### Cycle times
+
+`Fresh-Pair` 40–58 s, `Fresh-Invite` 56 s, `Route-Split3` 34–44 s, `Test-Reform` 25–31 s, `Route-CableCar` 85–88 s, `Audit-Session` 160–175 s, `Timer-Offset` 6 s a read, build 6–70 s, ctest 20–28 s.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -4270,7 +4326,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Bugs and limits seen in game
 
-* **The guest's partner AI asserted at a resync while spectating** (`cPlayerSubThink.cpp:1867 target != nullptr`, `subThinkEscape` with no enemy target), once, with split 5's cage flags set by hand in tr1f with its enemies ([Swap and spectating label](#swap-and-spectating-label-16-dec-2026)).
+* ~~**The guest's partner AI asserted at a resync while spectating** (`cPlayerSubThink.cpp:1867 target != nullptr`, `subThinkEscape` with no enemy target), once, with split 5's cage flags set by hand in tr1f with its enemies ([Swap and spectating label](#swap-and-spectating-label-16-dec-2026)).~~ (fixed: the spectator's parked unit runs no AI, and an AI escape or fight with no target restarts, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust)). `cPlayerThink.cpp:1022` after pl0f T4 is a harness-only state (below).
 * ~~**Results counts are per PC.** Kills, shots and time on the results screen are each PC's own~~ (fixed: the team's kills, shots and recoveries, the host's saves and time, the clock held from the staff roll, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)); ~~kills made through the network count on neither PC~~ (fixed: they count on the shooter's PC, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)) ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
 * **Enemies falling through the floor on the owner** (two Cerberus, one spider; cause unknown, not seen again after the Dec 2026 fixes): [Enemy sweep, Open](#open-1). Now guarded: a unit 3000 below its ground goes back where it was first seen, with a log line of its last frames ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).
 * ~~**A dog's pin can't kill the non-owner player.** On the owner's PC the dog lets the other player's puppet go after ~1.8 s; in single player (and on the owner's own player) a pin that isn't struggled out of kills at any HP ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).~~ (fixed: the owner reads the other player's real struggles, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026))
@@ -4286,14 +4342,14 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * A puppet's death copied in routine 2 sub 3 lies down only 1.5 s later ([M14](#bug-2-the-last-zombie-in-tr06-froze-on-the-guest-no-movie-8)).
   * A corpse could drift 60–90 units, seen once. M14's settle rule may cover it; not measured again ([M13](#m13-robustness-under-a-bad-network-partly-done)).
   * The Queen Leech's spit picks its own spread for globs 3 and 4 on each PC ([M12](#the-queen-leech-idle-motions-and-the-spit-7dd83e1)).
-  * The guest's timer reads ~1 frame above the host's ([M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
+  * ~~The guest's timer reads ~1 frame above the host's ([M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).~~ (fixed: −0.2 frames measured, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
   * The menu items aren't greyed out while linked, and the sound goes on during the join freeze ([Known limits](Co-op-Steam-Invites#known-limits)).
   * ~~Enemy attack effects (claws, bites, whips, the Tyrant's and the Queen Leech's) show on the enemy's owner only: a puppet doesn't run the attack routines that spawn them.~~ (fixed, `1aade22`) ~~Zombie vomit (not checked).~~ (checked: on both PCs, its hit once, [Open items day, enemies 5](#marcuss-leeches-the-centurions-rebecca-the-last-effects-and-grabs-branch-t3coop-enemies-5)) ~~Queen Leech 2's pleat~~ (fixed, `84d6197`). ~~A burning zombie's death leaves no blood pool on the non-owner~~ (not reproduced: the pool spawned on both). The lit molotov while the other player aims (open: the puppet's bottle has no effect provider, the inventory's preload is missing on that PC; cause in [Open items day, enemies 5](#marcuss-leeches-the-centurions-rebecca-the-last-effects-and-grabs-branch-t3coop-enemies-5)), ~~zombie head bursts and the Centurion's damage effect show on one PC only~~ (fixed, `1aade22`) ([combat effects](#combat-effects-the-other-players-shots-the-owners-blood-death-effects-sounds-branch-t3coop-effects), [Open items day, enemies](#enemies-attack-effects-on-both-pcs-the-infected-bats-bats-takeover-targets-grabs-rechecked-branch-t3coop-enemies-4)).
 * **Minor, seen once or harmless:**
-  * One sh00 resync right after the pl0f respawn ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).
-  * An Action trigger's replayed rest runs flag and camera ops on the non-owner ([M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)).
+  * ~~One sh00 resync right after the pl0f respawn ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).~~ (fixed: the puppet's arrange node moves into its room before `SubDelete`, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
+  * ~~An Action trigger's replayed rest runs flag and camera ops on the non-owner ([M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)).~~ (harmless, analyzed: [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
   * ~~`kPreEventOps` has no `BgSeContinue` ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).~~ (fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
-  * A type 6 trigger restarted after an unrelated cutscene of more than 1 s is sent as a new run ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
+  * ~~A type 6 trigger restarted after an unrelated cutscene of more than 1 s is sent as a new run ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).~~ (fixed: the dedupe window holds outside the Main phase, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
   * ~~The other player's bag messages apply while the inventory shows it ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).~~ (checked: still so, and harmless: the bags end equal, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
 * **Design limits:**
   * ~~If the host never reaches a choice, the guest waits 120 s and then answers itself ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).~~ (fixed: 10 s once the other player is out of the room, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
@@ -4321,6 +4377,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * **Harness-only states** (not reachable in play):
   * tr0f T6 with flag 98 set by hand before Demo 2 crashed both games ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable)).
   * tr06 T9–T11 with flag 73 set but T8 never run requested a game over ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
+  * A debug warp into pl0f entry 0 with a Billy unit present: pl0f T4 respawns a second Billy and the host asserts at `cPlayerThink.cpp:1022` (entry 0 is reached in play only after `SubDelete`; `Warp` sets flag 258 first, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust)).
   * The guest's own arrange node after the bot's `WarpRoom` ([Resync or join during a grab](#resync-or-join-during-a-grab)).
   * The cable car re-armed by hand (flag 217 cleared, the arrange kept): the guest crashed at `0x4B16EC` ([Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)).
   * ~~A warp from pl18 into pl18 during the fight crashed the host at `0x4C13AE`; a bot warp of the host's Billy from ch14 to tr07 (variant tr1f) asserted at `0x618C94` ([Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)).~~ (neither seen again, [Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026))
