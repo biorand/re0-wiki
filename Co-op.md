@@ -5148,6 +5148,53 @@ Before the working ST3 recipe, three tries failed (about 90 s each). Dropping B'
 * **`S2.split3` fails on `coop` as it is** (not this branch): `Route-Split3` doesn't close the host's item screen after Demo 29 for ~50 s. Harness, see Tested.
 * The ST3 orphan finishes its demo without the rest of the trigger. If the rest had set flags, the next session's record or flag sync brings them, as for any drop mid-event.
 
+#### The tr06 T8 re-run after Movie 2: one long frame expired the trigger dedupe window (branch `t3/coop-t8-rerun`)
+
+The full regression on `f1c57e3` failed `S1.warp-trigger` with "T8 run 2, replayed 2" (1 expected); it passed alone. Branch `t3/coop-t8-rerun` on `coop` `fa8dd31` (protocol 26; **no protocol change**), commits `a8587c8` (fix, unit test), `a0d3380` (`S1.trigger-stall`), `54b9a9c` (`S1.solo-skip`'s check). Jan 28 2025 build, test pair `F:\re0-coop\p4`, 127.0.0.1:27380.
+
+##### Cause
+
+**Not a regression of today's merges, and harmless here.** The trigger dedupe window (`TriggerAuthority`, 1 s) ran on the wall clock. A type 6 trigger whose camera cut is active is started by the game every frame (tr06 T8 exits at once on flag 73, see [Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)); its record is renewed on each start, so the streak goes out once. One **long frame** expired the record in that frame's `Update` (`StorySync::Update` → `Prune`, before the glue's `HoldWindow` / `KeepRunning`, which only renew), and the next start was sent as a new run of this PC. The other PC replayed it (it exits on flag 73 there too). Two kinds of long frame were seen:
+
+* the game thread stalled under the load of several pairs on the machine: `health:` lines report frames of 1.4–2.8 s (`max 1755 ms`, `2239`, `2802`); each of p5's three re-runs (B, 840.1 / 849.0 / 854.1) follows a 1.4–2 s gap in B's game thread. tr0b T10 (type 14) was sent twice the same way just before (`S1.solo-skip`'s room);
+* Movie 2 played to its end (the bot's skip not served): neither PC ran a late frame for 37 s, and the PC that ran T8 itself lost its own record (`KeepRunning` doesn't re-add one).
+
+None of the merges since `34457cf` (ST2 watch, restart markers, label, SMG wear, review fixes B) touches the window or the decision, and their log lines are absent around the re-runs; `b02df60` (`HoldWindow`) is in `34457cf` already. The case passes or fails with the load: on `fa8dd31` alone it failed 2 of 3 runs here.
+
+**Single player:** T8 starts every frame on camera cut 0 and ends at `ResFlag 73`; nothing repeats. A re-run in co-op (and its replay) does the same.
+
+##### Fixed
+
+* **The window counts frames, not wall time** (`a8587c8`). `TriggerAuthority` keeps its own clock: wall time, but one frame (the time between two calls) counts at most `maxFrameMs` (200 ms). A stall or a movie without late frames is one frame. A condition false for a whole window of normal frames still ends the streak. `TriggerStats.stalls` counts the capped frames. Unit test `TestTriggerWindowStall` (stalls of 1.4 s and 2.1 s, own run and replayed); the old tests that stood for a second without the trigger with one jump now run its frames (`RunFrames`).
+* **`S1.solo-skip`** (`54b9a9c`, harness) checks the vote to the Demo's end in the voter's log (`SkipToEnd`, game time; 0.78 s). `EndAfterVote` (still shown) also waits out tr0b's reload after Demo 4, 1.6–2 s under load: the 3.03 / 3.45 s failures had the skip itself at 1.1 s.
+
+##### Tested
+
+| Case | Build | Result |
+|---|---|---|
+| `S1.warp-trigger` alone, 3 runs | `fa8dd31` | 2 fail ("T8 run 2"; one a stall after the replay, one Movie 2 played 37 s), 1 pass |
+| `S1.trigger-stall` (new: each PC's process frozen 1.5 s, `NtSuspendProcess`, while T8 restarts on camera cut 0, flag 73 set) | `fa8dd31` | fail: 5 new runs of T8 sent |
+| `S1.warp-trigger` + `S1.trigger-stall`, 3 runs | fix | 6 of 6 pass ("T8 run 1"; `Runs=0`) |
+| S1 sequence `door-together` … `object-action` (8 cases, solo-skip before warp-trigger), 2 runs | fix | 15 of 16 pass; `solo-skip` failed once on `EndAfterVote` 3.03 (the reload; see Fixed) |
+| `S1.solo-skip` (new check), `warp-trigger`, `trigger-stall` | fix | 3 of 3 pass (`SkipToEnd` 0.78, `EndAfterVote` 1.64) |
+| build (0 warnings), `ctest` | fix | 20 of 20 pass |
+
+Seen in passing: while B's process was frozen, A (not frozen) also started T8 as a new run at the same moment on the old build. Its game thread seems to stall with the other instance's freeze on this machine (not looked into).
+
+##### Cycle times
+
+| Step | Time |
+|---|---|
+| build after a change; unit tests (20) | 8–86 s; 21–27 s |
+| `S1.warp-trigger` alone (join included) | 144–186 s (case 29–87 s) |
+| `S1.trigger-stall` (case) | 14–25 s |
+| S1 sequence, 8 cases | 389–394 s |
+
+##### Still open
+
+* Why the bot's skip isn't served while Movie 2 plays on some runs (no late frame for 37 s on both PCs).
+* Whether freezing one instance stalls the other's game thread (shared machine).
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -5166,6 +5213,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Bugs and limits seen in game
 
+* ~~**A type 6 trigger sent again after a long frame** (`S1.warp-trigger` "T8 run 2": tr06 T8 after Movie 2, tr0b T10; harmless, the scripts exit on their flag). The 1 s dedupe window ran on the wall clock; a game-thread stall of 1.4–2.8 s or a movie without late frames expired it.~~ (fixed: one frame counts at most 200 ms, `a8587c8`, [Open items day, T8 re-run](#the-tr06-t8-re-run-after-movie-2-one-long-frame-expired-the-trigger-dedupe-window-branch-t3coop-t8-rerun))
 * ~~**A session made anew on one PC on the same connection** (the guest's Quit to title and rejoin; an F5 Resync restarts the guest's story). The host kept its receive seqs for the old one and dropped the new guest's first trigger runs, split directives, timer ops (a lost `TimeAttackEnd` ran the host's timer out), hits and shots as duplicates, and the desync check stopped for the rest of the connection (code review S1, ST1, ES-1).~~ (fixed: a Restart marker on each stream, protocol 26, [restart markers](#restart-markers-a-session-made-anew-on-one-pc-on-the-same-connection-branch-t3coop-restart-markers))
 * ~~**Code review, 16 Dec 2026** (E2, ST2, ST3, S2, S6, NET-07, NET-09): the F5 menu's test rows in any session, the host's barrier stuck in Playing after an event skip or a stopped thread, a direct playback that restarted its trigger after a drop, a guest's ask lost to a busy save manager, the death reload refused (or aimed at the spare slot) after a hand-back, a join hold without a record, a late leave taking a new join out of the lobby.~~ (fixed, [review fixes A](#review-fixes-a-the-f5-test-rows-a-barrier-stuck-in-playing-a-direct-playback-after-the-drop-the-asked-record-the-death-after-a-hand-back-the-join-hold-and-a-late-leave-branch-t3coop-review-fixes-a)). Left: a guest that asked from its **title** still waits there after the host's 10 s give-up (same).
 * ~~**The guest's partner AI asserted at a resync while spectating** (`cPlayerSubThink.cpp:1867 target != nullptr`, `subThinkEscape` with no enemy target), once, with split 5's cage flags set by hand in tr1f with its enemies ([Swap and spectating label](#swap-and-spectating-label-16-dec-2026)).~~ (fixed: the spectator's parked unit runs no AI, and an AI escape or fight with no target restarts, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust)). `cPlayerThink.cpp:1022` after pl0f T4 is a harness-only state (below).
