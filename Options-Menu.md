@@ -69,7 +69,6 @@ The loader's own settings ([#138](https://github.com/biorand/re0/issues/138), [#
 | Door skip | `DoorSkip` | [[Door Skip]] |
 | Skip intro video | `SkipIntro` | [[Title Screen]] |
 | Disable demos | `DisableDemos` | [[Title Screen]] |
-| Follow default audio device | `FollowAudioDevice` (on by default) | [[Audio]] |
 
 Each setting has an `available` check (its hooks are in); the page shows only those, in this order, and the entry is only added when there is at least one.
 
@@ -127,4 +126,4 @@ Checked with the loader (`staging`, 15 Dec 2026) from the title: Video → resol
 
 From the title and in game: the entry, its help line, the page with its title, Door skip changed with left/right and kept by Confirm or Cancel, the setting read back after a restart, and the real Video page (labels, values, help, title) unchanged afterwards.
 
-15 Dec 2026 (bot-driven, from the title): the fourth row, Follow default audio device, flipped with Left and Confirm: `options: FollowAudioDevice=OFF`, `options: saved to [ENHANCED] in ...\config.ini`; the key was still there after the game closed, and the next start read it (`options: FollowAudioDevice=OFF`). Turned back On the same way.
+15 Dec 2026: a fourth row, Follow default audio device, was tested and then removed on 16 Dec 2026 (the sound always follows the default device, see [[Audio]]).

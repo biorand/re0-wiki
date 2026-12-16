@@ -1,6 +1,6 @@
 # Audio
 
-How the game opens its sound output, and the loader's **Follow default audio device** setting (Options → Enhanced, see [[Options Menu#enhanced-settings-the-loader]]): the game's sound moves to the device Windows uses as its default output when that changes. Jan 28 2025 `re0hd.exe` (image base `0x400000`). Static analysis of the decrypted `.text` (dumped from a running game) with capstone, then checked in game. December 2026.
+How the game opens its sound output, and how the loader makes it follow Windows' default output (always on; there is no setting since 16 Dec 2026): the game's sound moves to the device Windows uses as its default output when that changes. Jan 28 2025 `re0hd.exe` (image base `0x400000`). Static analysis of the decrypted `.text` (dumped from a running game) with capstone, then checked in game. December 2026.
 
 ## How the game opens its sound output
 
@@ -15,9 +15,9 @@ So the output is fixed to XAudio2 device 0 (the default device when the game sta
 
 In game the engine mixes its sound itself: `GetPerformanceData` showed **one** active source voice in a room (`tr07`, `tr05`) and none on the title menu.
 
-## The setting (`audio.cpp`)
+## Following the default output (`audio.cpp`)
 
-`[ENHANCED] FollowAudioDevice=ON|OFF` in `config.ini`, **on by default** (a missing key is on). It is read when the game starts its sound: with it off at start the loader doesn't touch XAudio2 at all; turned off while playing it stops following at once; turned on while playing it applies from the next start (the help line says only "Play the sound on the Windows default output device, also after it changes."). The row is always shown, so it can be turned on again.
+Always on (Ted, 16 Dec 2026: this is how the game should behave, not a choice). The first build had an Options → Enhanced row, `[ENHANCED] FollowAudioDevice`; it was removed before release, and a key left in `config.ini` by that build is ignored.
 
 The loader gives the game a submix voice of its own where the game expects its mastering voice:
 
@@ -29,7 +29,7 @@ the game's voices ──> "mastering" submix voice (ours, stage 0x7FFFFFFF, the 
 * **`CreateMasteringVoice`**: the real mastering voice goes on the XAudio2 device whose `DeviceID` is Windows' default render endpoint (`IMMDeviceEnumerator::GetDefaultAudioEndpoint(eRender, eConsole)`, ids compared without case), else the device XAudio2 marks as console default, else device 0. Then our submix voice with the real voice's channels and rate, sending to it, with the game's effect chain. The game gets the submix voice. If any step fails the game's own call runs unchanged.
 * **A send list of `NULL`** means "the mastering voice" in XAudio2. `CreateSourceVoice`, `CreateSubmixVoice` and `SetOutputVoices` replace it with our submix voice. The game's own explicit sends to "the mastering voice" already name it.
 * **The game's `DestroyVoice` on its mastering voice** destroys ours and the real one. The engine's last `Release` forgets both.
-* **Following.** A thread of ours registers an `IMMNotificationClient`. `OnDefaultDeviceChanged(eRender, eConsole)`, `OnDeviceStateChanged` / `OnDeviceRemoved` of the bound device, and our own `IXAudio2EngineCallback::OnCriticalError` wake it. After 150 ms (Windows reports a change once per role) it decides (`audio_logic.h`: `Decide`, `PickDevice`, unit-tested in `test/audio_logic_test.cpp`), and if needed: detaches our submix voice (`SetOutputVoices` with no sends: XAudio2 doesn't destroy a voice others still send to), destroys the real mastering voice, makes a new one on the new device (device 0 if that fails), points our submix voice at it, and after a critical error calls `StartEngine`. The game's voices, buffers and streams are not touched, so what plays keeps playing; the switch takes about 0.3 s. A failure is retried every 2 s. A critical error and a test rebuild even with the setting off; a default change or a lost device only with it on.
+* **Following.** A thread of ours registers an `IMMNotificationClient`. `OnDefaultDeviceChanged(eRender, eConsole)`, `OnDeviceStateChanged` / `OnDeviceRemoved` of the bound device, and our own `IXAudio2EngineCallback::OnCriticalError` wake it. After 150 ms (Windows reports a change once per role) it decides (`audio_logic.h`: `Decide`, `PickDevice`, unit-tested in `test/audio_logic_test.cpp`), and if needed: detaches our submix voice (`SetOutputVoices` with no sends: XAudio2 doesn't destroy a voice others still send to), destroys the real mastering voice, makes a new one on the new device (device 0 if that fails), points our submix voice at it, and, if XAudio2 stopped with a critical error since the last good rebind, calls `StartEngine`. The game's voices, buffers and streams are not touched, so what plays keeps playing; the switch takes about 0.3 s. A failed try (no device, the mastering voice refused, or our submix voice not connected to it) is undone and retried after 2 s, doubling up to a minute; a device change wakes it at once; the log has the first failure in a row and every 30th. A critical error and a test rebuild even on the same device.
 * **Log** (`enhanced.log`): `audio: the game plays on device 0 of 1, Speakers / Headphones (Realtek Audio) (8 channels, 48000 Hz; asked for device 0); it follows Windows' default output`, `audio: Windows' default output is now <id>`, `audio: output moved to device N, <name> (default device changed | device removed | XAudio2 critical error | test)`, `audio: the game closed its output`, `audio: the game released its XAudio2 engine`.
 
 ### Testing (bot)
@@ -42,11 +42,11 @@ The test PC has **one** active render endpoint (Realtek Speakers / Headphones; t
 
 | Test | Result |
 |---|---|
-| Start with the setting on | `CoCreateInstance hook: ok`, `XAudio2 2.7 engine hooks: ok`, bound to device 0 of 1 at 1.7 s |
+| Start | `CoCreateInstance hook: ok`, `XAudio2 2.7 engine hooks: ok`, bound to device 0 of 1 at 1.7 s |
 | `AudioTest 1` (rebuild on the default device) at boot, on the title menu and in `tr07` | `output moved to device 0 ... (test)` in 0.31–0.33 s; in `tr07` the game's source voice kept playing (`src 1/1` before and after, `cyc y` after) |
 | `AudioTest 2 0` | the same on an explicit device index |
-| Options → Enhanced → Follow default audio device Off, confirm | `[ENHANCED] FollowAudioDevice=OFF` written; the next start logged `Follow default audio device is off` and `AudioTest` reported `off` |
-| Back to On | `FollowAudioDevice=ON`; after a restart bound again |
 | Closing the game | `the game closed its output`, `the game released its XAudio2 engine`, clean exit |
+
+16 Dec 2026, on the co-op test PC (6 endpoints), after the review fixes: `AudioTest 1` moved the output to device 0 (Speakers) and `AudioTest 2 5` to device 5 (Headphones), 0 failures, in a room with sound playing.
 
 Not checked: a real change of Windows' default output (needs a second endpoint: headphones, HDMI audio, or a virtual cable), device removal and the critical-error path.
