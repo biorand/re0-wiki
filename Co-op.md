@@ -4101,6 +4101,101 @@ The loader's three pause-menu and game-over features from `staging` ([[Pause Men
 * Other splits' game overs (only split 9, the cable car, was run); they use the same Load Game path as Splits night 2's Continue.
 * The pad's Start and the keyboard's Alt weren't pressed (the bot's keys are DirectInput keyboard keys; Alt is the game's own path, unchanged).
 
+#### Follow-ups: one player at the item box, the blank-mirror guard, the puppet's motion speed, pushed crates (branch `t3/coop-followups`)
+
+Branch `t3/coop-followups` (on `coop` `a4d76a7`, head `83285a4`). Jan 28 2025 build, test pair `F:\re0-coop\p4` (A host Rebecca, B guest Billy), 127.0.0.1:27380. **Protocol 23**: `BoxItems` kinds 3–6 and `seq`, and `ObjectState.flags` `kObjectPushed`. Commits:
+
+* `fd52208` logs the puppet's resyncs.
+* `cea9f05` adds the item box lock, the save guard and the options read.
+* `574b66c` adds the lock's note and the guest's box request at a join.
+* `8d8d490` adds `CoopTest 47`.
+* `166fa26` plays the puppet's motion at the other player's speed.
+* `83285a4` adds the pushed crates.
+
+These close four items from [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2): the item box double take, `resyncs 95`, the blank mirror, and the push block.
+
+**How it was tested.** Everything was driven by memory, bot actions and `tools/coop-test.ps1`: warps, teleports and log waits. Nothing waited on a cutscene, and no case used a screenshot or the window focus. The harness has new helpers in its "Follow-ups (16 Dec 2026)" section:
+
+* For the item box: `Box-Lock`, `Test-BoxLock`, `Box-PutBack`, `BoxSlotOf` and `BagSlotOf`.
+* For the saves: `TwSave` and `FileHash`.
+* For the crates: `CratePos`, `Start-Push`, `PushKey`, `Test-Push`, `Test-PushRoomReturn` and `Test-PushAll`.
+
+Two bot test actions are new:
+
+* **`CoopTest 46`** opens the item box as a box save point does, taking the lock first.
+* **`CoopTest 47`** runs op 1, a whole-file write as the title's "Create save data?" does. It runs only with `save_file=`.
+
+The save tests used local files (`save_file=`), never the shared `data0.bin`.
+
+##### Fixes
+
+* **The item box is one player's at a time** (`cea9f05`, `574b66c`).
+  * **The cause of the double take:** each PC's box opened on its own copy. Two players taking the same item each found it there. The second removal was logged as `not in the box here (both took them)`, and the item ended up in both bags.
+  * **The lock** (`BoxLock` in `box_sync.h`, unit-tested in `TestBoxLock`). The host owns it. A guest's open asks for it (`LockRequest`) and waits for `LockGrant` or `LockBusy`. The host's own open is refused while the guest holds the lock.
+  * **Where it is checked.** A typewriter's "Use" choice checks it in `Hook_TypewriterChoice`; a refused choice acts as No, with the note "The other player is using the item box.". A box save point checks it in the `save_point` op, which is held until the answer arrives.
+  * **Releasing it.** The lock is released when the box closes, when the typewriter choice is something else, or when the save point op ends. A holder that sends no heartbeat for 1.5 s while its box is closed loses it. After 3 s with no answer, the guest gives up and the box isn't opened.
+  * **Changes go across at once.** While the box is open, each change is sent straight away (a `Change` from the open view), not only at the close.
+  * **A guest that joins asks for the host's box once it is live.** Before, the host's `Full` could arrive before the guest's record load emptied the box, and the box stayed empty after a rejoin.
+* **A whole-file save write from a game that never read the file is refused** (`cea9f05`, `save_guard.h`, unit-tested in `TestSaveGuard`).
+  * **When a write is refused.** `Hook_SaveWrite` refuses a write of `data0.bin` unless this process has read it (an op 5 / 6 read that fills the mirror) or the file really doesn't exist (`FileExists`). A refused write is logged as `itembox: save guard: a write of data0.bin … REFUSED`, and the op fails with result 9.
+  * **Writes that still work.** A create with no file still goes ahead (`written without a read: there is no file yet (op 1)`). A write that succeeds counts as a read.
+  * The title's boot read is op 5 (checked in game).
+* **The options save reads the file first** (`cea9f05`).
+  * **Before:** a guest that joined before its title read an existing `data0.bin` got "Failed to save" (result 5, the game's owner check on a blank header).
+  * **Now:** when this process hasn't read the file and the file exists, the options save (op 3, slot `0x15`) first runs `cSaveManager::execLoad` (`0x612E30`, our name) as op 5, type `0x16`. That is the header read the typewriter does. The save goes on when the read is done (`read first (op 5 type 0x16) … the save goes on`).
+* **The puppet plays the other player's motion at its speed** (`166fa26`).
+  * **The cause of `resyncs 95`.** The puppet's motion control speed stayed at 1 (layer speed 2.0, the scale at `0xCBA414`). The real player plays its idle `0x020C` at 0.667, so the puppet ran 3× too fast, and the animation resync pulled it back 4–5 times a second. The resync also didn't know the loop start (`+0x4F8`: `0x020C` loops 90..200), so a wrap counted as a large error.
+  * **The fix.** `animSetSpeed` now gets the remote layer speed (`PuppetControlSpeed`). When the sent speed doesn't match the frames, as in the valve turn's code-driven frames, the speed is measured from the states (`MeasuredLayerSpeed`). `FrameDistance` wraps at the loop start. The net line shows `speed sets`.
+  * **What is left is harmless:** one correction each time the valve jumps from frame 280 to 100, and a few at `0x0209` changes.
+* **A pushed crate moves on both PCs** (`83285a4`).
+  * **The cause.** The push (`uPlayerBase::mpHeld` `+0x6A00`, `setPushObst` `0x5175C0`) moved the crate on the pusher's PC only. The other PC's crate stayed put, and the room hashes don't cover it.
+  * **The fix.** The pusher's PC sends the crate's state through `ObjectMirror` (flag `kObjectPushed`), once the crate has moved and for 0.5 s after the player lets go. The other PC puts its unit there, in a running menu too.
+  * **Both players pushing** (`PushArbiter`, unit-tested in `TestPushArbiter`). While a player's own push moves the crate, the other player's states for it wait. The host also refuses the guest's states for 1 s after its push ends, then sends its own state again. A both-push therefore ends with one crate on both PCs. A player holding the crate without moving it (blocked) doesn't claim it.
+  * **A player coming back into the room.** A room's load puts the crates back where the room starts them; the game keeps no pushed position, as a warp out and back showed. So when the other player comes into the room, the crates pushed there since this player came in are sent again 1 s later.
+  * pl18's valve is also held through `mpHeld`, and it is skipped.
+
+##### Tested
+
+| Case | Result |
+|---|---|
+| Box lock, A then B 300 ms apart (`CoopTest 46`, a green herb) | only A opened; B got the note; 1 herb in all; bags equal (7.9–10.6 s a case) |
+| … B then A 300 ms / A then B 0 ms / B then A 0 ms | only the first opened (at 0 ms the host's local try wins); 1 herb; pass |
+| Typewriter path (`item_box=typewriter`, tr04), each role | the holder's box opens; the other's "Use" is refused with the note; after the close the other's request is granted in 16 ms (28 s for the sequence) |
+| Disconnect D1: the guest's box open after a take, then end the connection and rejoin | 1 herb, bags equal; both boxes `[32:60]` after the join fix (14 s) |
+| D2: a 3 s cut, a take during the cut, the host's open during the cut | the host refused; 1 herb (12 s) |
+| D3: a 15 s cut (timeout at 10 s), the guest takes, the host opens after the timeout and takes the same herb, rejoin | the herb only in Rebecca's bag, 1 in all, boxes equal (26 s) |
+| Guard G0: no file, the title's "Create save data?" | allowed (`there is no file yet (op 1)`), file made |
+| G2 / G3: the same process saves at a typewriter; a title read, then a typewriter save | written (58 s / 69 s) |
+| G1: a quick-start process (never read), typewriter save | the game's own owner check refused it (result 5); the file was unchanged |
+| G1b: a quick-start process, `CoopTest 47` (op 1 over an existing file) | `REFUSED`, result 9, the file's hash unchanged (22 s) |
+| Options save on a guest that never read its file (`save_file=`, `Setup-Tr07`) | `read first … 62 ms … the save goes on`, result 0. Only 48 bytes differ from the source: 24 in the header (options) and 24 at `0x201808`; the slots are intact |
+| Idle puppet, 21 s | resyncs on B: ~4–5/s → 1–2 in all |
+| pl18 route (`Start-FromSave`, `Route-Split11`, `End-QueenLeech2`, `Turn-Valves`) | host resyncs 95 (menus 2) → 23 after the speed fix → 20 with the measured speed; guest 72 → 22 |
+| Push, A pushes / B pushes, the other watching (sh0f, warp 51, crate 112/3, both directions) | the crate moved on both PCs, equal (6.3–6.8 s a case) |
+| Push with the other player in the inventory, each role | equal; the menu was running (10.1–11.7 s) |
+| Both push from opposite sides, each role | neither crate moves (each player blocks the other's push, as in the game); equal |
+| Both push the same way side by side, each role and direction (4 cases) | equal on both PCs; one run showed the host's resend (`both players pushed object 112/3: the host's crate … goes to the guest again`) |
+| A crate pushed while the other player is in tr21; that player comes back, each role | `1 pushed crate(s) sent again`; equal to the pusher's (before the fix: 496, the room's start) (28.6–31.2 s) |
+| Smoke after the rebase onto `a4d76a7` | box lock, 2 push cases: pass |
+
+##### Cycle times
+
+| Cycle | Change | Time |
+|---|---|---|
+| deploy + tr07 pair + join | `Deploy`, `Setup-Tr07`, `Join-Fast2` | 46–64 s |
+| box lock case | the inventory's trade by keys → `CoopTest 46` + log reads | 7.9–10.6 s |
+| blank-mirror case | the title's create, a typewriter save (`TwSave`) → `CoopTest 47` | 58–69 s → 22 s |
+| push case | Tp + hold (17 s a case; the key probe, `Key-Toward`, ran in each process and gave wrong keys at walls) → `PushKey` cached or given (`S` -x, `D` +x for both) | 17 s → 6.3–11 s; the 14-case `Test-PushAll` in 152 s |
+| pl18 resync run | | 187–189 s (the valves alone ~105 s) |
+| build / ctest | | 5–87 s / 20–28 s |
+
+##### Still open
+
+* **Box mode's item box** (`item_box=box`) in co-op wasn't tried. Its save point goes through the same lock (`Hook_SavePoint`), but no box save point was placed in a test room.
+* Only sh0f's crate was pushed. Crate puzzles whose flags depend on where the crate ends up weren't tried, nor a crate on a lift (sh09's sits on the lift at y 1000).
+* With the players on opposite sides, neither push moves the crate. The game checks a push against other characters (`__pushObstCheck_OtherObst`), and each player stands in the other's way. This is as in the game, not a co-op bug.
+* The pushed position isn't kept when both players leave the room. The game doesn't keep it either.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -4130,7 +4225,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * ~~**The guest's pickup of its own fresh drop is sometimes refused** (2 of ~12 at 150 ms): the item ends in neither bag~~ (not reproduced; three ways to lose an item closed, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
 * ~~A dropped item's node position differs in its lowest byte between the PCs (one resync each)~~ (the yaw, one ulp; hashed with a tolerance, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
 * ~~**The host freezes during a mid-game join** (~3.5 s, the guest's load; a reconnect after a drop 2.5–5 s, [Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)) ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption), [Co-op Steam Invites, Known limits](Co-op-Steam-Invites#known-limits)).~~ (fixed: the host plays on; the guest settles ~0.4 s, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
-* **The guest can't save its options.** The write would replace the whole shared save file ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)). ~~The guest can't save its game either, by design ([M9](#saving-in-co-op)).~~ (both players save at a typewriter, each to its own file, [session fixes](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session))
+* **The guest can't save its options.** The write would replace the whole shared save file ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)). ~~The guest can't save its game either, by design ([M9](#saving-in-co-op)).~~ (both players save at a typewriter, each to its own file, [session fixes](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)) (The options save of a game that never read the file now reads it first, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups)).
 * **Cosmetic:**
   * A puppet's death copied in routine 2 sub 3 lies down only 1.5 s later ([M14](#bug-2-the-last-zombie-in-tr06-froze-on-the-guest-no-movie-8)).
   * A corpse could drift 60–90 units, seen once. M14's settle rule may cover it; not measured again ([M13](#m13-robustness-under-a-bad-network-partly-done)).
@@ -4165,7 +4260,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * ~~**Room objects moved by the other player's action** stay where they were on this PC until it comes back into the room: the Action triggers with an `obj_move` animation (ch04 T9's bust, pl01 T6, pl0b T3/T4/T6, pl0c T4/T5, pl13 T4, bt02 T6), by audit only. Seven variant flags (88, 129, 192, 242, 247, 253, 282) have a writer without `CheckBgChange` and don't swap the other player's room live ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).~~ (fixed: the presser's PC sends the objects' states, `85d7b8f`; a lift carries the other player, `03d9be8`, `17c2fdc`; flag 129 swaps live, `293ee94`, the other six need no live swap; [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world))
   * Door skip `always` before the join: a 15 ms fade-out at the train doors on the host (not co-op) ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).
   * ~~A player's character in a running map moved 24–32 units twice while the other player took an item (its controls were the no-input pad; not reproduced in 3 traced runs, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)).~~ (cause found: the harness's 40-unit step put the taker's puppet inside the contact, and the players' push-out moved the map player; the step now goes away from it, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
-  * **The shared `data0.bin`'s system data** (options, `sGameInfo`'s records) is the test game's since 16 Dec 2026 00:23: a guest's typewriter save from a game that never read the file wrote it (the owner was repaired at 00:28; slots 1–14 unchanged). The original wasn't kept. The write that did it is gone ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)); any whole-file write from a game whose system data was never read from the file can do the same.
+  * **The shared `data0.bin`'s system data** (options, `sGameInfo`'s records) is the test game's since 16 Dec 2026 00:23: a guest's typewriter save from a game that never read the file wrote it (the owner was repaired at 00:28; slots 1–14 unchanged). The original wasn't kept. The write that did it is gone ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)); any whole-file write from a game whose system data was never read from the file can do the same. Since then a whole-file write from a game that never read the file is refused (the blank-mirror guard, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups)).
   * ~~A re-form at a story split (split 1, before Billy joins), a guest invited while its own save screen reads or writes, and the join back-out over Steam weren't tried ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)).~~ (all tried; split 3's forced re-form fixed, the reload at a busy title fixed, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
 * **Harness-only states** (not reachable in play):
   * tr0f T6 with flag 98 set by hand before Demo 2 crashed both games ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable)).
@@ -4175,8 +4270,10 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * ~~A warp from pl18 into pl18 during the fight crashed the host at `0x4C13AE`; a bot warp of the host's Billy from ch14 to tr07 (variant tr1f) asserted at `0x618C94` ([Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)).~~ (neither seen again, [Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026))
   * The bot's warp from sh04 to sh16 with both players held by sh04's leeches crashed both games at `0x4B0755` (`uEnemy43::onInit`: `sGameChara::create` returned null, the unit budget full; [cutscenes](#cutscenes-and-events-billy-before-the-join-a-cutscene-one-player-watches-enemies-that-come-in-after-an-event-branch-t3coop-cutscenes)).
   * The host's warp out of pl18 and back mid-fight passed `EventProcWait 23` once (Demo 124 at leech HP 500); pl18 has no doors ([Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026)).
-* **Item box: both players take the same item at once** (both boxes open), and it ends up in both bags (logged as `not in the box here (both took them)`). A lock (one player at the box at a time) would prevent it ([menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).
-* A guest that joined before its title read an existing `data0.bin` gets "Failed to save" (result 5, the game's owner check) from the options save ([menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).
+* ~~**Item box: both players take the same item at once** (both boxes open), and it ends up in both bags (logged as `not in the box here (both took them)`). A lock (one player at the box at a time) would prevent it ([menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).~~ (fixed: the item box is one player's at a time, a lock the host owns; tested in both roles and orders, at 0 ms, and with disconnects, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
+* ~~A guest that joined before its title read an existing `data0.bin` gets "Failed to save" (result 5, the game's owner check) from the options save ([menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).~~ (fixed: the options save reads the file first, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
+* ~~The host's net line showed `resyncs 95` in the pl18 runs~~ (the puppet played the idle 3× too fast: its motion speed is now the other player's; host 95 → 20, guest 72 → 22, the rest single corrections such as the valve's frame jump, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
+* ~~**A pushed crate moved on the pusher's PC only**~~ (fixed: its state goes to the other PC, both-pushes end with the host's crate, and a player coming into the room gets the crates pushed there, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
 
 ### Not tried in game
 
@@ -4185,7 +4282,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * **Combat effects:** the spider's, Stinger's, Plague Crawler's, leeches' and Marcus's hit effects on the other PC (unit-tested, zombies only in game); explosions on enemies; why Emily's PC logged 0 played shots of Ted's in the 15 Dec 2026 session ([combat effects](#combat-effects-the-other-players-shots-the-owners-blood-death-effects-sounds-branch-t3coop-effects)).
 * **Menus:**
   * ~~The gamepad's pause menu in co-op, which the pause rule doesn't cover ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable), [M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). Partly tried: a player's pause menu stops a spectator's view and the partner puppet holds its pose, and a spectator's Start opens and closes it. With both playing it still stops only that PC ([spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).~~ (done: it follows the menu rule, also opened by a focus loss over an inventory or map, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1))
-  * In a running menu: ~~the typewriter~~, a push block, ~~the files and options screens, the item box, using ammo, combine to the end, the F5 debug menu~~ ([menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1); tried in [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2): all ran, and the item box got a sync. The push block wasn't tried).
+  * In a running menu: ~~the typewriter~~, ~~a push block~~ (tried and fixed, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups)), ~~the files and options screens, the item box, using ammo, combine to the end, the F5 debug menu~~ ([menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1); tried in [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2): all ran, and the item box got a sync. The push block wasn't tried).
   * With a spectator: an examine message other than the typewriter, and the loader's item box ([spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).
   * ~~The guest's death in a menu from a real bite ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).~~ (done, and the other player's game over in each menu, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)) ~~A spectating guest in a menu.~~ (tried: it showed the other player's bag and couldn't be closed; fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
 * **Network robustness** ([M13, Not done](#not-done)):
@@ -4206,7 +4303,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * ~~A snapshot with the partner in another room ([question 5](#open-questions-need-the-game)).~~ (tried: it was broken; fixed in [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026)). ~~Still not tried: the host's save made apart (no free slot could be confirmed).~~ (tried and fixed, [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026))
 * **Items and saves:**
   * ~~Picking up a dropped item, real drops, and killed enemies in a hand-off `RoomNodes`.~~ (done, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ~~After a join, the guest's HP comes from its own save ([M2](#m2-shared-state)).~~ (no longer: a join from the guest's own game gave the host's HP, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
-  * Box mode's item box in co-op ([M9](#saving-in-co-op)).
+  * Box mode's item box in co-op ([M9](#saving-in-co-op)). Its save point goes through the item box lock, but no box point was placed in a test room ([follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups)).
   * ~~A guest PC without `data0.bin` ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)).~~ (fixed: its typewriter and options saves make a new file first, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
   * Loading the host's clear save back, ~~and a unit test for the save guard~~ ([M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks)) (the unit test is in; the clear save wasn't written, because the test slot holds a save, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).
 * **Steam.** The two-account test worked (the user, 14 Dec 2026), but its details weren't recorded, so these stay open:
