@@ -147,6 +147,8 @@ So the host never freezes during a movie (its join record is only sent on playab
 
 `openYesNo(0x11, id, defaultNo = 1, 0, 1)`: *Leave your game and join <host>? Progress since your last save will be lost.* While it is open the game is frozen (room phase 1 only). **No**: unfreezes, member state `declined`, the host gets *<name> didn't join*. **Yes**: `SyncGoToTitle`, then the record load and the join freeze as above. Both seen with bot CoopTest 10.
 
+**The title's save step** (16 Dec 2026). The record load waits while the title is in a save step (states 0xF, 0x13 *Loading content*, 0x14, 0x17) or the save manager runs an op, and closes a box that the title or a save screen left open before the area changes; `SyncGoToTitle` also waits for an idle save manager. Before, a record that came in during state 0x14 (the read done, the box's minimum time not) left *Loading content* open in the game for good. After 45 s of waiting the guest backs out: `coop: join: backed out: ...`, the network stops, *Couldn't join <host>.*, and the host's join hold ends when the guest leaves. Details: [Co-op, session fixes](Co-op#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session).
+
 A second invite while connected: *You are already in a co-op game.*, the session isn't touched (seen).
 
 ### The boxes and their text
@@ -260,7 +262,7 @@ The network stops and *<name> left the game.* shows. Once this PC's co-op code h
 
 The guest leaves the host's lobby and reopens its own private lobby; the host's lobby takes the next guest. Log: `coop: invite: the session as host/guest ended (…): no session again`.
 
-**A guest mid-game becomes a solo player.** The dropped guest plays the host's game on as single-player with its own character: Billy, or Rebecca if Billy isn't in the story yet. The other character is the AI partner, and zapping and saving work as in single-player. The host always plays Rebecca, so a solo Billy player who hosts again is switched to Rebecca, as any host is.
+**A guest mid-game becomes a solo player.** The dropped guest plays the host's game on as single-player with its own character: Billy, or Rebecca if Billy isn't in the story yet. The other character is the AI partner, and zapping and saving work as in single-player. ~~The host always plays Rebecca, so a solo Billy player who hosts again is switched to Rebecca, as any host is.~~ Since protocol 16 (16 Dec 2026) the host keeps the character it controls and the joiner gets the other one (`HelloReply.character`). If the other player left while in another room, this game first reloads itself with the other character in its own room, where it was, as the AI partner (~3 s through the title, the start caption closed): no character turns up in this player's room. Details: [Co-op, session fixes](Co-op#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session).
 
 **Seen**:
 * At the title, the guest's session ended 47 ms after the host closed: its lobby reopened, the idle timer came back (5 → 1), the status cleared and the zap byte went `0x90` → `0x0F`. The roles then swapped without a restart (A joined B).
@@ -363,6 +365,7 @@ Cycle times: launch → O1 → both in tr07 13.6 s; finding 2 runs 45 s each (`S
 ### Known limits
 
 * ~~Once live, the role is fixed until the game restarts~~ (M19: a live invite session ends when the other player is gone; either player can host or join again, at the title or in a game, without a restart). A session from the command line (`--host` / `--join`) keeps its role, as before.
+* A guest whose title or save screen stays busy for 45 s backs out of the join (*Couldn't join*); not tried over Steam.
 * The menu items aren't greyed out.
 * The sound goes on during the freeze (as in the inventory).
 * The knock's Yes/No needs `lobby_invite_only=1` locally; with Steam it needs a private lobby that refuses friends without a lobby invite (not known: the two-account test worked, but whether a knock happened wasn't recorded).
