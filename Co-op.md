@@ -42,7 +42,7 @@ re0hd.exe --join 192.168.0.4:27350          (guest: the host's address; :port is
 1. Start the host (A), then the guest (B). On B, skip the intro (Esc) and leave it on the title screen.
 2. On A, start **New Game** through the menus (or load a save: B always takes the host's state).
 3. B joins by itself: it loads the host's state (it borrows save slot 20 **in memory** and puts it back, and nothing is written to disk), and **spectates** Rebecca until Billy joins the story (tr0f, after Marcus). Then each player plays their own character.
-4. **Cutscenes play on both PCs together.** Esc (or Start/Back on an XInput pad) is a **skip vote**. The skip happens when both players voted, or 5 s after the host voted alone. Outside a cutscene, Esc does nothing for a spectator.
+4. **Cutscenes play on both PCs together.** Esc (or Start on an XInput pad; also Back with the debug menu off) is a **skip vote**. The skip happens when both players voted, or 5 s after the host voted alone. Outside a cutscene, Esc does nothing for a spectator.
 5. A game window keeps running in the background (`background=1`), so both can run on one PC.
 
 **Status line** (bottom left):
@@ -5328,3 +5328,13 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * Never tried: the session-request callbacks (a host without `peer_steamid`), a `--host --steam` / `--join --steam` session from the command line, and languages other than English.
   * M19's leftovers: a disconnect while a caption is held, a guest that refuses a load, a guest already in its own game when the host loads, and the pad's skip buttons on the caption ([Untested](Co-op-Steam-Invites#untested)).
 * **The status box and the freeze** (static questions): does a box drawn in gameplay sit above the HUD, what still advances under the freeze, does the MT lobby helper ever act on callback 333, and is there a disabled look for the title's menu items ([Co-op Steam Invites](Co-op-Steam-Invites#open-questions-need-the-game))?
+
+## Session feedback (16 Dec 2026 evening)
+
+### Debug menu on a controller, full health with Invincible, the time in the log (branch `t3/coop-b2-debug-log`)
+
+* **Log lines have the local time**: `[22:48:46.123     6.109 79624] text` (local time, seconds since the run's start, thread id), so the two players' logs can be lined up. The harness's parsers changed with it. A new parser should strip the prefix with `^\[[^\]]*\]\s*` or read the seconds with `LogSec`. See [[Loader#enhancedlog]].
+* **Select/Back opens the debug menu**, and the whole menu works with an XInput controller. Select was unused in play; it is no longer a second skip-vote button (Start still votes). See [[Debug Menu#controller]].
+* **Turning Invincible on heals fully** with the game's own recovery item code, so Danger, Caution and poison end. See [[Debug Menu#actions]].
+
+Checked in one solo game driven by the bot's injected pad (53 s of game time): open and close with Select, D-pad and stick navigation, values with Right/LB/RB, adding an item to each bag, B back and close, the stick not moving the player while the menu is open and moving them after, a room jump, and 29 HP + poison (Danger) to 150 HP, Fine, no poison on Invincible on. Not tried with a physical controller. `Run-Regression -Quick` passed on the branch.

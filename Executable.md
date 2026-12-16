@@ -546,7 +546,9 @@ Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, ta
 | unit `+0x4A0 + n*0x140` | Motion layer n: `+0x04` u16 packed motion (layer 0: unit `+0x4A4`), `+0x44` interp left (`+0x4E4`), `+0x4C` frame (`+0x4EC`), `+0x54` last frame (`+0x4F4`), `+0x5C` speed (`+0x4FC`) |
 | `0x5286C0` / `0x73E990` | vtable `+0x7C` motion advance / `uModel::updateMotion`; `0x71ACE0` local matrix from `+0x40` pos and `+0x50` quat |
 | `0x50D870` / `0x517250` | `setWeapon(itemId)` (`+0x6950`, loads the weapon model) / `setAimDir` (`+0x6954`), both `ret 4` |
-| `0x50A810` | Condition `+0x68BC`: 0 Fine, 1 Caution, 2 Danger |
+| `0x50A810` | `uPlayerBase::checkCondition()`: the condition for `+0x68BC`, 0 Fine, 1 Caution (life under 100, or poisoned), 2 Danger (life under 40). `uPlayerBase`'s update stores it every frame (`0x5132E9`) |
+| `0x50A710` | `uPlayerBase::updateCondition()` (our name), `__thiscall(unit)`: stores `checkCondition()` in `+0x68BC` and calls `cPlayerThink::changeCondition` `0x4F8960` (that condition's motions). The inventory calls it when a heal changed the condition (`0x5D789D`) |
+| `0x50E1D0` | `uPlayerBase::getPlayerMaxLife()`: 150 for chara ids 1..3 (Rebecca), else 250 |
 | `0x4FB2A0` | `cPlayerThink::changeState(state, sub, step)`, `ret 0xC`; state `+0x08` (0 move, 1 weapon, 2 damage, 3 death), sub `+0x0C`, step `+0x10`; table `0xD8A6F0` (`{fn0 = vtable +0x14, fn1 = vtable +0x18}` per sub) |
 | `0x4ECDA0` / `0x4ECE00` / `0x50F980` | `sPlayer::setControlled` (new `cPlayerThink`, ctor `0x4F8010`) / `setPartner` (new `cPlayerSubThink`, ctor `0x4F3540`) / `uPlayerBase::setThink` |
 | `0xCE55E0` | Composed pad input vtable (`+0x04` pad scheme `0xCE52F8`/`0xCE5388`, `+0x08` keymap `0xCE54C0`); slots `+0x4C` change character, `+0x50` partner command, `+0x5C` aim, `+0x88` map, `+0x8C` inventory, `+0x38` camera-relative move vector; default keys `0xCE5468` |

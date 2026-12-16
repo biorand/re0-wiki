@@ -7,6 +7,7 @@ The loader has an in-game debug menu for testing ([#68](https://github.com/biora
 The menu is always installed: F5 works in every seed, with or without `<game>\enhanced-debug.ini` (since `c01c353`; before that it needed the debug ini). `enhanced-debug.ini` is only needed for the automated-test options (`warp`, `warp_list`, `give`, spawn log; see [Loader § Debug options](Loader#debug-options-enhanced-debugini)), and can still change the key or turn the menu off.
 
 * **F5** opens and closes the menu. **Up/Down** select a row, **Left/Right** change a value (**PgUp/PgDn** by 10), **Enter** confirms, **Esc** or **Backspace** go back.
+* On an XInput controller (since 16 Dec 2026): **Select/Back** opens and closes the menu, the **D-pad** or **left stick** selects and changes, **LB/RB** change by 10, **A** confirms, **B** goes back. See [Controller](#controller).
 * While the menu is open, the game gets no keyboard, mouse or pad input. The keys that close it stay blocked until they are released.
 * `menu=0` in `enhanced-debug.ini` turns the menu off; `menu_key=0x74` sets the key (a virtual-key code).
 * Each action writes a `debug menu: ...` line to `enhanced.log`, so the harness can drive it: `Send-Re0Key F5`, then arrows and Enter (see [[Workflow]]). The cursor on each page is kept for the rest of the launch.
@@ -21,6 +22,17 @@ The menu is always installed: F5 works in every seed, with or without `<game>\en
 **Open item box** opens the item box screen ([[Item Box Screen]]) where the player stands, as a typewriter does ([#160](https://github.com/biorand/re0/issues/160)). It needs a seed with an item box and a playable room; otherwise the status line says why not (`Item box not opened: ...`). The bot's debug action 16 does the same.
 
 ![](images/item-box-screen/debug-menu.jpg)
+
+## Controller
+
+The menu reads the pad in the loader's `XInputGetState` hook (`Hook_XInputGetState` in `debugmenu.cpp`), from the game's own polls and before the menu zeroes the state for the game. Each button is one of the menu's keys, so repeat and the hold-back until release are the keyboard's. A real pad counts only while the game window has the focus; the bot's injected pad (`InputFlags.Pad`) counts without it.
+
+Select/Back is taken only while the menu is installed: the hook clears it (`0x0020`) from what the game sees. With `menu=0` it reaches the game as before. What it was used for:
+
+* **The game:** nothing in play. Measured with `menu=0`, a new game in `tr07`, default controls: room phase, state and pause unchanged for 3 s after Select; Start set pause `0x40` at once. Other screens and control types weren't measured.
+* **Co-op:** Start *or* Back was the pad's skip vote. With the menu installed only Start votes.
+
+Controllers the game reads through DirectInput (no XInput, no Steam Input) don't drive the menu.
 
 ## Verified in game
 
@@ -61,6 +73,7 @@ Verified on a new game on Normal with vanilla data, using the harness:
 | Room jump | `RequestRoomWarp` in `room.cpp`, shared with `warp=` / `warp_list`. It refuses a room that can't be loaded and checks the entry (see [Entry points](#entry-points-71)), then calls `sDoorLoad::request` (`0x552AE0`) with door model 0. |
 | Save game | `game::save::sSaveManager::m_instance->mSavePoint = savePoint` (`*0xDCC018 + 0x28`), then `game::room::sRoomControl::m_instance->pushPhase(6)` (`0x610E00`, room phase 6, Save). This is what the typewriter opcode `0x57A9D0` does after its Ink Ribbon prompt. Refused, with the reason in the status line and the log, when saving makes no sense ([below](#save-game-refusals)). The save point is the room's own typewriter id if it has one ([[Room IDs]] § Typewriters), else one per stage: `tr` 1, `sh` 2, `dm` 4, `ch` 5, `bt` 8, `pl` 9. It is used as the slot's location name. Loading the save returns to the room and position where it was made. |
 | Invincibility | Each playable frame, `0x512E90(unit, 0x4000)` on `sPlayer+0x2C` and `+0x3C`; when turned off, `0x512050(unit, 0x4000)` once. **The `0x4000` flag alone does not stop damage**: zombie bites took HP to 0 with it set. So, while the menu is installed, the two HP writers are replaced with copies that skip an invincible player (see below). |
+| Full health | Turning Invincible **on in the menu** also heals, once, at the next playable frame: `cBaggage::UseRecoveryItem` `0x4DBBE0` with item `0x33` (Green+Red+Blue mix: life to the maximum, poison off; the First-Aid Spray `0x35` doesn't cure poison, and poison alone keeps Caution), then `0x50A710` if the condition changed, as the inventory does. Both players in single-player, only the own one in a co-op session; a dead player stays dead. The bot's `SetInvincible` doesn't heal. |
 | Inventory edit | Writes the slot (`id`, `count`) directly. A two-slot item (ids from the table at `0xCE20C8`) needs an even slot index (slot 1, 3 or 5) with the next slot free, and gets filler `180` there. Removing the main slot or its filler clears both. |
 | Add item | `int __thiscall 0x4DB4C0(bag*, id, count)` returns the slot or −1. It may reorder the bag to fit two-slot items. Bags are `sItem` (`*0xDCBF44`) `+0x20` (Rebecca) and `+0x60` (Billy); the items are at bag `+4`. |
 

@@ -192,7 +192,7 @@ In every case the patch pass ran at `deferred init (game code running)`, about 0
 
 ## `enhanced.log`
 
-Written to the game folder and truncated at each start. Each line has the seconds since load and the thread id.
+Written to the game folder, one file that every run is appended to; a run starts with a dated `======== <date time>  new run (pid N) ========` line. Since 16 Dec 2026 each line starts with `[<local time> <seconds since load> <thread id>]`, for example `[22:48:46.123     6.109 79624] room=tr07`: the local time lines two players' logs up with each other. Scripts that only strip the prefix use `^\[[^\]]*\]\s*`; `LogSec` in `tools/coop-test.ps1` reads the seconds. The example below is from an older loader, without the local time.
 
 ```
 [     0.000 10884] exe build: MasterRelease Jan 28 2025 16:45:59 (supported)
