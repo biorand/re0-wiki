@@ -4994,7 +4994,7 @@ Not tried in game: BOX-1b (no in-game way to make the host send a `Full` while t
 
 #### The guest's crash at 0x526490 in sh1d T8: a rejoin record with no Rebecca (branch `t3/coop-sh1d-crash`)
 
-The crash of the [label session](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label): the guest died at `0x526490` (`uCharaBase::getScene`, `ecx = 0`) in the rest of sh1d T8, right after it played Demo 38 directly. Commit `ac475a8` (harness and regression case only). **No loader change, no protocol change** (still 25). Jan 28 2025 build, pair `F:\re0-coop` (A host Billy, B guest Rebecca: roles swapped), 127.0.0.1.
+The crash of the [label session](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label): the guest died at `0x526490` (`uCharaBase::getScene`, `ecx = 0`) in the rest of sh1d T8, right after it played Demo 38 directly. Commit `ca3e434` (harness and regression case only; rebased on coop `507c089`). **No loader change, no protocol change** (still 25). Jan 28 2025 build, pair `F:\re0-coop` (A host Billy, B guest Rebecca: roles swapped), 127.0.0.1.
 
 **The op.** After `Demo_Start 38` (`0x3AD`) the rest of sh1d T8 runs `AfterDemo2 0`, then **`EventProc 28`** (`0x582530`; the symbol list's `sEventScript::ori` is a guess). It takes `getMain()` (`0x4EC780`) and `getSub()` (`0x96CD30`), sorts them into Billy and Rebecca by `getCharaID` (1–3 Rebecca), and calls `getScene` on both with no NULL check (the crash's return address `0x5825EA` is the second call: Rebecca's). If both are in one room and Rebecca is within 100 (the double at `0xCC9BF0`) of (1487.2, 2038.3) from the current scene's origin, she goes to (1442.3, 600, 2085.5) and her vtable `+0xF0` runs. If her anim (`getPlayerAnimNo2`) is `0x31` or `0x32`, she goes to (930.5, 600, 1518.5) or (832.6, 400, 1518.8) and `resetPlayerState` (`0x516440`) runs. This moves Rebecca off the winch after Billy's demo. It is right on both PCs: on Rebecca's PC it moves her own character, as single-player's demo would. The op only needs both units to exist.
 
@@ -5027,7 +5027,7 @@ The label agent's two non-crashing tries were split 5 with and without a rejoin,
 | `c3953bb`: the whole crash path, crash included | ~550 s |
 | Head: two rejoins mid-fall | 327 s |
 | `S5.split7-rejoin` through the suite | 326 s (setup 118 s) |
-| `Run-Regression -Quick` | 18.5 min: 21 passed, 1 failed (`S1.swap`: "swap False 12.2 s" on the loaded machine; alone afterwards it passed, swap 9.5 s and back 7.8 s, 3.0 min). No loader change in this branch. |
+| `Run-Regression -Quick` | 18.5 min: 21 passed, 1 failed (`S1.swap`: "swap False 12.2 s" on the loaded machine; alone afterwards it passed, swap 9.5 s and back 7.8 s, 3.0 min). No loader change in this branch. On the rebased head (`ca3e434` on `507c089`): 16.6 min, 18 passed, 4 failed (`S1.door-together`, `S1.shots-effects`, `S2.cerberus-effects`, `S3.live-join`); all 4 passed alone right after (5.2 min), so load on the shared machine. `S5.split7-rejoin` on that head: pass, 170.3 s (setup 55 s). |
 
 **Still open.**
 * `EventProc 28` still has no NULL check (33 and 35 read `getSub()` too; not checked here). Co-op no longer makes a PC without one of the two characters, except the cable car's spectator (split 9, `DeleteOwnCharacter`), whose split is not in sh1d. A record that left a character out would crash here again, so `Both-Units` is the check to run after any join or resync change.
