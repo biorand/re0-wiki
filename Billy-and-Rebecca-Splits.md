@@ -279,7 +279,7 @@ Where `Flag 48 = 1` and `TraceOff` splits characters voluntarily, items/progress
 
 Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC per character. Each player keeps their own character, so every op that changes who is in play needs a co-op version. The table below is `SplitTable()` in `src/loader/src/enhanced/coop/story_sync.h`, generated from the code, and the code is the source to revise. The mechanism is in [[Co-op Network#story-sync-design]].
 
-* **Action**: what co-op does instead of the op. KeepOwn skips a character switch. Skip drops partner AI ops. PullOther warps the other player in (`SubMove`). BothPresent answers `SubAreaCheck` / `TraceCheck` with "both players are in this room". SpectateBegin / SpectateEnd take a character out of play and put it back. HostTimer: the timer is the host's (`TimerSync`, [Co-op M8](Co-op#shared-countdown-timer-timersync-protocol-4)); the guest's timer shows the host's and never runs out, and the guest's own `TimeAttack` / `TimeAttackEnd` are sent to the host. EndBoth ends the game on both PCs.
+* **Action**: what co-op does instead of the op. KeepOwn skips a character switch. Skip drops partner AI ops. PullOther warps the other player in (`SubMove`). BothPresent answers `SubAreaCheck` (and tr02 T1's `TraceCheck` gate) with "both players are in this room". NotFollowing answers the other `TraceCheck`s with 0: the other player never follows this PC's player through a door ([Co-op: partner checks](Co-op#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)). SpectateBegin / SpectateEnd take a character out of play and put it back. HostTimer: the timer is the host's (`TimerSync`, [Co-op M8](Co-op#shared-countdown-timer-timersync-protocol-4)); the guest's timer shows the host's and never runs out, and the guest's own `TimeAttack` / `TimeAttackEnd` are sent to the host. EndBoth ends the game on both PCs.
 * **Rebecca / Billy**: the role after the op. Play, Spectate (the character is out of play and its player watches the other one) or Wait (the character stays where the story leaves it). Empty = unchanged.
 * **Until**: the split whose op ends the spectate or wait.
 * **forces**: the character a `CharChange2` switches to in single-player. In co-op the script goes on only on that character's PC, and the other PC ends its copy of the script at the op.
@@ -353,7 +353,7 @@ Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC
 | — | `any` | any | `SubMove` | PullOther |  |  |  | Put the partner here: pull the other player into this room |
 | — | `any` | any | `SubDelete` | SpectateBegin |  |  |  | Only in ch03: see CableCar |
 | — | `any` | any | `SubAreaCheck` | BothPresent |  |  |  | Partner here = the other player is in this room |
-| — | `any` | any | `TraceCheck` | BothPresent |  |  |  | Partner following = the other player is in this room |
+| — | `any` | any | `TraceCheck` | NotFollowing |  |  |  | The other player doesn't follow through this PC's door (sh12 T4, dm0a T4) |
 | — | `any` | any | `TimeAttack` | HostTimer |  |  |  | The host's timer (TimerSync) |
 | — | `any` | any | `TimeAttackEnd` | HostTimer |  |  |  | The host's timer (TimerSync) |
 | — | `any` | any | `GameOver` | EndBoth |  |  |  | Game over for both |

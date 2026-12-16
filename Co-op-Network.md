@@ -576,6 +576,7 @@ The host coordinates. Per kind (`PolicyOf`): **Demo** and **Movie** hold both PC
 | Skip | `TraceOff`, `TraceOn`, `SubPause`, `SubContinue` | Skips the op. Two human players have no AI partner to leave behind or call. |
 | PullOther | `SubMove` | Skips the op, because the partner is the other player's own character. If the other player isn't in the room, sends `PullRequest` (reason Split) to its PC. |
 | BothPresent | `SubAreaCheck`, `TraceCheck` | `result` = 1 when both players are in the room. |
+| NotFollowing | `TraceCheck` (except tr02 T1, BothPresent) | `result` = 0: the other player never follows this PC's player through a door. Never sent (no roles change), so no protocol bump. |
 | SpectateBegin | `SubDelete`, new game | The spectator's character is out of play. On the PC that keeps playing, the op runs (it deletes the spectator's puppet). On the spectator's PC it must not run (it would delete the other player's puppet); the glue hides the local character instead. `SpectatorWarp()` gives the room to follow the other player into. |
 | SpectateEnd | `TraceOn` at a rejoin | The spectator plays again. Its PC is already in the room, because it was following. |
 | HostTimer | `TimeAttack`, `TimeAttackEnd` | For now the op runs on each PC. **TODO:** host-owned timers. |

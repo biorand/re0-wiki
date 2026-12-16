@@ -4433,8 +4433,8 @@ Cycle 1 → 2 (box): `CoopTest 46` → the room's box point (`RunTrig 5`), wait 
 
 ##### Still open
 
-* **sh12 T4** (`InRoomCheck 0x30000, sh12`, then `TraceCheck`, which co-op maps to `BothPresent`): with the other player in sh12, the player who leaves runs the cleanup (`EventProc 16`, BGM flag 22, effect flags 37–40, flag 411 = 0), although the other player stays. In single player the cleanup runs only if the partner follows. Not tried in game.
-* **dm02 T5** (`InRoomCheck 0x30000, sh06`: `SetEnemyFlag 117, 0`) and the doors into tr08 with the other player in tr08 (this PC's flag 103 now kept, as in single player) weren't tried in game.
+* ~~**sh12 T4** (`InRoomCheck 0x30000, sh12`, then `TraceCheck`, which co-op maps to `BothPresent`): with the other player in sh12, the player who leaves runs the cleanup (`EventProc 16`, BGM flag 22, effect flags 37–40, flag 411 = 0), although the other player stays. In single player the cleanup runs only if the partner follows. Not tried in game.~~ (fixed: `TraceCheck` answers "doesn't follow", `439b55a`; tried in both roles, [partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks))
+* ~~**dm02 T5** (`InRoomCheck 0x30000, sh06`: `SetEnemyFlag 117, 0`) and the doors into tr08 with the other player in tr08 (this PC's flag 103 now kept, as in single player) weren't tried in game.~~ (tried in both roles: right, no change, [partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks))
 * What plays motions 51 / 52 in pl0d (the panel's other side) wasn't found; T9 was tested with the motion written.
 * Box mode: the lid's animation (`anim_settype2`) isn't mirrored (cosmetic). A guest that joins while the host's box is open waits at the title until it closes. A guest that quits with the box open holds the lock until the host's 10 s timeout.
 
@@ -4540,6 +4540,79 @@ At 5–8 fps.
 * **Death cases not run.** A real death with the death motion in co-op was not run with a slot (LoaderTest only). The guest's options save after a join (`CoopTest 45`, `save_file=`) was not rerun here.
 * The guest's +x push from x 195 didn't start (probably the spot), and was not looked into.
 
+#### Partner checks: TraceCheck at the doors out of a room, the doors into tr08, dm02 T5, the sweep of the partner checks (branch `t3/coop-partner-checks`)
+
+Branch `t3/coop-partner-checks` (on `coop` `e690ef9`; **protocol 25, no bump**: the new split action is never sent, because directives come only from rows that change roles). Jan 28 2025 build, test pair `F:\re0-coop\p2` (A host, B guest), 127.0.0.1:27360. Commits: `439b55a` (TraceCheck), `180270d` (harness).
+
+##### Fixed
+
+* **sh12 T4 and dm0a T4 cleaned up the room under the player who stays** (`439b55a`). Both doors out run the same check. If the partner isn't in the room (`InRoomCheck 0x30000, sh12` / `SubAreaCheck`), or `TraceCheck` says the partner follows, the room is cleaned up: sh12 runs `EventProc 16`, BGM flag 22 = 0, effect flags 37–40 = 0 and flag 411 = 0; dm0a sets flag 394 = 0, which makes dm0a T14 redo its `EventProc 3` / `11` setup on the next entry. `TraceCheck` (`0x86`, `evCmd_TraceCheck` `0x569F80`) is `sPlayer::isPlayerTrace()` (`0x5FB240`, team mode) and a partner (`getSub()` `0x96CD30`) whose think state isn't 2, and `getGameState2()` `+4` (`0xA885B0`) is 0. So in single player it means "the partner walks through the next door with me", and the room is left empty either way. Co-op's generic row answered it with `BothPresent` ("both players in this room"). With the other player in the room, the leaver ran the cleanup, and flag 411, BGM flag 22 and flag 394 (all synced) went to 0 on the PC of the player who stays. The other player never follows this PC's player through a door. The generic `TraceCheck` row is now the new action **`NotFollowing`** (result 0). tr02 T1 keeps its section 5 gate (`BothPresent`: the door before the brake split wants both players there). A unit test covers both rows. The script `TraceCheck`s are tr02 T1, dm0a T4 and sh12 T4.
+
+##### The doors into tr08, dm02 T5 (`e690ef9`'s users), tried in game: right, no change
+
+* **The doors into tr08** (tr07 T2, tr09 T1, tr0f T1; per-PC flag 103 = this PC's sliding door 37 is open, tr08 T9 / T10, loaded as tr15 (21) with flag 92). Keeping 103 is right in every case tried, because the room stays consistent. If this PC left tr08 with the other player in it, `tr15` stays loaded here (`after the door: local in tr1f, partner in tr15 (hidden)`) and the door object keeps its place. S1: B holds the door from zone 8; A goes to tr07 and back through tr07 T2. A's door is still open (z 89, 103 = 1). The old unit answer (`the unit here said no`) would have cleared 103 under an open door, and T9 would then have run its open steps again. S2 starts like S1. B goes out to tr09 and back while A is away, and stands away from the door. A comes back: 103 is kept, then the door is closed with 103 = 0 on A's PC (z 189, not moved past closed). It opens in zone 7 and closes after it on both PCs. The same cases with the roles swapped went through tr09 T1 and tr0f T1. In the last one, B's 103 was preset to 1 before it came back: the door was closed with 103 = 0, then opened and closed normally. A door into tr08 with the other player elsewhere clears 103, as in single player.
+* **dm02 T5** (after the fall: `InRoomCheck 0x30000, sh06`, then `SetEnemyFlag 117, 0` (flag 903) when Billy is in sh06). `Route-Fall -BillyRoom 42`: `Billy is in sh06 (the other player's last state); the unit here said no`, flag 903 1 → 0 on both PCs. This ran with A as Rebecca, and with B as Rebecca (`Set-Roles -Swap`). Control with Billy in dm0b: 903 stays 1.
+
+##### The sweep: every script check of the partner's place or following
+
+`tools/coop/trigger-audit` `dump`, over every `SubAreaCheck`, `TraceCheck` and `InRoomCheck 0x30000` (60 `SubAreaCheck`s in 55 triggers, 3 `TraceCheck`s, 6 `InRoomCheck`s).
+
+| Check | Triggers | Verdict |
+|---|---|---|
+| `TraceCheck` | sh12 T4, dm0a T4 | **Wrong, fixed** (`NotFollowing`, above) |
+| `TraceCheck` | tr02 T1 | Right: the co-op gate before the brake split (`BothPresent`, both players there) |
+| `InRoomCheck 0x30000` | dm09 T5, sh12 T4, dm02 T5, tr07 T2, tr09 T1, tr0f T1 | Right (`e690ef9`): the other player's room. Tried in game ([leftovers](#leftovers-the-other-players-item-screen-after-a-skipped-charchange2-box-modes-item-box-triggers-that-read-the-partner-branch-t3coop-leftovers) and above) |
+| `SubAreaCheck` | 28 type 35 camera triggers (bt02 T20–T24, ch00 T13/T14, ch04 T14–T16, ch05 T12–T14, dm0a T15/T16, pl01 T14/T15, sh09 T19/T20, sh09b T12/T13, sh0e T25/T26, sh1a T12/T13, tr0e T10/T11, tr11 T9/T10), and ch04 T12/T13 and sh0e T24, which fall into the same code | Harmless: they only write flag 55 (`OnCameraBit`), which nothing reads, and `TraceOff`, which co-op skips |
+| `SubAreaCheck` | sh00 T24, sh18 T7, sh19 T9, sh1a T9 (enemy flags 148–150 from flags 374–376), pl0d T11 (enemy flag 169), sh09 T9 (flag 159), sh07 T7–T9 (Demo 53 with the partner), pl13 T5 (Demo 112 for both, else 110 / 111) | Right: "is the partner in this room now" is the other player's room |
+| `SubAreaCheck` | bt02 T6 (the one-person lift: `mes 13` while the partner is on it, room local flags 0 / 1 from bt02 T16–T19) | Right |
+| `SubAreaCheck` | pl0d T1 (`Player_Reset2` / `ChPosSet 0x30000`), tr09 T4 (`Player_Anim_SetSpeed 0x30000`) | Harmless: the puppet's place and motion come from the network the next frame |
+| `SubAreaCheck` | dm0a T4 | Right: its first check. The `TraceCheck` after it was the bug |
+| `SubAreaCheck` | dm0b T5, ch03 T2, pl20 T4, tr02 T1, tr00 T2, pl14 T4, pl0d T9 | Split and gate rows, tried on the split nights. pl0d T9 and pl14 T4 were decided in leftovers |
+| `SubAreaCheck` | sh1f T4 (door to sh00), pl21 T2 (the first door to pl17) | The check is right. What follows isn't a check: if the partner is elsewhere, `SubMove` (generic `PullOther`), then `TraceOn` and the door. pl21 T2 in game: B (in pl15) was pulled into pl21 at the moment A went through to pl17. Movie 33 played on both, and B was left in pl21 to walk in. **Open** (below) |
+
+Not this kind of check: `SubCheck` (`0x569CD0`: the partner exists and `getCharaID()` (`0x522AF0`) is ≥ 5; dm05 T10, tr0f T4/T9) and `NotOnBoth` (tr08 T8, T10) ask which partner it is and whose feet are in a zone, not where the partner is or whether it follows.
+
+##### Tested
+
+| Case | Result | Time |
+|---|---|---|
+| sh12 T4, A leaves, B stays (A Rebecca) | 411 and BGM flag 22 stay 1 on both PCs; `TraceCheck in sh12 T4: NotFollowing` | 5.7 s |
+| sh12 T4, B last out (A in sh11) | `Rebecca is not in sh12 (the other player's last state)`: 411, BGM 22 1 → 0 on both | 7.9 s |
+| sh12 T4, B leaves, A stays / A last out | the same, the other way round | 6.1 / 6.2 s |
+| dm0a T4, A leaves / B leaves, the other stays | 394 stays 1 on both | 10.5 / 5.1 s |
+| dm0a T4, the last one out (either PC) | the leaver's 394 1 → 0 → 1, the other PC's stays 1 (**open**, below) | 4.7–5.0 s |
+| Characters swapped (host Billy): sh12 T4 stays / last out, dm0a T4 stays | pass | 10.3 / 6.1 / 4.9 s |
+| tr08 S1 (A back through tr07 T2, B holds the door) | A's door open, 103 = 1 | ~25 s (49 s with two 20 s waits on the wrong variant id) |
+| tr08 S2 (B out to tr09 and back through tr09 T1, then A back) | consistent (closed, 0), opens in zone 7 | 23 s |
+| tr08 swapped (B back through tr09 T1 with A in zone 8; B back through tr0f T1 with 103 preset 1) | consistent, opens and closes | 57 s with two 20 s waits |
+| dm02 T5, Billy in sh06 (A Rebecca; B Rebecca) / Billy in dm0b | flag 903 → 0 on both / stays 1 | 88–92 s a fall (the panel 23–24 s) |
+| pl21 T2 with B in pl15 | B pulled into pl21 while A went into pl17; Movie 33 on both | 9.6 s |
+| Build 0 warnings; unit tests 19/19 (`coop_story_test`: the `TraceCheck` rows and results) | pass | 5–6 s / 24–27 s |
+
+sh12's effect flags 37–40 (`0x412 + n`) are recomputed from the chess pieces by T8–T11 (type 40) and T15–T18 (type 34). A raw write of 1079 went back to 0 at once. So the cases watch flag 411 and BGM flag 22 (2088), which are synced and which the cleanup cleared. The effect flags are written by the same branch, which no longer runs. The case with all four pieces placed wasn't set up.
+
+##### Harness
+
+`coop-test.ps1`, section "partner checks": `Test-LeaveDoor` (a door out of a room started with `CoopTest 19`, the other player in the room or in `-OtherRoom`; the flags in `-Watch` sampled on both PCs until the leaver plays in the next room) and `FlagVal`. `Route-Fall -BillyRoom` sets the room Billy waits in.
+
+##### Cycle times
+
+| Step | Time |
+|---|---|
+| `Deploy` + `Setup-Tr07` + `Join-Fast2` / swapped (`Stop-Both`, `Set-Roles -Swap`, `Setup-Tr07`, `Join-FastR`) | 39.4 s / 41.2 s |
+| `Rejoin-BLan` (after closing B for the solo check) | 65.6 s |
+| `Test-LeaveDoor` case | 4.7–10.5 s (setup 1.3–6.3 s) |
+| `Route-Fall` / `Route-Rescue` | 88–92 s / 17–35 s |
+| build incremental / unit tests | 5–6 s / 24–27 s |
+
+Cycle 1 → 2 (sh12): the bot's `SetFlag` on the effect flags didn't hold, so the cases watch the synced flags 411 and BGM 22 instead. Cycle 3 (dm0a last out): the sampling missed the cause, so both PCs' word of flag 394 was watched at 20 ms (`re0-inspect watch 'flags+0x30' 20 u32`). Cycle 4 (tr08): `Wait-Room` on the base id waited 20 s for rooms that load as variants (tr1f 31, tr21 33): use `Wait-RoomIn` with the variant ids. Cycle 5: after a new dot-source, `$RebI` / `$BilI` were back to A / B, and `Route-Rescue` warped the spectator. Set them again after `Set-Roles -Swap` in a new shell.
+
+##### Still open
+
+* **dm0a T4, the last one out: the leaver's flag 394 = 0 doesn't last.** At 20 ms, B's word went `0x400` → 0 → `0x400` within about 1.2 s of the door. A's stayed `0x400`, so the 0 never reached the other PC: it was undone before the next playable frame's diff. The same happened on A with B closed (394 = 0 at the door, 1 again 1.6 s later in dm09). dm0a's scene stays loaded through the door (`scenes dm0a dm09`, torn down at its end). The only other writer is dm0a T14 (camera cut 0: if 394 = 0, `EventProc 3` / `11`, then 394 = 1), but no `T14 runs here` line was logged then, so the writer isn't confirmed. The likely effect is that dm0a's entry setup doesn't run again on the next entry. It isn't a partner check and isn't changed here.
+* **sh1f T4 and pl21 T2 pull the other player into the room this player is leaving.** Single player brings the partner through the door (`SubMove`, `TraceOn`, `door`). Co-op's `PullOther` warps the other player into sh1f / pl21 as the presser goes on to sh00 / pl17. Pulling into the door's destination instead is a design decision for Ted, so it's left as is.
+* The doors into tr08 were tried with the door's states S1 / S2. A PC that tears tr08 down with 103 = 1 (the other player's puppet in zone 8 when it leaves) and comes back while the other player is in tr08 wasn't forced. In S2 and the preset case the door ended consistent.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -4619,6 +4692,8 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * ~~A guest that joined before its title read an existing `data0.bin` gets "Failed to save" (result 5, the game's owner check) from the options save ([menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).~~ (fixed: the options save reads the file first, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
 * ~~The host's net line showed `resyncs 95` in the pl18 runs~~ (the puppet played the idle 3× too fast: its motion speed is now the other player's; host 95 → 20, guest 72 → 22, the rest single corrections such as the valve's frame jump, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
 * ~~**A pushed crate moved on the pusher's PC only**~~ (fixed: its state goes to the other PC, both-pushes end with the host's crate, and a player coming into the room gets the crates pushed there, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
+* **dm0a T4, the last one out**: the leaver's flag 394 = 0 is undone within the door, before it is synced (also on a PC alone); dm0a's entry setup may not run again ([partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
+* **sh1f T4 / pl21 T2** pull the other player into the room the presser is leaving, not through the door with it (design question, [partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
 
 ### Not tried in game
 
