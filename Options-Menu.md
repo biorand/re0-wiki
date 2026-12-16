@@ -120,7 +120,53 @@ Two places, written at different times:
 
 Checked with the loader (`staging`, 15 Dec 2026) from the title: Video → resolution 1280×720 → 1280×768, confirm, close: `config.ini` had `Resolution=1280x768` after closing the window. Audio page change, close: op 3 on slot `0x15` ran and message `0x11/0x0E` showed (saved). The loader's `[ENHANCED]` writes (`WritePrivateProfileStringW`, only the `[ENHANCED]` keys) and its file hooks (reads only; writes are never redirected, and `ISteamRemoteStorage` doesn't go through them) don't touch either.
 
-**The cause found: the co-op guest.** On the co-op branch the guest refused every write of the save file, the options save too ([[Co-op]], save guard), so the guest got "Failed to save" (`0x11/0x11`) and lost its `data0.bin` options at every restart. Reproduced with a guest instance (`--join 127.0.0.1`): `coop: sync: save op 3 (slot 21) refused`. Fixed on `t3/enhanced-options-audio-coop`: the options save (op 3, slot `0x15`) goes through on the guest (`--join <this PC's LAN address>`: `coop: sync: the options are saved on the guest`, message `0x11/0x0E`, `data0.bin` written), except when both instances share one `data0.bin` (UDP to the loopback) or a join load borrows a slot. Resolution and key bindings (`config.ini`) were not affected by the guard; they need a clean exit, as without the loader.
+**The cause found: the co-op guest.** On the co-op branch the guest refused every write of the save file, the options save too ([[Co-op]], save guard), so the guest got "Failed to save" (`0x11/0x11`) and lost its `data0.bin` options at every restart. Reproduced with a guest instance (`--join 127.0.0.1`): `coop: sync: save op 3 (slot 21) refused`. Fixed on `t3/enhanced-options-audio-coop`: the options save (op 3, slot `0x15`) goes through on the guest (`--join <this PC's LAN address>`: `coop: sync: the options are saved on the guest`, message `0x11/0x0E`, `data0.bin` written), except when both instances share one `data0.bin` (UDP to the loopback) or a join load borrows a slot. Resolution and key bindings (`config.ini`) were not affected by the guard; they need a clean exit, as without the loader. Since `t3/enhanced-config-save` the loader writes them when the Options close ([below](#configini-written-when-the-options-close-loader-16-dec-2026)).
+
+### config.ini written when the Options close (loader, 16 Dec 2026)
+
+Ted's report "options like resolution and input don't seem to save" came from the second-PC co-op tests, where the game was often killed or crashed: Video (resolution, ...) and Controls (key and pad bindings) are `sApp` items, which the game writes to `config.ini` only at a clean exit (above), with or without the loader. The `data0.bin` options were kept because they are saved when the Options close. Branch `t3/enhanced-config-save`, `src/loader/src/enhanced/configsave.cpp` (rules in `configsave_logic.h`, tested by `configsave_test`). No setting: it just works.
+
+**What it does.** When an Options menu closes (from the title, the status screen or the pause menu), the loader compares the `sApp` items with what `config.ini` holds, and if any changed it writes them with the game's own writer, `sApp::saveItem` (our name, `0x756A40`), so the file's format and its other sections (`[Window]`, `[ENHANCED]`) stay as they are. Log: `config: Options closed, 1 config.ini setting(s) changed: written (22.5 ms)` or `config: Options closed, config.ini settings unchanged`. A write takes 22–36 ms (62 keys, one `WritePrivateProfileStringA` each).
+
+**The items** (`sApp *0xE2D82C`: `mpItem[256]` at `+0x144`, `mItemNum` `+0x544`; 62 items in this build). An item (`sApp::Item`, vtable `0xD1E198`): `+0x04` u16 sections (GAME 0x1, GRAPHICS 0x2, SOUNDS 0x4, DISPLAY 0x8, ETC 0x10, DEVELOP 0x20, CPU 0x40, JOYPAD 0x80), `+0x06` u8 type, `+0x08` its `MtProperty` (name `+0x00`, owner `+0x08`, getter `+0x0C`, setter `+0x14`, an index `+0x1C` for the per-button ones), `+0x40` the names of an enum or flags item (`{char* name, u32 value}`, up to a null name). `saveItem` writes each by type:
+
+| Type | Written as | Getter (our names) |
+|---|---|---|
+| 1 enum | the name of the value (`Resolution=1280x720`, `KC_action=KB_F`) | `MtProperty::getS32` `0x6FD420` |
+| 2 flags | the names of the bits set, joined with ` \| ` | `getS32` |
+| 3 real | `%f` | `getF64` `0x6FD2C0` (x87) |
+| 4 int | `%d` | `getS32` |
+| 5 bool | `ON` / `OFF` | `getBool` `0x6FBD60` |
+
+The properties are getter/setter pairs on the owning object, e.g. `Resolution`: getter `0x721870` formats the renderer's (`*0xE2D40C`) width and height (`+0x433E50` / `+0x433E54`) as `%dx%d` and looks it up in the item's names (`3840x2160` 0, `640x480` 1, … `1280x720` 6, … `1440x900` 11); setter `0x724FB0`. The keyboard bindings `KC_front` … `KC_status` (21) are `sPad` (`*0xE2D7C8`) `+0xBD0 + 4*i` (getter `0x6005C0(i)`, setter `0x600C30`), `KeyboardType` is `sPad +0xBB8`; the pad buttons `A` … `RSTICK_HORZ` go through `0x753380` / `0x7541F0`.
+
+**How.**
+
+* `uOptionManager::move` (`0x5CB5A0`, vtable `0xCDFDA8` slot `+0x20` = `0xCDFDC8`) is hooked: after the game's move, the manager's `mState` (`+0x54`) shows the close: state `0x15` (release the pages, `0x5CBD60`) going to 0 (`mEnded` `+0x49` = 1), or to `0x16` after Quit Game. **The manager's move runs on an MT job thread** (move line 22; seen in the log as another thread than `sGamePause::move`'s), so the hook only reports the close.
+* The game thread does the rest. `sGameMain::move` (`0x67CD00`, vtable `0xCF8278 + 0x18`, called each frame by the game thread `0x755D40` at `0x755E07`) starts with a call of `sMain::move` (`0x759C70`) at **`0x67CD09`**; the loader redirects it, and after the frame's moves: the first frame snapshots the items (the baseline: what the game wrote just before its frame loop), and the frame after a close snapshots them again and writes if they differ. The baseline is then what was written, so changes made outside the Options (for example a full-screen toggle) are written at the next close too.
+* **The exit write.** `sApp::run` writes `config.ini` (`call 0x756A40` at **`0x755A6C`**) on the main thread right after `WM_QUIT`, **without waiting for the game thread**, and then deletes the items (`0x755A87`). The loader redirects that call: it takes the same lock as its own write and sets "exiting" before calling the writer, so a write of ours is never under way while the exit write runs or the items are deleted, and none starts afterwards.
+* `saveItem` takes nothing else: it walks the 8 sections (`0xD1DEE8`) and calls `MtRegistry::setString` (`0x682210`) on `0xDC1FA0`, which skips the keys of its override list (`+0x10C`, compared by `0x681FD0`) and calls `WritePrivateProfileStringA`. The profile functions are thread-safe; the game thread's write at startup (`0x755D76`) runs before the frame loop.
+
+**The `data0.bin` options save is separate.** `uOptionManager::isChangedSaveData` (`0x5CB240`) compares, against the copies `start()` made: `sPad +0xBB8` (`KeyboardType`), the 21 keyboard bindings (`0x6005C0(i)`), the Video page's 8 values (`0x5C6E90` on the page `+0x174`, against `+0x130`), and `sGameConfig`'s save data (`0x5451A0`, against `+0x58`). So a Video or Controls change also saves `data0.bin` when the list closes ("Saving", "Saved"), as before; `config.ini` now follows at the next frame.
+
+**Debug: `config_ini=<path>`** in `enhanced-debug.ini` ([[Loader#debug-options-enhanced-debugini]]) hooks the exe's `GetPrivateProfileStringA` and `WritePrivateProfileStringA` imports and sends every call whose file is the game's path (the string at `0xDC1FA4`) to that file instead; the loader's `[ENHANCED]` settings follow it (`enhanced::GameConfigPath`). It is read in the deferred init, before the game builds its path and reads the file. **The test instances share the player's `config.ini`**: `%LOCALAPPDATA%` is the same for every instance, and each launch rewrites it at startup (`0x755D76`), so a test that changes a setting without this option changes the player's.
+
+**Tested** (16 Dec 2026, Windows, instance `F:\re0-coop\p3\A`, `config_ini=` a copy of the player's file with `VSYNC=OFF`; bot keys and memory reads only, no screenshots). A setting was changed in memory (the field the getter reads: `sPad +0xBD0 + 4*10` for `KC_action`, the renderer's width and height for `Resolution`) **before** the Options opened, so the game's own `data0.bin` save didn't run (it compares against the values at `start()`); then the Options were opened and closed with Esc.
+
+| Case | Result |
+|---|---|
+| Title → Options → Esc ×2, nothing changed | `config.ini settings unchanged`, no write |
+| `KC_action` F → G, title Options closed, **killed** (taskkill /F), restarted | the file had `KC_action=KB_G` right after the close (only that line changed); after the restart `KB_G` (71) in `sPad` |
+| `Resolution` 1280x720 → 1024x768, the same | `Resolution=1024x768` in the file; after the restart the renderer at 1024×768 |
+| Both at once (`KC_action` → H, `Resolution` → 1280x720), killed, restarted | `2 config.ini setting(s) changed: written (30.6 ms)`; both kept |
+| In game (slot 16 loaded from the title), Esc → pause → Options → Esc ×2 | written (22.5 ms) on the game thread (start address `0x755D40`); the top list went 2, 3, 7 (no state 5: no `data0.bin` save); killed and restarted: kept |
+| Clean exit (`WM_CLOSE`) | the file rewritten by the game, byte-identical (856 bytes) |
+| `WM_CLOSE` posted in the manager's one-frame state `0x15` | clean exit, no write of ours (the exit came first), the file has the new value (the game's exit write) |
+| Negative control: unmodified `staging` (6d2fa9b), `KC_action` changed, Options closed, killed | the change was not in the file |
+
+Build 0 warnings, `ctest` 12/12. Times: launch → title menu 17–19 s; title Options open 0.6 s, close 1.75 s; a full cycle (launch, change, Options, kill, restart, check) 36 s; load slot 16 from the title → playable 16 s; pause → Options → back 4.3 s; clean exit 0.7 s.
+
+One mistake on the way: in a first in-game run the binding was changed while the list was open, so `isChangedSaveData` was true and the game saved its options to `data0.bin` (`sSaveManager::save(0x15)`, the real Steam file). It was put back the same way at once (the binding set back to `KB_F`, the options saved again). Change settings before `start()` when testing, or use a guest profile.
 
 ### From the pause menu (16 Dec 2026)
 

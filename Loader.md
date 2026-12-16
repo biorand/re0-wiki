@@ -313,6 +313,7 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` headers ar
 | `menu_key` | virtual-key code | Default `0x74` (F5). |
 | `bot` | `0` or `1` | Default `0`: enables the `\\.\pipe\re0-enhanced-bot` channel (`bot.cpp`), transition entry hook (`0x610C99`), unfocused input injection, and test-setup debug queue ([[Bot Channel]]). |
 | `door_skip` | `off`, `always` or `press` | Overrides the door skip ([[Door Skip]]): the press that cuts a door short and the Enhanced menu's Door skip setting. |
+| `config_ini` | a file path | The game's `config.ini` reads and writes, and the loader's `[ENHANCED]`, go to this file instead of `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini`, which every instance on a PC shares with the player's game ([[Options Menu#configini-written-when-the-options-close-loader-16-dec-2026]]). Log: `debug: config_ini=...`. |
 | `bot_speed` | `0`, `1`, or float (`0.25`–`8.0`) | Default `0` (`1.0x`): enables `sMain+0x74` (`mGlobalSpeed`) speed scaling and `SetSpeedMultiplier` requests (`bot=1` required). |
 
 The log shows each step, e.g. `debug: warp=tr05:0 (room 5) ...`, `debug: gave item 43 x1 (Rebecca's bag slot 2)`, `debug: warp to tr05:0`, then `room load: tr05` and `room=tr05`.
