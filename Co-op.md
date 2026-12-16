@@ -2386,7 +2386,7 @@ re0-inspect -p A --write write 0x2E1644A0+0x1030 01000000
 ```
 
 * **Reads**: `read <expr> [len]` (hex dump), `u8 u16 i16 i32 u32 f32 ptr <expr>`, a symbol. Expressions: numbers, `+ - *`, `[x]`, names from `symbols.txt` (managers, flags, player and room fields, seeded from the loader's constants).
-* **Views**: `players`, `enemies` (slot, type, room, routine/sub/step, state, HP, position, motion, frame, unit), `threads` (the script threads: room, trigger, pc, the 16-bit op and its first operand, step, call depth), `flags [id|from-to]`, `bag`, `title` (title state `+0x27C`, main menu cursor `+0x288`, difficulty cursor `+0x2A0`, sGameState difficulty and mode; found by scanning the heap for vtable `0xCE2A08`, cached per process), `phase` (room phase), `event`, `area`, `ui`, `coop`, `all` / `where`.
+* **Views**: `players`, `enemies` (slot, type, room, routine/sub/step, state, HP, position, motion, frame, unit), `weapons` (each player's weapon unit, its effect provider and the molotov flame's handle, live or dead; the `(0x74, id)` weapon resources: [molotov](#the-molotovs-flame-on-the-other-pc-weapons-worn-from-the-network-the-last-effect-sites-branch-t3coop-molotov)), `threads` (the script threads: room, trigger, pc, the 16-bit op and its first operand, step, call depth), `flags [id|from-to]`, `bag`, `title` (title state `+0x27C`, main menu cursor `+0x288`, difficulty cursor `+0x2A0`, sGameState difficulty and mode; found by scanning the heap for vtable `0xCE2A08`, cached per process), `phase` (room phase), `event`, `area`, `ui`, `coop`, `all` / `where`.
 * **`coop`** reads the loader's exported `EnhancedDebugState` (`dinput8.dll`, the only loader change for the tool), filled every late frame: magic `ENDBG01` `+0x00`, version `+0x08`, frame `+0x0C`, net state `+0x10`, connections `+0x14`, RTT ms `+0x18`, join state `+0x1C`, story on `+0x20`, spectating `+0x24`, barrier stage / event kind / event id `+0x28`/`+0x2C`/`+0x30`, new-game stage `+0x34`, the status line (160 chars) `+0x40`.
 * **Writes** (`write <expr> <hex>`, `setflag <id> <0|1>`) need `--write` and a game whose path is under the co-op root. It never writes to another game (the Steam install's).
 
@@ -4055,7 +4055,7 @@ All followed up in [Open items day, enemies 5](#marcuss-leeches-the-centurions-r
 * **The Centurion's `0x3B`** (`uEnemy3bRebecca`, a `uPlayerBase`, `+0x6C98`, made in `setCharaResource` `0x488F50`): not an enemy class, not synced; not looked at.
 * **The lit molotov while the other player aims**, **zombie vomit** (spawned from the motion events, `vomitUpdate10`, which a puppet runs: not checked) and Queen Leech 2's pleat effect `0x4C398F` (owner only).
 * The Eliminator's grabs and the Lurker in pl0a / pl0f weren't reached (above). The death of a held player was checked for the Hunter's neck attack only.
-* Marcus `0x4A2696` and the Plague Crawler's `EffectSpawn` sites weren't seen in game after the change (no attack in those runs); the Eliminator's drool wasn't re-counted.
+* ~~Marcus `0x4A2696` and the Plague Crawler's `EffectSpawn` sites weren't seen in game after the change~~ (seen: [molotov](#the-molotovs-flame-on-the-other-pc-weapons-worn-from-the-network-the-last-effect-sites-branch-t3coop-molotov)) (no attack in those runs); the Eliminator's drool wasn't re-counted.
 
 #### The pause menu's Esc and Options, the reload after a death (branch `t3/coop-pause-death`)
 
@@ -4236,8 +4236,8 @@ Branch `t3/coop-enemies-5` (on `coop` `83285a4`, head `4a0b5ec`). Jan 28 2025 bu
 
 ##### Not fixed
 
-* **The lit molotov on the other PC.** `equipFireBottle` (`0x50D6E0`) lights effect 6 from the bottle unit's provider (`+0x6790`; handle `+0x6A38`). `equipWeapon` makes that unit with `sGameChara::create(0x74, weapon)`, and the unit takes its provider in `setCharaResource` (`0x5291A0`) from its chara resource only if it is loaded then. The inventory preloads the new weapon for both players (`sGameChara::preLoad` `0x5203D0` from `sSubMenu::move` `0x5D8686`) before `applyPlayerStatus` (`0x5D7720`) equips it; the other PC's puppet is equipped by the network (`equipWeapon`) with nothing loaded, so its bottle has no provider and the spawn gets nothing. The game lights it again only on a relight (`0x504462`), a hit, `resetPlayerState` or a demo. Tried and reverted: a `preLoad(0x74, weapon)` on the puppet's switch plus a retry that gives the bottle the resource's provider and lights it. The `(0x74, 14)` entry appeared, but no provider in 100 s, and a re-equip after it didn't light either. A bot equip (no inventory) gives no flame on the owner's PC either, so the provider comes from something else the inventory loads (its 3D item model is the next lead). Cosmetic.
-* Marcus `0x4A2696`, the Plague Crawler's `0x43DAC5` / `0x43FAE8` weren't seen in game.
+* **The lit molotov on the other PC** (fixed since: [molotov](#the-molotovs-flame-on-the-other-pc-weapons-worn-from-the-network-the-last-effect-sites-branch-t3coop-molotov)). `equipFireBottle` (`0x50D6E0`) lights effect 6 from the bottle unit's provider (`+0x6790`; handle `+0x6A38`). `equipWeapon` makes that unit with `sGameChara::create(0x74, weapon)`, and the unit takes its provider in `setCharaResource` (`0x5291A0`) from its chara resource only if it is loaded then. The inventory preloads the new weapon for both players (`sGameChara::preLoad` `0x5203D0` from `sSubMenu::move` `0x5D8686`) before `applyPlayerStatus` (`0x5D7720`) equips it; the other PC's puppet is equipped by the network (`equipWeapon`) with nothing loaded, so its bottle has no provider and the spawn gets nothing. The game lights it again only on a relight (`0x504462`), a hit, `resetPlayerState` or a demo. Tried and reverted: a `preLoad(0x74, weapon)` on the puppet's switch plus a retry that gives the bottle the resource's provider and lights it. The `(0x74, 14)` entry appeared, but no provider in 100 s, and a re-equip after it didn't light either. A bot equip (no inventory) gives no flame on the owner's PC either, so the provider comes from something else the inventory loads (its 3D item model is the next lead). Cosmetic.
+* Marcus `0x4A2696`, the Plague Crawler's `0x43DAC5` / `0x43FAE8` weren't seen in game. (seen since: all three on both PCs, [molotov](#the-molotovs-flame-on-the-other-pc-weapons-worn-from-the-network-the-last-effect-sites-branch-t3coop-molotov))
 
 ##### Cycle times
 
@@ -4308,6 +4308,64 @@ The three room resyncs at the hard resync's start are by design: rooms with stor
 
 `Fresh-Pair` 40–58 s, `Fresh-Invite` 56 s, `Route-Split3` 34–44 s, `Test-Reform` 25–31 s, `Route-CableCar` 85–88 s, `Audit-Session` 160–175 s, `Timer-Offset` 6 s a read, build 6–70 s, ctest 20–28 s.
 
+#### The molotov's flame on the other PC, weapons worn from the network, the last effect sites (branch `t3/coop-molotov`)
+
+Branch `t3/coop-molotov` (rebased on `coop` `0f8cbf1`, protocol 24; **no protocol change**). Jan 28 2025 build, test pair `F:\re0-coop` (A host Rebecca, B guest Billy), 127.0.0.1:27350. Commits: `ca58aa2` (game layout: `sGameChara::preLoad` / `isLoadEnd`, the effect provider of `cCharaResource`, the weapon unit and the flame's handle), `c0d9bff` (a weapon worn from the network loads first), `e0f6121` (re0-inspect `weapons`, coop-test `Weapon-Sweep` / `FxOutcome`), `1629ea0` (`equipFireBottle`), `6992b06` (the puppet's flame after a room change).
+
+##### What gives the bottle its effect provider
+
+* `equipWeapon` (`0x50D870`) makes the weapon in the hand with `sGameChara::create(0x74, weapon)` (`0x51FA40`), which calls `charLoad` (`0x51F570`) **once**: it finds the `(0x74, weapon)` resource in the map (`+0x5C0`) and calls `setCharaResource` (vtable `+0xB0`, `0x5291A0` for the weapon). That gives the unit each resource data **only if it is loaded at that moment** (`+0x50` bit 0x1); the effect provider stays null otherwise, and nothing binds it later.
+* `cCharaResource` holds 26 data entries of `0x108` bytes from `+0x04` (DTI pointer, path, resource at `+0x104`): data 5 the model (`+0x630`), 11..16 the motion lists (`+0xC60`...), **17 the effect provider (`+0x1290`, DTI `0xDCF9F0`)**. `cCharaResourceWeapon::registerResource` (`0x535910`) registers data 5, 11 and 17..22 for every weapon (data 11 not for 0, 1, 14, 23). Its relation list (`0x5354F0`) adds the weapon's bullets (chara `0x72`, `sWeapon::weapon2bullet`).
+* `sGameChara::preLoad` (`0x5203D0`) only **registers** a resource (made and `initialize`d if it isn't in the map) and its relations. Nothing is read until **`0x520240`** is polled: it calls `cCharaResource::load` (`0x414E90`) on every resource in the map and the dependency list (each data asked for with `sResource` vtable `+0x30`, flag 2) and returns true once all are loaded. The symbol list calls it `isExistPlayerLoadError(CharaID::Type*)`, which is wrong (no argument, plain `ret`); the loader calls it `isLoadEnd`. Its callers poll it: `sSubMenu::move` `0x5D8955`, the room loads (`0x60FDED`, `0x610185`), `sDoorLoad::isNextAreaLoadEnd`, `evCmd_PlayerEquip`, the upcuts, `aResult::load`.
+* So the inventory's order is: `preLoad` both players' new weapons (`0x5D8686`, `0x5D86D2`), poll `0x520240` (`0x5D8955`), then `applyPlayerStatus` (`0x5D7720`) equips. The 15 Dec attempt had the `preLoad` but never polled: the entry appeared and nothing loaded it. The weapon's model file is usually loaded already (the floor and inventory item models read the same file), which is why the bottle showed, unlit.
+* The flame: `equipFireBottle` (`0x50D6E0`) spawns effect 6 of the weapon unit's provider (unit `+0x6838` is the weapon unit, a `CharaSubInfo`; its provider `+0x6790`) unless the handle at `+0x6A38` is live, and shows the bottle. On a live handle it moves the effect to the bottle's scene (effect `+0x234`). Callers: `equipWeapon`, `dispWeapon` (`0x50D670`, from `cPlayerThink::notifyActionChange` `0x4FA5EA`, `evCmd_DispWeapon`, `applyPlayerStatus`), the throw's relight `0x504462`, `onHit`, `resetPlayerState`, `sPlayer::recoverDemo`. The throw hides the weapon (`hideWeapon` `0x50F8B0`, the weapon unit's hide reason 1) and destroys the flame (`endWeaponEffect` `0x50D6C0`) at `0x504520`.
+* A handle `(id, slot)` is live (`sGameEffect::getPointer` `0x55DE00`) when entry `slot` (`*0xE2DA7C + 0x3F4 + slot * 0x24`) has the id at `+0xC` and an effect unit at `+4` whose state (`+0xC & 7`) is 1 or 2.
+
+##### Fixed
+
+* **The other player's lit molotov** (and every weapon worn from the network: `c0d9bff`). The puppet, the spectated player, the swap and the test wear (`CoopTest 41`) called `equipWeapon` at once, so the weapon unit's provider was null whenever the weapon's resource wasn't already loaded. Now they wear it the inventory's way: `preLoad(0x74, weapon, unit's scene)`, poll `isLoadEnd` each frame, `equipWeapon` once it says loaded (`WeaponLoad`, `coop/weapon_load.h`, unit-tested; worn anyway after 300 frames). In tests the wait was 0–2 frames.
+* **The puppet's flame after a door or warp** (`6992b06`). The flame stays in the scene it was lit in; a room change drops that scene and the flame with it. The player's own think lights it again (`dispWeapon`, the relight), a puppet's doesn't run those. While a driven unit's bottle is in the hand and shown (not hidden by the throw, no wear waiting, the unit not parked), `equipFireBottle` runs every frame: the game's relight, a spawn only when the flame is out.
+
+##### Tested
+
+| Case | How | Result |
+|---|---|---|
+| B wears the molotov, A sees it (tr21) | `Wear B 14`, `Insp A weapons` / `Insp B weapons` | A: `puppet: weapon 14 worn after 2 frames (its resource loaded) ... the bottle's flame lit`, `from 0x50D7F3 puppet ... spawned`; both PCs: provider loaded, `fire 0xD/0 live`. **Pass** |
+| A wears it, B sees it | `Wear A 14` | B: worn after 0 frames, flame live on both. **Pass** |
+| B throws, then A throws (tr21) | `Burst B 600`, `Burst A 600` | the same spawns on both PCs, each direction: the throw's sound `0x50456D`, the bullet `0x52AA70`, the burst `0x533199` spawned, the relight `0x50D7F3` spawned; flames live on both after. **Pass** |
+| Every weapon worn by B, fired, the puppet on A | `Weapon-Sweep B` (items 5, 6, 7, 8, 9, 10, 11, 22, 23, 14) | the puppet waited 1–2 frames for each (none was loaded at the switch); providers loaded on both; every effect call by caller and outcome the same on both PCs (muzzle flash `0x50CEEE`, smoke `0x504D7A`, SMG `0x5053C8`, casings `0x53136C`, projectiles `0x531289`, bursts `0x533199`). The acid round's `0x531289` is `nothing` on **both** PCs (the game's own). **Pass** |
+| The same before the fix | `origin/coop`'s `coop.cpp` / `effect_glue.cpp`, `Weapon-Sweep B` (14, 5, 7, 9, 11, 23) | provider `0x00000000` on both PCs for every weapon (the test wear had no preload either); the molotov never lit; the hunting gun's flash and smoke `nothing`; the launchers, SMG and rocket spawned no effects at all |
+| Both hold molotovs, both warp tr21 → tr1e | `Warp-Both 30 A` | before `6992b06`: each player's own flame live, both puppets' handles **dead**. After: `puppet: the molotov's flame lit again` once on each PC, all four live. **Pass** |
+| B leaves tr1e and comes back, A stays | `Warp B 33`, `Warp B 30` | the puppet parked, shown again, its flame live on A. **Pass** |
+| Swap with B holding the molotov | `Do-Swap` (4.5 s) | each PC's units keep their weapons and live flames. **Pass** |
+| A molotov hit on an A-owned zombie by B (tr1e) | `Shoot B -Weapon 14` (CoopTest 16) | burning flag `+0x6A60` = 64 on both PCs, HP 69 → 7 on both. **Pass**. Real throws in the train car burst 75–90 units out (the arc meets the low ceiling): no hit there |
+| Marcus `0x4A2696` (sh05) | `Grab-Force A B 0x43 8` (his hold; `0x4A2696` is in sub 10, `0x4A18B0`) | A: `from 0x4A2696 ... no 12 ... spawned`; B: `the owner's spawn at 0x4A2696 on slot 124 (type 0x43): effect 12 on the other player played on our puppet`. **Pass** |
+| Plague Crawler `0x43DAC5` (sh0e) | routine 1 sub 9 (`0x43CFD0`, the leap) forced at step 4 | A: `from 0x43DAC5 ... no 10 at 1300 600 3090: spawned` (on A's player); B: played on its puppet of A at (1305, 600, 3090). **Pass**. A forced sub 9 from step 0 only ran steps 0–1 (`0x43D56C`, `0x43D643`, both played on B) |
+| Plague Crawler `0x43FAE8` (sh0e) | routine 3 sub 6 (`scenarioEat` `0x43F950`) forced | A spawned effect 13 at (1501, 900, 3632); B: `the owner's spawn at 0x43FAE8 on slot 168 (type 0x2C): effect 13 played on our puppet`. **Pass** |
+| Smoke after the rebase onto `0f8cbf1` | build (0 warnings), 19 unit tests, `Fresh-Pair`, `Wear B 14`, `Warp-Both 30` | flames live on both before and after the warp; no crash |
+
+Not tried in game: the spectating player's wear (`DriveSpectated`, the same code as the puppet's), a real inventory equip on the other PC (the puppet side doesn't depend on how the owner equipped).
+
+##### Tools
+
+* re0-inspect `weapons`: each player's weapon id, weapon unit, effect provider (loaded or not) and the flame's handle (live or dead), and `sGameChara`'s `(0x74, id)` resources with their model and provider state.
+* coop-test `Weapon-Sweep <I> [items]` (wear, fire, both PCs' weapon lines and effect calls by outcome, the puppet's wait), `FxOutcome <I>`. `Wear` now loads first on the wearing PC too (`CoopTest 41` goes through `WearLocalLoaded`), so a test wear lights the molotov as the inventory does.
+
+##### Cycle times
+
+| Step | Time |
+|---|---|
+| build incremental / after a rebase; unit tests (19) | 10–31 s (89 s the first); 23–29 s |
+| `Fresh-Pair` | 39–57 s |
+| `Wear` + both PCs' `weapons` | 2.7 s |
+| a throw each way, effects on both | 6–9 s |
+| `Weapon-Sweep` | ~6 s a weapon (60 s for 10) |
+| `Warp-Both` + check / leave and come back | 7.7 s / 8.5 s |
+| the baseline (old code built, fresh pair, 6-weapon sweep) | ~4 min |
+| Marcus case (arm, warp, `Grab-Force`) / sh0e setup / a forced crawler step | 19 s / 7.5 s / 2–5 s |
+
+Cycle 1 → 2: the 15 Dec attempt's in-game retry loop (100 s per try) → reading `charLoad` / `preLoad` / `0x520240` in the exe first, then one 2.7 s `Wear` + `weapons` read per change. The crawler: natural attacks with the victim placed (20 s, none) → the step written directly (2–5 s).
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -4344,7 +4402,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * The Queen Leech's spit picks its own spread for globs 3 and 4 on each PC ([M12](#the-queen-leech-idle-motions-and-the-spit-7dd83e1)).
   * ~~The guest's timer reads ~1 frame above the host's ([M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).~~ (fixed: −0.2 frames measured, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
   * The menu items aren't greyed out while linked, and the sound goes on during the join freeze ([Known limits](Co-op-Steam-Invites#known-limits)).
-  * ~~Enemy attack effects (claws, bites, whips, the Tyrant's and the Queen Leech's) show on the enemy's owner only: a puppet doesn't run the attack routines that spawn them.~~ (fixed, `1aade22`) ~~Zombie vomit (not checked).~~ (checked: on both PCs, its hit once, [Open items day, enemies 5](#marcuss-leeches-the-centurions-rebecca-the-last-effects-and-grabs-branch-t3coop-enemies-5)) ~~Queen Leech 2's pleat~~ (fixed, `84d6197`). ~~A burning zombie's death leaves no blood pool on the non-owner~~ (not reproduced: the pool spawned on both). The lit molotov while the other player aims (open: the puppet's bottle has no effect provider, the inventory's preload is missing on that PC; cause in [Open items day, enemies 5](#marcuss-leeches-the-centurions-rebecca-the-last-effects-and-grabs-branch-t3coop-enemies-5)), ~~zombie head bursts and the Centurion's damage effect show on one PC only~~ (fixed, `1aade22`) ([combat effects](#combat-effects-the-other-players-shots-the-owners-blood-death-effects-sounds-branch-t3coop-effects), [Open items day, enemies](#enemies-attack-effects-on-both-pcs-the-infected-bats-bats-takeover-targets-grabs-rechecked-branch-t3coop-enemies-4)).
+  * ~~Enemy attack effects (claws, bites, whips, the Tyrant's and the Queen Leech's) show on the enemy's owner only: a puppet doesn't run the attack routines that spawn them.~~ (fixed, `1aade22`) ~~Zombie vomit (not checked).~~ (checked: on both PCs, its hit once, [Open items day, enemies 5](#marcuss-leeches-the-centurions-rebecca-the-last-effects-and-grabs-branch-t3coop-enemies-5)) ~~Queen Leech 2's pleat~~ (fixed, `84d6197`). ~~A burning zombie's death leaves no blood pool on the non-owner~~ (not reproduced: the pool spawned on both). ~~The lit molotov while the other player aims~~ (fixed, `c0d9bff`, `6992b06`: the weapon's resource loaded before the puppet wears it, the flame kept after a room change, [molotov](#the-molotovs-flame-on-the-other-pc-weapons-worn-from-the-network-the-last-effect-sites-branch-t3coop-molotov)), ~~zombie head bursts and the Centurion's damage effect show on one PC only~~ (fixed, `1aade22`) ([combat effects](#combat-effects-the-other-players-shots-the-owners-blood-death-effects-sounds-branch-t3coop-effects), [Open items day, enemies](#enemies-attack-effects-on-both-pcs-the-infected-bats-bats-takeover-targets-grabs-rechecked-branch-t3coop-enemies-4)).
 * **Minor, seen once or harmless:**
   * ~~One sh00 resync right after the pl0f respawn ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).~~ (fixed: the puppet's arrange node moves into its room before `SubDelete`, [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
   * ~~An Action trigger's replayed rest runs flag and camera ops on the non-owner ([M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)).~~ (harmless, analyzed: [robustness](#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust))
