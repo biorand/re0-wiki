@@ -3818,6 +3818,80 @@ Branch `t3/coop-world` (on `coop` `f5e7cb4`). Jan 28 2025 build, test pair `F:\r
 * **Flags 88, 192, 242, 247, 253, 282** stay out of `kLiveBgChangeFlags`: 88 has no script writer (tr14 has no scene); 192 is dm02 T5's fall, no live swap in single-player either; 242/282: bt02 T5 swaps itself in its tail after Demo 179, bt04 T4/T5 don't swap; 247 is the Proto-Tyrant's death (bt02 T14); 253 is pl0b T6, and pl11 is reachable only by that lift. None was played in game.
 * **Not tried:** a real split 3 → 4 (the card and the panel by keys); triggers whose conditions read the puppets (pl0d T9's `player_check_animno 0x30000` among them); a direct playback released while the late player still loads (unit-tested only; direct playbacks with both settled ran in tr11, sh0e and pl0d).
 
+#### Sessions, joins and the network: the host plays on during a join, re-forms at splits, design limits (branch `t3/coop-session-2`)
+
+Branch `t3/coop-session-2` (on `coop` `f5e7cb4`). Jan 28 2025 build, test pair `F:\re0-coop\p5` (A host Rebecca, B guest Billy), 127.0.0.1:27390. **Protocol 18** (`JoinSignal.flags`, `kJoinLive`). `t3/coop-world` also took 18: whichever branch merges second takes 19. Commits: `7f2bc79` (the live join), `1f7472d` (forced-split re-forms, stored fixed objects after the record), `79c2c40` (the hand-back reload at the title), `00d7d18` (design limits), `5cb365e` (the host's skipped `TimeAttackEnd`, two drops in flight). Build 0 warnings, ctest 17/17.
+
+**How it was tested.** Each case was driven by memory and bot actions from `tools/coop-test.ps1`, using warps, flags, teleports, `Skip-Event` and log waits. Nothing waited on a cutscene. New bot test actions: **`CoopTest 12`** `i1` 2/3 (the room hold alone, on and off) and **`CoopTest 25 <ms>`** (the hand-back reload's title counts as busy for that long, for the give-up test). New helpers: `Test-LiveJoin [Idle|Walk|Shoot|Warp|Event|Flag] [-Rejoin]`, `Route-Split3`, `Test-SaveInvite [List|ListKeys|Write]`, `Test-ReloadHold`, `Test-ValveFacing`, `Test-TwoDropsInFlight`, and `Start-Dormant` / `Start-DormantI` (a restart when Steam's start stalls).
+
+##### Fixes
+
+* **The host plays on during a mid-game join** (`7f2bc79`, protocol 18). Measured first (`Join-FromGame`, Play): the host was frozen 2.61 s. Sending the record took ~0.05 s. The guest's area change and load took ~2.1 s (record to playable), its settle 0.41 s and the resume ~0.05 s. Nearly all of it was the guest's load, which the host can't shorten.
+  * **Now:** `JoinHold` carries `kJoinLive` and the host doesn't freeze (`the guest joins: this game plays on while it loads; the save record follows`).
+  * **The guest:** its sync, story and enemy inboxes keep the host's later messages until its sessions start: `ProcessInbox` stops after a save record, and the story inbox isn't read before the story session exists. It still settles frozen (~0.4 s) and sends `JoinReady`. The host answers `JoinResume` with no delay and ends the join (`the guest is in (this game played on): resume sent`).
+  * **Triggers the host fires meanwhile** reach the guest as they do after a late door, by replay; seen with Movie 2.
+  * **A save ask during the live join is dropped.** The guest's title asked for the host's game across the record, and the host sent a second record 15 ms later.
+  * **Tried and dropped:** holding the room phase while units run (`CoopTest 12` 2/3). The camera cut doesn't switch under it.
+  * A live hold that comes while a frozen hold still waits stays frozen.
+* **Re-form in a forced split (split 3)** (`1f7472d`).
+  * **(a)** With the playing guest gone, the hand-back waited the full 20 s. The waiting host had been swapped to Billy (solo mode), and `CoopSoloSettled` asked for its own character. Now the story's solo character counts as settled: the session ended in 10.1 s.
+  * **(b)** The rejoin swapped the players' characters, because an invite host arms the session with the character it controls. It now keeps the one it played before the solo swap (`OwnCharacterForSession`; log `this game plays Billy since it was alone in a split; its own character was Rebecca: it keeps that one`).
+* **The tr08 resync after a rejoin** (`1f7472d`). The host now sends every room holding a stored fixed object (type `0x70`, node `+0x48` ≠ 0, `RoomsWithStoredFixed`) right after the save record, both at the join and at a hard resync (`rooms with stored fixed objects sent after the record: tr08`). The guest applies it at session start (`room tr08 applied (7 nodes, reason 2)`), and mismatches stay 0. Unit test `TestStoredFixedRooms`.
+* **The hand-back reload no longer gives up at the title** (`79c2c40`). After 30 s at a busy title, the stayer was left at the title with no game. Now it gives up after 30 s only if it isn't at the title. At the title it waits for the title to be ready and logs once per 30 s (`the reload waits at the title (… ms; title state 0x…)`). With the title held 50 s by `CoopTest 25` it waited 39 s, then reloaded (`reloaded in 41359 ms`), and the partner was where it was left.
+* **Design limits** (`00d7d18`):
+  * Player push: the doorway block passes through after **1.0 s** (was 2.5 s; `kStallMs`, unit test unchanged).
+  * M6c: a choice wait ends when the other player has been **out of the choice's room for 10 s** in a row. The log adds `(it is in another room)`. The 120 s limit stays for the other player in the room.
+  * M9: at the host's timer floor, an open **message is closed with Enter** once a second, as the inventory and map are closed with Esc (`ran out while this player is in a message: closing it (Enter)…`). A choice is left alone: anything shown by `ChoiceOp` in the last 0.5 s counts as a choice.
+  * M10: the valve turns only when the player **faces it within 80°** (`valve N: Action … units from it, but facing … degrees away: not turned`).
+* **M7/M8 `TimeAttackEnd` in a skipped run** (`5cb365e`). The straight-run read also reads branches the other PC didn't take. On the host with the timer sync connected, the guest's run has already sent its `TimeAttackEnd` as a `TimerOp`, so the host no longer reads the skipped ops; a wrong read there would end the real timer. The guest still reads them, and a wrong stop is undone by the host's next state after `kReplayGraceMs` (1 s).
+* **Two guest drops in flight** (`5cb365e`). Unit test `TestTwoOwnDropsTakenBeforeAnswer`: two drops, both answers on other slots, each taken back before its answer, then two more with only one taken. In game, `Test-TwoDropsInFlight` ran with a 5 s one-way delay: both pickups came before the answers (`our drop, sent once the owner has given it its slot`), bags +2 on both PCs, floors equal, no undo or resync.
+
+##### Tested
+
+| Case | Result |
+|---|---|
+| Live join, `Walk` (pre-Billy) | host never frozen, it walked 815 units during the guest's 2.02 s load; states agree |
+| Live join, `Walk -Rejoin` | host never frozen; guest load 2.94 s, guest frozen 0.42 s; mismatches 0 (also after the rebase) |
+| Live join, `Shoot -Rejoin` (tr1e) | the host's kills during the load reach the guest; agree |
+| Live join, `Warp -Rejoin` (the host reloads its room) | guest load 5.47 s; agree |
+| Live join, `Event -Rejoin` (the host plays Movie 2 alone) | the guest replays tr06 T8 after its load; agree |
+| Reconnects (`Run-Drops`): Idle/B, DiffRooms/B, Idle/A, JoinLoad/B, BarrierStart/B, all `Cut` | pass, no host freeze |
+| An 11 s cut in an invite session | the session ends (no reconnect path for invites), as designed |
+| Split 1 re-form: A killed, A Quit, B Kill | pass: the stayer goes on as Rebecca, the joiner spectates; `Join-Fast2` after it gives B Billy |
+| Split 3 re-form (forced): B killed, A killed, A Quit | pass after (a) and (b): ended 10.1 s, join 13.9–16.9 s, A Rebecca and B Billy |
+| Invite while the guest's save screen lists its saves (`List`) | joined 3.9 s, no box left, slot 19 unchanged |
+| Same, answered by keys (`ListKeys`) | joined 2.6 s; the keys didn't reach the save screen; slot 19 unchanged |
+| Invite while the guest writes slot 19 (`Write`) | the save finished (result 0) before the question came ~1.2 s later; joined 3.2 s |
+| Join back-out (`Test-TitleBoxJoin -HoldSec 55 -NoRelease`) | the guest backed out at 45 s; the host was never frozen and ended the session cleanly |
+| Re-form whose reload is held 50 s (`Test-ReloadHold -Leaver A`) | waited, reloaded after 41 s, partner in place |
+| Same, the host leaving | no reload needed (its room was still loaded): `puppet unhidden in its own room` |
+| Valve facing (pl18) | back to the wheel: refused; 60° off: the turn starts |
+| The timer runs out with an examine message open (tr21 zone 5) | closed with Enter 4.3 s after the floor, the room's game over ran |
+| Choice wait, the host answers (tr00 T3) | the guest takes the answer (`waited 70539 ms`) |
+| Two drops in flight, 5 s delay | pass (above) |
+
+##### Cycle times
+
+| Cycle | Change | Time |
+|---|---|---|
+| — | `Fresh-Invite` (both started, linked, new game, joined) | 48.7–159 s (B stalled at Steam's start: `Start-Dormant` restarts it) |
+| join | `Join-FromGame` → `Test-LiveJoin -Rejoin` (no setup per case) | ~52 s → 27–79 s |
+| re-form | `Test-Reform`; split 3 by `Route-Split3` (warps and flags) | 21–74 s; 33–69 s |
+| save screen | `Test-SaveInvite` (the guest reads its saves first: `Title-ReadSaves`) | 74–94 s |
+| reload give-up | waiting for a slow title by chance (ready in 0.4 s every time) → `CoopTest 25` holds it | deterministic (the 50 s hold included) |
+| reconnects | `Run-Drops` | 58–71 s a case |
+| drops in flight | `Test-TwoDropsInFlight` (enemies killed first: a grab stopped the pickups) | 52 s → 31 s |
+| build / ctest | | 9–180 s / 22–43 s |
+
+##### Still open
+
+* **The guest's timer ~1 frame above the host's (M12).** I tried adding one frame (17 ms) of delivery delay to the guest's extrapolation. The unit model delivers states in the same frame, so the guest then slewed below the host there (2 checks failed). The change was dropped: it needs a frame-accurate read of both timers in game first.
+* **The menu items aren't greyed out.** No disabled animation is known; it needs the title `.gui`. The sound during the join freeze is mostly gone: the host no longer freezes, and the guest's freeze is its ~0.4 s settle.
+* **M6c's away rule wasn't reached in game.** The host can't leave tr00 with its choice open, and the case needs the host's copy to branch past the choice. The code path is the 120 s one with an earlier condition.
+* **A Yes during the guest's own save read or write** can't be reached: both take under 1.2 s, less than the question takes to arrive. `SyncGoToTitle` waits for the save manager (code).
+* **After the split 3 re-form**, Billy stood at (350, 69) next to Rebecca, likely tr00 T4 (PartnerOnly moves the partner). Not looked at.
+* **Not looked at** (each harmless and needs its own story spot): the sh00 resync after the pl0f respawn, M6b's replayed Action rest, and the type 6 trigger restarted after a long cutscene.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -3846,7 +3920,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * ~~**Room ownership and hand-offs are keyed by the room a player stands in (a variant such as tr1e), the arrange lists and room hashes by the base room.** A variant's hand-off sends an empty list; the node events and the base room's resync carry its items~~ (fixed: one key, the arrange list room, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
 * ~~**The guest's pickup of its own fresh drop is sometimes refused** (2 of ~12 at 150 ms): the item ends in neither bag~~ (not reproduced; three ways to lose an item closed, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
 * ~~A dropped item's node position differs in its lowest byte between the PCs (one resync each)~~ (the yaw, one ulp; hashed with a tolerance, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ([Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)).
-* **The host freezes during a mid-game join** (~3.5 s, the guest's load; a reconnect after a drop 2.5–5 s, [Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)) ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption), [Co-op Steam Invites, Known limits](Co-op-Steam-Invites#known-limits)).
+* ~~**The host freezes during a mid-game join** (~3.5 s, the guest's load; a reconnect after a drop 2.5–5 s, [Disconnects night](#disconnects-night-drops-at-bad-moments-the-host-leaving-a-20-minute-run-items-under-the-simulator-15-dec-2026)) ([M19](#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption), [Co-op Steam Invites, Known limits](Co-op-Steam-Invites#known-limits)).~~ (fixed: the host plays on; the guest settles ~0.4 s, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
 * **The guest can't save its options.** The write would replace the whole shared save file ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)). ~~The guest can't save its game either, by design ([M9](#saving-in-co-op)).~~ (both players save at a typewriter, each to its own file, [session fixes](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session))
 * **Cosmetic:**
   * A puppet's death copied in routine 2 sub 3 lies down only 1.5 s later ([M14](#bug-2-the-last-zombie-in-tr06-froze-on-the-guest-no-movie-8)).
@@ -3862,19 +3936,19 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * A type 6 trigger restarted after an unrelated cutscene of more than 1 s is sent as a new run ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
   * The other player's bag messages apply while the inventory shows it ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
 * **Design limits:**
-  * If the host never reaches a choice, the guest waits 120 s and then answers itself ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).
-  * A message that is open when the host's timer runs out waits until it's closed ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).
-  * The valve turn has no facing check ([M10](#m10-the-queen-leech-the-pl18-valves-and-the-ending-spectator-hand-off)).
+  * ~~If the host never reaches a choice, the guest waits 120 s and then answers itself ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).~~ (fixed: 10 s once the other player is out of the room, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
+  * ~~A message that is open when the host's timer runs out waits until it's closed ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).~~ (fixed: closed with Enter, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
+  * ~~The valve turn has no facing check ([M10](#m10-the-queen-leech-the-pl18-valves-and-the-ending-spectator-hand-off)).~~ (fixed: within 80°, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
   * The Billy player spectates the whole cable car stretch, ch03 to pl0f ([Billy and Rebecca Splits](Billy-and-Rebecca-Splits#spectating)).
-  * A player standing in a doorway blocks the other for 2.5 s ([Player push](#player-push-the-players-collide-again)).
+  * ~~A player standing in a doorway blocks the other for 2.5 s ([Player push](#player-push-the-players-collide-again)).~~ (now 1 s, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
   * An entering enemy's puppet starts ~0.3 s after the owner's, past its first ~10 frames (the 40-frame entry hold); ch00's bats trail the owner by 50–80 units ([cutscenes](#cutscenes-and-events-billy-before-the-join-a-cutscene-one-player-watches-enemies-that-come-in-after-an-event-branch-t3coop-cutscenes)).
   * The switch-character button watches the other player only when both are in one room; apart it shows a status box. The other room isn't loaded on this PC, and showing it needs a view-only scene (no triggers, an enemy stream for it). A room whose script camera holds the camera target at 2 refuses it ([spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).
 * **Not fixed, needs a look:**
   * ~~After a guest rejoin in split 5, the guest shows the spectating Rebecca next to Billy instead of in the Centurion's cage; after a guest resync or rejoin in pl18 during the fight, Movie 34 plays again on the guest.~~ (both fixed, [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)) A Continue once brought the guest's Billy in at (40, −50, 40), falling (not reproduced in 17 more Continues; likely a stale bot action, fixed in `f92c441`) ([Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026)).
   * ~~Bosses other than the Queen Leech weren't checked for a crash when the guest takes them over (the leech's was fixed, [Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)). Whether the leech's `+0x6A10` slot is Billy's or Rebecca's is unsure (same).~~ (every boss and the enemies with player fields taken over in each way: no crash; two leech hangs fixed; `+0x6A10` is Rebecca's, [Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026))
   * After pl13 was reloaded mid-fight, the second Proto-Tyrant stood in routine 1/0; whether pl13 can be left mid-fight in play wasn't checked. A takeover after a walk-out can keep the departed player's parked unit as the target for a few seconds ([Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026)).
-  * After a rejoin straight into another room, one tr08 resync: a store bit in fixed objects (node `+0x48`), which the save record doesn't carry. Harmless, explained in [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026). Two non-owner drops in flight at once, each picked up before its answer, are unit-tested one at a time only (same).
-  * `EndSkippedTimer` reads `TimeAttackEnd` from a straight run of ops only ([M7](#m7-leech-form-marcus-visible-game-over-split-4), [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).
+  * ~~After a rejoin straight into another room, one tr08 resync: a store bit in fixed objects (node `+0x48`), which the save record doesn't carry. Harmless, explained in [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026). Two non-owner drops in flight at once, each picked up before its answer, are unit-tested one at a time only (same).~~ (both fixed: the rooms with stored fixed objects follow the record; two drops tested in a unit test and in game, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
+  * ~~`EndSkippedTimer` reads `TimeAttackEnd` from a straight run of ops only ([M7](#m7-leech-form-marcus-visible-game-over-split-4), [M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).~~ (the host no longer reads it, the guest's `TimerOp` stops it; a wrong stop on the guest is undone in 1 s, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
   * ~~After sh0e's Demo 31, `CharChange2` (KeepOwn) leaves Rebecca on the upper floor; only partly checked ([M8](#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8)).~~ (fixed: her PC's rest of T10 attached her to the lift unpaused; she now rides down, `920200a`, [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world))
   * ~~A parked puppet keeps its arrange node, so a resync places it by the host's record ([Resync or join during a grab](#resync-or-join-during-a-grab), [question 5](#open-questions-need-the-game)).~~ (fixed for captures, `7a7fa47`: the node goes where the other player is; between captures the lists still differ and are healed by the room resync)
   * sh16 with the guest in first: when the host came in and took the room over, one leech jumped ~280 units on the guest (seen once, [cutscenes](#cutscenes-and-events-billy-before-the-join-a-cutscene-one-player-watches-enemies-that-come-in-after-an-event-branch-t3coop-cutscenes)).
@@ -3883,7 +3957,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * Door skip `always` before the join: a 15 ms fade-out at the train doors on the host (not co-op) ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).
   * A player's character in a running map moved 24–32 units twice while the other player took an item (its controls were the no-input pad; not reproduced in 3 traced runs, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)).
   * **The shared `data0.bin`'s system data** (options, `sGameInfo`'s records) is the test game's since 16 Dec 2026 00:23: a guest's typewriter save from a game that never read the file wrote it (the owner was repaired at 00:28; slots 1–14 unchanged). The original wasn't kept. The write that did it is gone ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)); any whole-file write from a game whose system data was never read from the file can do the same.
-  * A re-form at a story split (split 1, before Billy joins), a guest invited while its own save screen reads or writes, and the join back-out over Steam weren't tried ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)).
+  * ~~A re-form at a story split (split 1, before Billy joins), a guest invited while its own save screen reads or writes, and the join back-out over Steam weren't tried ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)).~~ (all tried; split 3's forced re-form fixed, the reload at a busy title fixed, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
 * **Harness-only states** (not reachable in play):
   * tr0f T6 with flag 98 set by hand before Demo 2 crashed both games ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable)).
   * tr06 T9–T11 with flag 73 set but T8 never run requested a game over ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
