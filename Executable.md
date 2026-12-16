@@ -429,6 +429,18 @@ See [[Pause Menu]].
 | `0x61312E` | `execSave`'s success calls `sExtraData` `0x586E50` (its only caller) right after `sSaveManager +0x24 = slot` |
 | `0xDCC131` | Back to the title's main menu (state `0x1F`); `aTitle +0x38` is the `uGUITitle` |
 
+### The switch-character button held (Jan 28 2025, 16 Dec 2026)
+
+Used by co-op's hold to swap ([[Co-op#swap-and-spectating-label-16-dec-2026]]). The `cPlayerPad` slots (`+0x4C` change character: `0x5FF9D0` for the keyboard, `0x5FDE50` for the pad) only answer "pressed this frame"; the held state is read from the data they read.
+
+| Address | What |
+|---|---|
+| `0xCE55E0` | `cPlayerPad` (composed input): `+0x04` the pad scheme (`cPadControl`), `+0x08` the keymap (`cKeyControl`) |
+| `0xCE52F8` / `0xCE5388` | `cPadControl` vtables (channel 0 / 1): `+0x04` the `sPad` slot it reads, `+0x08` the control type (0..7) |
+| `0xCE54C0` | `cKeyControl` vtable: `+0x04` `keys[21]` (VK codes); key 16 (`+0x44`) is change character (V by default) |
+| `0xE2D7C8` | `sGamePad` (`sPad`): slot *n* at `+n*0x2CC`; `+0x198` held buttons, `+0x1A0` pressed this frame |
+| `0xDD10E8` | Button masks, one `0x2C` row (11 words) per control type; word 6 (`+0x18`, `0xDD1100` for type 0) is change character (`0x5FDE6B`) |
+| `0xE2E148` | `sKeyboard*`: `+0x120` on bits (VK-indexed), `+0x160` trigger bits |
 ### config.ini, sApp and sound (Jan 28 2025, static, 15 Dec 2026)
 
 | Address | What |
@@ -473,7 +485,7 @@ Since 15 Dec 2026 (branch `t3/coop-layout`) the co-op code reaches the exe throu
 | `game/item/sItem.h` | `vtable 0xCC6D78 sItem`, `0x4DB4C0 addItem`, `0x4DB6B0 reload`, `0x4DB910 removeItem`, `0x4DB9C0 useAmmo`, `0x4DD580 weaponOf`, `0xDCBF44 instance` |
 | `game/item/sItemPut.h` | `0x4DE500 put`, `0x4DE730 pickup`, `0xDCE0A8 instance` |
 | `game/item/uItem.h` | `vtable 0xCC7CE0 uItem` |
-| `game/pad/cPlayerPad.h` | `vtable 0xCE55E0 cPlayerPad`, `vtable +0x44 action`, `vtable +0x48 actionPressed` |
+| `game/pad/cPlayerPad.h` | `vtable 0xCE55E0 cPlayerPad`, `vtable +0x44 action`, `vtable +0x48 actionPressed`, `vtable +0x4C changeCharacterPressed`, `vtable +0x88 mapPressed`, `vtable +0x8C inventoryPressed`, `0xDD10E8 ButtonMasks` (16 Dec 2026: `cPadControl`, `cKeyControl`, the held button) |
 | `game/pad/sGamePad.h` | `0x600630 getPlayerInput`, `0xE2D7C8 instance` |
 | `game/room/sRoomControl.h` | `vtable 0xCE75D8 sRoomControl`, `0x60E290 startCamera`, `0x60F710 startCaption`, `0x610E00 requestPhase`, `0xDCBEB4 instance` |
 | `game/save/cSaveManager.h` | `0x6127D0 applySlot`, `0x612AD0 opCreate`, `0x612C40 opDelete`, `0x613080 opSave`, `0x6136D0 capture` |
@@ -488,6 +500,7 @@ Since 15 Dec 2026 (branch `t3/coop-layout`) the co-op code reaches the exe throu
 | `game/unit/uGameModel.h` | `0x6534F0 setHideReason` |
 | `mt/sApp.h` | `0xE2D82C instance` |
 | `mt/sArea.h` | `vtable +0x28 changeArea`, `0xE2D8C0 instance` |
+| `mt/sKeyboard.h` | `0xE2E148 instance` (16 Dec 2026) |
 | `mt/sMain.h` | `0xE2D904 instance` |
 | `mt/sSound.h` | `0x643490 refreshBgm`, `0x644740 playSe`, `0xDD20A0 instance` |
 

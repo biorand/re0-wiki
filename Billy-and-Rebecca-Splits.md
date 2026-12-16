@@ -370,3 +370,5 @@ Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC
 While it spectates, a PC holds its own characters still whenever the playing player's are (a menu, a message, a door, the pause menu, a load), and it can't open the inventory or the map; the pause menu stays ([Co-op, Test session fixes](Co-op#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).
 
 The train brake (`tr00` T3 → `tr0a` T4/T5) is a **wait**, not a spectate. Flag 109 picks the runner (0: Rebecca), and the other player's character stays at the brake in `tr00` until the card is used. `pl18` T2 keeps both players in play: Billy fights, and the Rebecca player turns the 4 valves that the AI turns in single-player.
+
+A spectating player sees "Spectating *name*" at the top of the screen. Holding the switch-character button to swap characters with the other player is refused during every stretch above, the brake's wait included: both characters must have the role Play. The swap is allowed again once the split ends ([Co-op, Swap and spectating label](Co-op#swap-and-spectating-label-16-dec-2026)).

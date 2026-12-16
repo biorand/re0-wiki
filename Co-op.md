@@ -3647,6 +3647,113 @@ Commits `ac84eb2` (the host keeps its character, **protocol 16**), `3e17668` (th
 * The test rig's shared `data0.bin`: a guest's typewriter save writes the file read just before it; a host's save in between (seconds) would be overwritten. On two PCs each player has its own file.
 * The joiner always gets the character the host doesn't control; with a spectator (Billy before the join) the host keeps its own.
 
+### Swap and spectating label (16 Dec 2026)
+
+Two features asked for after the 15 Dec 2026 test session: a label that says who a player is watching, and holding the switch-character button to swap characters with the other player.
+
+#### Hold to swap characters and the "Spectating" label (branch `t3/coop-swap`)
+
+Commits `ee08374` (game layout: the button held), `36f0858` (overlay labels), `9a543ad` (`coop/swap.h`, pure, tested), `e7a247e` (co-op glue, bot `CoopTest 30`, re0-inspect), `c497e3d` (harness), `fc2963b` (**protocol 17**, the host's guest character after a swap), `f5e7cb4` (harness: refusals, resync). Head `f5e7cb4`, rebased on `coop` `f8a6025` (after the [sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session) branch, protocol 16). Jan 28 2025 build, pair `F:\re0-coop\p2` (A host, B guest), 127.0.0.1, `--name A` / `--name B`.
+
+**The label.** While this player controls no character, "Spectating *name*" is drawn at the top centre of the screen. This covers the guest before Billy joins, a player whose split role is Spectate, and a player watching with the short press. *Name* is the session's name for the other player: the Steam persona, or `--name` on a LAN. It is reduced to printable ASCII, at most 24 characters (`swap::ScreenName`), and falls back to the character's name. The label sits `2.5 × margin` below the top edge at 0.9 × the font scale, above the game's message box and clear of the HP/item screens, which are full-screen menus. Its alpha pulses between 0.6 and 1.0 every 2.6 s (`swap::PulseAlpha`, a cosine), and it fades in over 0.35 s and out over 0.7 s (`swap::Fade`). It is drawn by the loader's D3D9 Present hook (`debugdraw::SetOverlay`, slot 0, `Anchor::TopCentre`), which co-op installs in every build, not only debug ones. A player whose split role is Wait (the brake) still controls its character, so it gets no label.
+
+**The hold.** The switch-character button (V on the keyboard, the pad's change-character button) works as follows:
+* A press shorter than 3 s still toggles the watch (the camera follows the other player, [spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)). It now toggles **on release**, not on press, so a hold that will become a swap never flicks the camera first. The cost is that the watch starts when the button comes up.
+* Held for 3 s, this player asks to swap. "You want to swap characters" appears at the top right of this screen (white, with a two-arrow icon). "*Name* wants to swap characters" appears at the top right of the other screen (amber), from `PlayerState` flag `kStateSwapWant` (`0x0200`). A request that starts while watching ends the watch first.
+* Letting go cancels this player's request, and the line fades out on both screens. A new hold asks again.
+* When both players ask at the same time, they swap. Each takes the other's character, in the other's room if they are apart. The host stays the host.
+
+`swap::Hold` (Idle, Down, Requesting, Spent) turns the held bit into a short press, a request start and a request end.
+
+**Reading the button held.** The game's own zap slots (`cPlayerPad` vtable `+0x4C`) only report "pressed this frame", so the held state is read underneath them:
+* The keyboard: the keymap's key 16 (`cKeyControl::mKeys[16]`, `+0x44`, V by default) in `sKeyboard`'s on bits (`+0x120`).
+* The pad: the pad scheme's `sPad` slot and control type (`cPadControl +0x4` / `+0x8`), that slot's held word (`sPad +n*0x2CC +0x198`), and the button mask row (`0xDD10E8 + type*0x2C`, word 6 = change character).
+
+The vtables are checked before reading. Addresses are under [[Executable#the-switch-character-button-held-jan-28-2025-16-dec-2026]].
+
+**When a swap is refused.** A box shows for 2.5 s: "Can't swap characters: *reason*." (`InviteShowNote`), with a log line. `swap::Evaluate` checks these in order:
+
+| Order | Refusal | When |
+|---|---|---|
+| 1 | no other player | no session, or the link isn't up |
+| 2–3 | a player is spectating | this player or the other has the split role Spectate (also the guest before Billy joins) |
+| 4 | during an event | the story barrier is active, a pull or direct event waits, or the camera target is 2 (a script's camera) |
+| 5 | the story keeps the characters where they are | either character's split role isn't Play (for example the brake's Wait) |
+| 6 | during a door or a load | this PC is in a door or a warp, or can't request a warp, or a swap placement is pending, or the other player's room can't be warped into, or the other player is in a door or not playable |
+| 7 | while a menu is open | inventory, map, pause, examine, or a held character line; also any non-main room phase, such as game over |
+| 8 | a character is hurt or grabbed | this character's HP ≤ 0, it is held, or its think state is damage; or the other player's state has damage or dying |
+| 9 | the game is syncing | a bag change in flight |
+
+A request is checked on the requesting PC when the 3 s mark passes, and refused there at once. Watching is not a refusal: the hold ends the watch.
+
+**The handshake.** These are sync-channel messages, ordered against the other sync messages by inbox tickets:
+1. When both PCs ask, the host checks its own conditions and sends `SwapGo` (`0x196`), with its refusal, if any.
+2. The guest checks its conditions and answers `SwapReady` (`0x197`) with its handover: character, HP, room, position, yaw, status, weapon (`0x20` bytes).
+3. The host sends `SwapCommit` (`0x198`) with its own handover.
+
+During the round trip both PCs hold their characters still (`sGameUnit::holdLine(9)`, no input). A released button anywhere cancels. Timeouts: 3 s for Go, 10 s for the commit. All of this is pure code in `swap::Coordinator`.
+
+**What a swap does on each PC** (`SwapCommit`):
+* The watch ends. The session's character changes (`SetSessionCharacter`).
+* The bags' owners flip (`BagSync::SwapOwner`: the bags stay with their characters).
+* The story's and enemies' local character change (enemy ownership stays per room).
+* The other player's state buffer and the puppet's mirrors are reset. The old puppet is unhidden and made solid, its hold and damage think are cleared, and it gets the handover's HP, poison and weapon.
+* `playerChange` + `resetAfterChg` is called through `ApplyCharacter`.
+* In one room, the new character is placed at the handover's position. Apart, the PC warps into the other player's room (`RequestRoomWarp`) and places the character there once the room is playable (15 s limit).
+
+For 3 s, or until the other player's first state arrives, the old puppet's AI doesn't run.
+
+**Protocol 17.** It adds the three swap messages and `kStateSwapWant`. After a swap the host also updates the guest character that the endpoint sends in later HelloReplies (`net::SetGuestCharacter`, applied on the network thread). A reconnect therefore keeps the swapped characters. Before this, the guest would have been switched back by `AssignedCharacter`.
+
+**Tested in game.** All state was read through `EnhancedDebugState` v3 (re0-inspect `coop`: label text and alpha, hold, stage, swaps, character, last refusal, the two top-right lines) and the logs. The hold was driven by `CoopTest 30` (the button held for *i1* ms, 0 lets go), and twice by the real V key.
+
+| Case | Result | Time |
+|---|---|---|
+| Label on the guest before the join | "Spectating A", alpha 0.6–0.95 sampled over 3 s | — |
+| Refusal before the join (both hold) | A: a player is spectating (other), B: (own); box shown | 3.2 s |
+| A asks first, B second (one room) | swap; positions, bags, thinks right on both; each PC moves the right unit | 5.0–6.1 s |
+| B first (swap back) | swap | 9.9 s |
+| Cancel by A, cancel by B | the other screen showed the request (alpha 1 / 0.93), then nothing; no swap | ~8 s each |
+| Cancel, then a new hold | swap | 18.1 s |
+| The real V key on both | swap | 6.5 s |
+| A short press while watching, then a hold | the watch toggled on release ("Spectating A"); the hold ended it, then swap | 4.9 s |
+| Apart (pre-rebase: ch14 / ch18; after: tr21 / tr22) | each PC warped into the other's room and placed its new character at the handover position after 1.35–9.9 s; enemies followed the rooms | 5.2–5.5 s |
+| A door after a swap | the puppet shows on both | 3.7–4.5 s |
+| Resync (`CoopTest 14`) after a swap | the guest keeps its new character (protocol 17); positions and bags agree | 3–10.8 s |
+| Save after a swap (host, slot 16) | written (`data0.bin` changed); the loaded save was not checked | 4.6 s |
+| Refusal: inventory open on A / on B | while a menu is open | 3.1–4.0 s |
+| Refusal: A warps 2.6 s into its hold | during a door or a load | 3.1–3.3 s |
+| Refusal: A hit (tr1f, group 3 index 0) / B hit while A holds | a character is hurt or grabbed | 3.2 s |
+| Refusal: B dies (game over) while A holds | a character is hurt or grabbed | 3.9 s |
+| Refusal: during Demo 29 (tr00) | during an event | 3.2 s |
+| Refusal: the brake's split (timer running), A and B | the story keeps the characters where they are | 3.2–3.3 s |
+| Refusal: apart with the other player fighting tr1f's enemies | a character is hurt or grabbed (correct: B was in a damage state from 99.6 to 104.6 s) | 3.0 s on each PC |
+
+`ctest`: 17/17 passed. `coop_game_test` gained `TestSwapHold`, `TestSwapEvaluate`, `TestSwapHandshake` and `TestSwapLabels`. The build had 0 warnings.
+
+**Cycle times** (`Setup-Tr07` 20–35 s + `Join-Fast2` 40–57 s = ready in 64–92 s):
+
+| Cycle | Time | What changed |
+|---|---|---|
+| Same-room battery (`Test-SwapRoom`, 6 cases) | 122 s in one session | — |
+| 1 (after the rebase) | — | the battery stopped on the guest's assert (below) |
+| 2 | 381 s | the split case hung after a lethal test hit (3/7) sent both to the title |
+| 3 | 227 s | the lethal hit replaced by a knock back (3/0) |
+| 4 | 159 s | removed the split-by-flags case: split roles belong to the host and survive a resync, so cage flags can't make a spectator; PreJoin covers it |
+| 5 | 147 s | — |
+
+**Open.**
+* The guest asserted once: `cPlayerSubThink.cpp:1867 target != nullptr`, in `getSubThinkParam` (`0x4F4E80`) from `subThinkEscape` (`0x4EEB50`). This was the partner AI's escape with no enemy target. It happened in an artificial setup: cage flags 178 = 1 / 177 = 0 set by hand in tr1f with its enemies, then a resync. The guest (Rebecca after a swap) resumed as a spectator, and its parked puppet ran the AI. It was not seen again in tr21 (no enemies). No swap code runs on that path.
+* Not tried in game:
+  * a real gamepad's held button (only the keyboard and the virtual hold were used);
+  * spectating at a real split other than PreJoin (split 5's cage);
+  * loading the save made after a swap;
+  * a swap over Steam.
+* Decisions to check:
+  * Watching doesn't refuse a swap: the hold ends the watch.
+  * A Wait role (the brake) refuses the swap and gets no label.
+  * "Spectating" is shown to a watcher too.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -3665,6 +3772,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Bugs and limits seen in game
 
+* **The guest's partner AI asserted at a resync while spectating** (`cPlayerSubThink.cpp:1867 target != nullptr`, `subThinkEscape` with no enemy target), once, with split 5's cage flags set by hand in tr1f with its enemies ([Swap and spectating label](#swap-and-spectating-label-16-dec-2026)).
 * **Results counts are per PC.** Kills, shots and time on the results screen are each PC's own, and ~~kills made through the network count on neither PC~~ (fixed: they count on the shooter's PC, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)) ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
 * **Enemies falling through the floor on the owner** (two Cerberus, one spider; cause unknown, not seen again after the Dec 2026 fixes): [Enemy sweep, Open](#open-1). Now guarded: a unit 3000 below its ground goes back where it was first seen, with a log line of its last frames ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).
 * ~~**A dog's pin can't kill the non-owner player.** On the owner's PC the dog lets the other player's puppet go after ~1.8 s; in single player (and on the owner's own player) a pin that isn't struggled out of kills at any HP ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).~~ (fixed: the owner reads the other player's real struggles, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026))
@@ -3723,6 +3831,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Not tried in game
 
+* **Hold to swap** ([Swap and spectating label](#swap-and-spectating-label-16-dec-2026)): a real gamepad's held button, a swap at a real split other than PreJoin, loading the save made after a swap, a swap over Steam.
 * **Enemies:** ~~hunters, crows, Cerberus, Plague Crawlers and the bosses other than the Centurion and the Queen Leech. The knife in game.~~ (tried with synthetic hits from both PCs, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)). Still not tried: ~~the first Proto-Tyrant (bt02)~~ (pass, [Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)); ~~the Lurker's swallow~~ (pass after a fix, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)), ~~the Plague Crawler's~~ (pass, same) and ~~the Centurion's attacks~~ (it didn't attack Billy at 1 HP in 85 s, [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026); pass with Billy kept near it, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026); the host's PC as its owner not reachable); real (keyed) shotgun and knife use ([M5](#m5-enemies)).
 * **Combat effects:** the spider's, Stinger's, Plague Crawler's, leeches' and Marcus's hit effects on the other PC (unit-tested, zombies only in game); explosions on enemies; why Emily's PC logged 0 played shots of Ted's in the 15 Dec 2026 session ([combat effects](#combat-effects-the-other-players-shots-the-owners-blood-death-effects-sounds-branch-t3coop-effects)).
 * **Menus:**
