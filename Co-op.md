@@ -4685,6 +4685,7 @@ Run-Regression -Sessions Soak                 # 20 minutes under the network sim
 | `S1.live-power` (F) | doors: the power from the roof swaps the other player's kitchen (tr22 -> tr15) in place |
 | `S1.solo-skip` (F) | cutscenes: a cutscene one player watches alone is skipped by that player's Esc |
 | `S1.warp-trigger` (F) | M6/mixed door skip: tr06 T8 fired during the other player's load is replayed; Movie 2 once on both |
+| `S1.trigger-stall` (F) | open items day: each PC frozen 1.5 s while tr06 T8 restarts every frame: no new run of T8 sent ([T8 re-run](#the-tr06-t8-re-run-after-movie-2-one-long-frame-expired-the-trigger-dedupe-window-branch-t3coop-t8-rerun)) |
 | `S1.object-action` (F) | world: pl0b T3's turning wall (an Action) turns on the other PC too |
 | `S1.shots-effects` | effects: the guest's SMG burst: the host's puppet draws the same flashes; team shot counts equal |
 | `S1.kills` (F) | M5: tr1e's zombies at HP 1, shot by the guest: dead on both PCs |
