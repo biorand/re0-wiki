@@ -3655,7 +3655,7 @@ Two features asked for after the 15 Dec 2026 test session: a label that says who
 
 Commits `ee08374` (game layout: the button held), `36f0858` (overlay labels), `9a543ad` (`coop/swap.h`, pure, tested), `e7a247e` (co-op glue, bot `CoopTest 30`, re0-inspect), `c497e3d` (harness), `fc2963b` (**protocol 17**, the host's guest character after a swap), `f5e7cb4` (harness: refusals, resync). Head `f5e7cb4`, rebased on `coop` `f8a6025` (after the [sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session) branch, protocol 16). Jan 28 2025 build, pair `F:\re0-coop\p2` (A host, B guest), 127.0.0.1, `--name A` / `--name B`.
 
-**The label.** While this player controls no character, "Spectating *name*" is drawn at the top centre of the screen. This covers the guest before Billy joins, a player whose split role is Spectate, and a player watching with the short press. *Name* is the session's name for the other player: the Steam persona, or `--name` on a LAN. It is reduced to printable ASCII, at most 24 characters (`swap::ScreenName`), and falls back to the character's name. The label sits `2.5 × margin` below the top edge at 0.9 × the font scale, above the game's message box and clear of the HP/item screens, which are full-screen menus. Its alpha pulses between 0.6 and 1.0 every 2.6 s (`swap::PulseAlpha`, a cosine), and it fades in over 0.35 s and out over 0.7 s (`swap::Fade`). It is drawn by the loader's D3D9 Present hook (`debugdraw::SetOverlay`, slot 0, `Anchor::TopCentre`), which co-op installs in every build, not only debug ones. A player whose split role is Wait (the brake) still controls its character, so it gets no label.
+**The label.** While this player controls no character, "Spectating *name*" is drawn at the top centre of the screen. This covers the guest before Billy joins, a player whose split role is Spectate, and a player watching with the short press. *Name* is the session's name for the other player: the Steam persona, or `--name` on a LAN. It is reduced to printable ASCII, at most 24 characters (`swap::ScreenName`), and falls back to the character's name. The label sits `2.5 × margin` below the top edge at 0.9 × the font scale, above the game's message box and clear of the HP/item screens, which are full-screen menus. Its alpha pulses between 0.5 and 1.0 every 2.6 s (`swap::PulseAlpha`, a cosine; 0.6 before the [label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label)), and it fades in over 0.35 s and out over 0.7 s (`swap::Fade`). It is wanted the whole time this player has no character, also between story sessions: during a resync or the join load, the split roles come from the flags (`swap::LabelWanted`, [label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label)). It is drawn by the loader's D3D9 Present hook (`debugdraw::SetOverlay`, slot 0, `Anchor::TopCentre`), which co-op installs in every build, not only debug ones. A player whose split role is Wait (the brake) still controls its character, so it gets no label.
 
 **The hold.** The switch-character button (V on the keyboard, the pad's change-character button) works as follows:
 * A press shorter than 3 s still toggles the watch (the camera follows the other player, [spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)). It now toggles **on release**, not on press, so a hold that will become a swap never flicks the camera first. The cost is that the watch starts when the button comes up.
@@ -4885,6 +4885,57 @@ No path a player reaches equips an unloaded weapon. The inventory, the room load
 
 Cycle 1 → 2: walking the guest by hand-read positions with `Insp players` every ~300 ms (one sample per walk) → `re0-inspect sample players 33` in the background during the hold (35 samples per walk). Reading the exe: the installed exe is encrypted (SteamStub), so the code was read from the running game's memory (`re0-inspect dump 0x401000 0x800000`) and disassembled with capstone.
 
+#### The spectating label: shown the whole time, half to full (branch `t3/coop-spectate-label`)
+
+Ted's report: "Spectating *name*" faded out while he was still spectating. It should stay up the whole time and pulse lightly from half to full.
+
+Commits `e651488` (`swap::LabelWanted`, the pulse 0.5..1.0, tests), `781d446` (glue, `EnhancedDebugState` v4), `1e3b09c` / `632f7bb` (harness), `93e5886` (regression check). Rebased on `coop` `5d1fa8a`. **No protocol change** (still 25). Jan 28 2025 build, pair `F:\re0-coop` (A host, B guest), 127.0.0.1.
+
+**How it was measured.** `EnhancedDebugState` v4 adds `labelInputs` (`+0x1B0`): what decided the label this frame, as bits (1 a session, 2 the story's roles say spectate, 4 the watch, 8 a story session exists, 16 the label is wanted, 32 the flags' roles say spectate). `re0-inspect coop` prints it as `label inputs 0x..`. Both games were sampled every 50 ms with `re0-inspect sample coop 50` in the background, and each step of a case was marked with a timestamp (`Start-LabelSample`, `LabelMark`, `LabelSegments` in `coop-test.ps1`). No screenshots were used.
+
+**The cause.** The overlay itself never stops drawing: `debugdraw` draws its slots on every `Present`, in every phase. The label's condition was `session && (StorySpectating() || watch)`. Between story sessions (a resync, and the join load of a mid-game rejoin) the story session is off for 2–4 s while the network stays connected. `StorySpectating()` then falls back to the flags only for Billy before the join (flag 98). So a **guest** that spectates in a split (the basement fall, the Centurion's cage) lost the label at each of its own resyncs and rejoins. Measured before the fix: alpha down to 0.00–0.05 for ~2 s, then a new fade-in. The host never lost it, because the host's story stays on while connected. Billy before the join never lost it either, because of the flag-98 fallback. Every other case in the list below held even before the fix.
+
+**The fix.** `swap::LabelWanted` (pure, tested) decides the label. With no session, there is no label. With the watch on, it is shown. While a story session exists, its split roles decide. Between story sessions, while connected, the split roles that the flags give decide (`StoryLabelInputs`: `SplitPolicy::FromFlags`, which `StartStory` reads first). In every case tried, the host's directive agreed with the flags. `StorySpectating()` itself is unchanged, because the parking, AI, enemy and think code all depend on it. `kPulseLow` is now 0.5 (the period stays 2.6 s, a cosine). No debounce was added: in ~30 minutes of 50 ms samples, no momentary false was seen outside the story gap. The log says `overlay: no story session (a resync or the join load): the label follows the split roles the flags give` once per gap.
+
+**Tested in game** (after the fix; sampled every 50 ms). The *min / max* columns are the alpha while the label was wanted, after its first fade-in. Pass rule: never below 0.5 while spectating, except the first fade-in.
+
+| Case | Spectator | Other player's actions | Min / max | Drops |
+|---|---|---|---|---|
+| Billy before the join (guest) | B | A's inventory, map, pause; A warps tr07 → tr06 and back, B follows | 0.50 / 1.00 | 0 |
+| — the same, B's resync | B | — | 0.50 / 0.99 | 0 (inputs `1B > 31 > 1B`: the flags held it) |
+| — the same, B restarts and rejoins mid-game | B | — | 0.50 / 1.00 | 0 (the new process: `31` from its first sample) |
+| — the join (Movie 4, Demo 26, the manual's item screen on A) | B | — | 0.50 / 1.00 | 1, at "Billy plays again" (the real end) |
+| Billy before the join (host, roles swapped) | A | B's inventory, map, pause; B's resync | 0.50 / 1.00 | 0; 1 at the join (the real end) |
+| The basement fall (split 7), guest Rebecca | B | A's inventory, map, pause; A warps dm0b → dm04 and back, B follows | 0.50 / 1.00 | 0 |
+| — the same, B's resync (**the bug**: 0.00 before) | B | — | 0.50 / 1.00 | 0 (`1B > 31 > 1B`) |
+| — the same, B restarts and rejoins mid-game | B | — | 0.50 / 1.00 | the process restart; the new process shows it 1.3 s after it connects (once the host's save has loaded), then fades in |
+| — the rescue (dm05) | B | — | 0.50 / 1.00 | 1, at the rescue (the real end) |
+| The fall (split 7), host Rebecca (before the fix) | A | B's inventory, map, pause; B warps and A follows; B's resync | 0.60 / 1.00 (old pulse) | 0 |
+| The Centurion's cage (split 5), guest Rebecca | B | A's inventory, pause; B's resync | 0.50 / 1.00 (0.52 at the resync) | 0; 1 at split 6 (the real end) |
+| The Centurion's cage, host Rebecca (before the fix) | A | B's inventory; B's resync | 0.60 / 1.00 (old pulse) | 0; 1 at split 6 |
+| The watch (B's short press, after the join) | B | A's inventory, map, pause | 0.50 / 1.00 | 0; 1 when A warped away (the watch's own end: the other player left the room) |
+
+Cutscenes: the overlay draws during them. Before the join, B's label stayed up through Demo 2, Movie 4 and Demo 26 (skipped) and the manual, until Billy played. A split spectator's label stayed up through Demo 38 / 51 (split 5) and the fall's events. A watch ends on an event, a door or a load of the watcher's own (`StopWhy::Phase` / `Camera`), as designed. It does not end on the other player's menus or pause.
+
+`ctest`: 20/20 passed. `TestSwapLabels` checks the pulse range (0.5..1.0, sampled over three periods) and every branch of `LabelWanted`. The build had 0 warnings. The regression check `S1.spectating-label` now also needs the pulse's low at 0.45 or more.
+
+**Cycle times:**
+
+| Cycle | Time | What it covered |
+|---|---|---|
+| 1 (before the fix) | 302 s | Billy before the join, title session: menus, door, warp, resync, join, watch |
+| 2 (before the fix) | 391 s | host split spectator: the fall, split 5 |
+| 3 (before the fix) | 329 s | the rejoin mid-game; swapped roles, a guest split spectator: **the drop found** |
+| 4 (the fix) | 700 s | every case above in one run (setup 29–33 s, the fall 96 s, split 5 by route 220 s) |
+| 5 (the fix) | 132 s | the guest as the Centurion's captive |
+| 6 | 103 s | a repro try of the crash below (not reproduced) |
+| 7 (the rebased head) | 29 s | Billy before the join: the pulse 0.50..1.00, a resync held (`1B > 31 > 1B`) |
+
+**Open.**
+* The guest **crashed once** at `0x526490` (`uCharaBase::getScene` on a null unit, `ecx = 0`). It was in an `EventProc` (stack `0x5825EA` ← `0x5833E0`, the EventProc dispatch) in the rest of sh1d T8, right after it played Demo 38 directly ("direct Demo 38 finished … rest of sh1d T8 runs here from 0x3B1"). The setup was swapped roles (host Billy, guest Rebecca), in a session the guest had restarted and rejoined mid-split-7, then the rescue, then `Route-Split5`. The guest arrived in sh1d while the event was already on. Not my area, and not reproduced: a rejoin then split 5 played T8's rest normally (no direct playback), and so did split 5 without a rejoin.
+* A restarted guest's label waits for the host's save to load before it can know its split role (1.3 s at the title / load), then fades in. Before the join, Billy's label shows from the first connected frame.
+* The voluntary watch ends when the other player leaves the room, as designed. A watcher keeps its own character.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -4970,6 +5021,8 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * ~~**A pushed crate moved on the pusher's PC only**~~ (fixed: its state goes to the other PC, both-pushes end with the host's crate, and a player coming into the room gets the crates pushed there, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
 * **dm0a T4, the last one out**: the leaver's flag 394 = 0 is undone within the door, before it is synced (also on a PC alone); dm0a's entry setup may not run again ([partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
 * **sh1f T4 / pl21 T2** pull the other player into the room the presser is leaving, not through the door with it (design question, [partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
+* ~~**The "Spectating" label faded out while spectating** (Ted, 16 Dec 2026)~~ (fixed: a guest that spectates in a split lost it at each of its own resyncs and mid-game rejoins, when the story session is off; between story sessions it now follows the split roles the flags give, and it pulses 0.5..1.0, `781d446`, [label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label))
+* **The guest crashed once at `0x526490`** (`getScene` on a null unit, from an `EventProc` in the rest of sh1d T8 right after a directly played Demo 38), with roles swapped, in a session the guest had rejoined mid-split-7. Not reproduced ([label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label)).
 
 ### Not tried in game
 
