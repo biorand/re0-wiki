@@ -423,11 +423,18 @@ See [[Pause Menu]].
 | `0x5D6400` | `sGameGUI::getLanguageShortName()` (`*0xE2DAA4`) |
 | `0x5CC350` / `0x5CB320` | `uOptionManager::start` / `isEnd` (reads and clears `+0x49`); `+0x4B` in game, `+0x4C` Quit Game, `+0x54` state; its units on move line 22 |
 | `0x652BC0` / `0x652CE0` | `sGameUnit::isPauseType` / `setPauseType`; masks `0xDB5EF0` (`{move, draw}` ×14; mode 6 `0x9FEFFF7E`); line flags `+0x28 + line*0x18` (`0x2` no move, checked by `sUnit::moveAfter 0x7279E0`, which then needs the unit's `0x400`) |
-| `0x5ADCA0` | `sGameOver::initGameOver(unit, cause)` (`*0xDCE11C`): room phase 14; `youAreDeadUpdate 0x5AE100` ends with `0xDCC131 = 1` and phase `0x17` (`0x5AE79C`) |
-| `0xCE6AA0` | `cRoomPhaseExit` vtable, move `0x608820` (slot `0xCE6ABC`): Leech Hunter → `0xDCC024`, `0xDCC131 == 1` → `aTitle`, else `0xDCC07C` |
+| `0x5ADCA0` | `sGameOver::initGameOver(unit, cause)` (`*0xDCE11C`): room phase 14; `youAreDeadUpdate 0x5AE100` ends with `aTitle::msbGameReset = 1` and phase `0x17` (`0x5AE79C`) |
+| `0xCE6AA0` | `cRoomPhaseExit` vtable, move `0x608820` (slot `0xCE6ABC`): Leech Hunter → `0xDCC024`, `msbGameReset == 1` → `aTitle`, else `0xDCC07C` |
 | `0x405140` | `aInGameStart::init` (slot `0xCB5A80`); `aInGameStart`'s parent area type is `aGame`, so starting it from a game keeps that `aGame` |
 | `0x61312E` | `execSave`'s success calls `sExtraData` `0x586E50` (its only caller) right after `sSaveManager +0x24 = slot` |
-| `0xDCC131` | Back to the title's main menu (state `0x1F`); `aTitle +0x38` is the `uGUITitle` |
+| `0xDCC131` | `game::area::aTitle::msbGameReset` (the original name; was our `uGUITitle::sBackToMenu`): back to the title's main menu (state `0x1F`); `aTitle +0x38` is the `uGUITitle` |
+| `0x5AA2C0` / `0x5AA410` / `0x5AA4A0` | `uGUIFade::startBlackIn(seconds)` (from black to clear) / `startBlackOut` (clear to black, from transparent) / `startBlackOutFromCurrent` (to black from the colour now); `uGUIFade` (vtable `0xCDA828`, on move line 22 by `sFade::load`, priority `0x7FFFD28`, below the pause menu's `0x7FFFD32`): `+0x274` colour now, `+0x278` start, `+0x27C` target (ARGB, colour `MtColor::Black` `0xDC20E0`), `+0x280` done. `0x5A28D0` (on `sFade`): the fade is on and its target is black (the status screen skips its fade out then, `0x5D846D`) |
+| `0x5D8498` … `0x5D83FD` | The status screen around its Options: mode 6 fades out (1.0 s) unless already black → 7 waits for `+0x280`, starts the manager (`0x5D84F5`) → 9 waits for `isEnd` → 4 → `startBlackIn(0.5)` (`0x5D83FD`). The Options' top list fades in from black on opening (`0x5C7D88`, 0.5 s) and out on every exit (`0x5C7FDF`, `0x5C8780`, 0.5 s), and waits |
+| `0x5CBE29` … `0x5CBE76` | `uOptionManager` state `0x15` with `+0x4C` (Quit Game): rumble off `0x661090`, sound `0x649D10(300)`, `forceDisableGamePause`, state `0x16` (the title). Nothing undoes the pause menu's sound pause there |
+| `0xDD20A0` | `game::sound::sBH0Sound::mpInstance` (an `sSoundManager`, DTI parent `0xDD20E8`, size `0x1FF0`). `0x643C10` (our `DemoMasterVolDown(bgm, env, frames)`, the pause menu's start `0x5CCC2A`: 30%) and `0x643B00` (our `DemoMasterVolReset(frames)`, `phaseGameReset` `0x5CCA04`, frames = `uGUIPause +0x274` (0.2) × `sMain +0x38`) set fades in `+0x1F2F`…`+0x1F5C` (4 channels: value, start, target bytes, length and time floats; `sBH0Sound::move` `0x646940` applies them and resets the bytes at the end: read the volume in effect from `sSound`) |
+| `0x64A7A0` / `0x64B050` | `sSoundManager`: our `pauseSound` (sets `+0xED8`, pauses the pausable sounds at `+0xBB8`; the pause menu's start `0x5CCC35`) / our `resumeSound(discard)` (clears `+0xED8`; 0 resumes and plays the queue, 1 stops and frees; `phaseGameReset` `0x5CCA11` with 0). While `+0xED8` is set `playSoundImpl` (`0x64AB7B`) queues pausable sounds (32 × 8 bytes at `+0xDBC`) |
+| `0xE2E088` | `sSound*`: master volumes in effect, `+0x5BAA8` BGM (`setBgmMasterVolume 0x7F0AB0`), `+0x5BAAC` ambience (`setEnvMasterVolume 0x7F0CE0`); SE `0x7F3740` |
+| `0xE2D904` | `sMain*`: `+0x38` frames a second (30 in game) |
 
 ### The switch-character button held (Jan 28 2025, 16 Dec 2026)
 
