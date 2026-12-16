@@ -3892,6 +3892,78 @@ Branch `t3/coop-session-2` (on `coop` `f5e7cb4`). Jan 28 2025 build, test pair `
 * **After the split 3 re-form**, Billy stood at (350, 69) next to Rebecca, likely tr00 T4 (PartnerOnly moves the partner). Not looked at.
 * **Not looked at** (each harmless and needs its own story spot): the sh00 resync after the pl0f respawn, M6b's replayed Action rest, and the type 6 trigger restarted after a long cutscene.
 
+#### Menus, saves and the results: running menus, one item box, team results, a guest without a save file (branch `t3/coop-menus-2`)
+
+Branch `t3/coop-menus-2` (on `coop` `7ea3166`). Jan 28 2025 build, test pair `F:\re0-coop\p4` (A host, B guest), 127.0.0.1:27380. **Protocol 19** (`TeamStats` `0x199`, `BoxItems` `0x19A`). Commits: `a46b081` (menu rule), `65742a4` (game layout), `ef919c8` (`save_file=`), `ddb2e33` (results, item box, save guard, ending), `1126d9a` (bot test actions), `5e1cb7d` (harness).
+
+**How it was tested.** Each case was driven by memory writes and bot actions from `tools/coop-test.ps1`: warps, teleports, `Skip-Event`, and waits on logs or memory. Nothing waited on a cutscene, and no case used a screenshot. The new bot test actions are:
+
+* **`CoopTest 42`** opens or closes the F5 debug menu without the keyboard focus.
+* **`CoopTest 43`** presses a DirectInput key through the story's injection. It sets both the keyboard state and the buffered data, and the inventory's command lists read only the buffered data, so the bot's own keys never reached them.
+* **`CoopTest 44`** moves an item into or out of the open item box.
+* **`CoopTest 45`** runs the options save (op 3, slot `0x15`) as leaving the Options list does. It runs only with `save_file=`.
+
+The new test switch **`save_file=<path>`** (in the `[coop]` section) makes this instance's `data0.bin` a local file. It hooks the exe's `SteamRemoteStorage` import. With it, a PC without a save file can be tested without touching the shared file.
+
+New harness helpers: `PhaseCase` (a menu on one player while the other plays), `Open-Typewriter`, `Open-SaveScreen`, `Open-Files` (inventory flow `+0x290` = 4), `Inv-Next` (`+0x2AC` 1 map, 2 options), `BK`, `Inv-Combine` (the combine target cursor is `uGUISubMenu +0x2B8`, state 11; command 1 is Combine, and command 2 is the 3D check view, whose arrows rotate the model), `Open-Box`, `Box-Move`, `BoxLine`, `Options-Save`, `Counts` and `DebugMenu`.
+
+##### Fixes
+
+* **A message and the save screen follow the menu rule** (`a46b081`). Before, a message (room phase 2, pause modes 7 + 12; a typewriter's question, an examine) or the typewriter's save screen (phase 6, modes 7 + 8) over normal play paused the whole game, even with the other player in the room. `menu_pause.h` now has `Kind::Message` and `Kind::Save`. The pause loop and the safety net turn off only the modes of that kind (`PauseModesOf`). The story's menu close at an event leaves both alone, because an Esc would answer a choice.
+* **Team results** (`ddb2e33`, `TeamStats`). Each player's kills (`sEnemy::notifyEnemyDead` call `0x417CD4`), shots (`cPlayerThink::notifyAttack` call `0x4FA7CA`) and recoveries (`0x404293`) go to the other player, who adds them (capped at 999 / 9999 / 999). A shot replayed by the other player's puppet isn't counted: that player's own PC counts it. At the staff roll the host sends its save count and play time, and the guest shows them. **The play clock runs on through the staff roll and the results** (+600 frames, at each PC's own frame rate). The clock is now held at the host's staff-roll time on both PCs, so both results show the same numbers. This is the safe default; in single player the staff roll's time counts too (a design decision for Ted).
+* **One item box for both players** (`ddb2e33`, `BoxItems`). The loader's item box had no co-op sync, so each PC kept its own box: an item one player put in was missing from the other player's box, while the bag change still went across. Now a closed box sends what it lost and gained since it opened. A change that arrives while the box here is open waits and is merged when the box closes (multisets, so two changes merge). The host's whole box goes to the guest when it joins, and again after either PC replaces its box (a load or a new game: the guest asks for it). The pure part is in `box_sync.h`, with a unit test (`TestBoxSync`).
+* **A guest PC without `data0.bin` (M12)** (`ddb2e33`). There were two failures:
+  * The typewriter's read found no file (result 3). A new file is now made first (op 1, as the title's Yes does), and then the save runs.
+  * **The options save failed with result 5** ("Failed to save"). The file header's owner was 0 because no file had been read or made in this process. The guard (`DecideSaveOp`, unit tested in `TestDecideSaveOp`) now runs it as a create. "No file" means one of three things: the title's create prompt, the typewriter read's result 3, or **a header with no owner while the storage has no file** (`SaveFileExists`). When a file exists, nothing is made, because a create would replace that file.
+* **The guest went back into the host's ending** (`ddb2e33`). After the results, the guest was at its title and asked the host for its game (the M14 rule). It then loaded a record of the staff roll and played the staff roll again. Now the host sends no record during the staff roll, the results or the clear-save list (`the guest asked for this game during the ending: not sent`), and the guest stays at its title.
+
+##### Tested
+
+| Case | Result |
+|---|---|
+| Typewriter question (message), B / A | the game ran (mask 0), the other player's puppet moved on the menu player's screen, the menu player didn't move, bags equal (20.7 s / 19.0 s a case) |
+| Typewriter save screen, B / A | the same; one injected Esc closes it. A zombie grab (tr1e, 6 zombies) closes it, on both roles |
+| Files screen (flow 4), B / A | running, the puppet moved, closed (25.6 s / 24.0 s) |
+| Options screen (mode 9), B / A | running, closed (24.5 s / 27.1 s) |
+| F5 debug menu, A / B | the game runs, the puppet moves; the player's keys go to the menu (moved 1 / 0) |
+| Reload (combine ammo into the gun), A | `4x13 32x60` → `4x15 32x58` on both PCs |
+| Combine to the end, B (15 rounds into an empty gun) | `3x0 2x1 32x15` → `3x15 2x1` (the stack was used up) on both; A walked meanwhile |
+| Item box, guest puts an item in | A's box `[32:15]` at once |
+| Item box, both open, A takes and B puts | merged at B's close: both `[2:1]`, bags equal |
+| Item box, both take the same item | the second removal finds nothing (logged); **the item is in both bags** (still open, below) |
+| Item box at the join | the host's box arrives (`the whole box sent … the guest joined`) |
+| Spectator: an examine message / the item box on the host (tr07, B spectating) | paused, as the rule says: a spectator isn't a playing player. B's characters stop too (`spectate: the other player's characters stopped there`), and B shows no menu. Closed fine |
+| Team counts (2 shots each) | `shots 4` on both PCs |
+| The ending from slot 16 (pl18, valves, staff roll, results) | the counts were equal; the time was held at 21373 on both and 21373 / 21375 in the results (2 frames, the same second). Without the hold: 9900 / 9939 |
+| The guest after the results | stays at its title; the host logs the refusal |
+| Guest without a save file: join from the title | joined (6.5–15 s) |
+| … options save (`CoopTest 45`) | before: result 5, no file. After: `this PC has no save file yet: a new one with them (op 3 -> op 1)`, result 0, a 2337008-byte file |
+| … typewriter save (no file, item box mod) | `a new save file made (63 ms)`. With the file (no mod): slot 19 of its own (test) file written; Billy's ribbons 2 → 1 on both PCs |
+| M2: guest HP after a join from its own game | **no longer true**: B's own game had HP 77, the host's partner 90; after the join B had 90 |
+| M16: the other player's bag while the inventory shows it | still applied while open (`wrote Rebecca's bag` ×3 during A's inventory); bags equal after; no harm seen |
+| Item 2: the map player moved 24–32 units | reproduced: the taker teleported 120 / 40 / 30 units from the map player → 0 / 16 / 26 units of movement (`puppet solid (apart), 56 apart`). **The harness's cause:** `MenuActTake`'s 40-unit step put the taker's puppet inside the contact (50) and the players' push-out moved the menu player. That is the push as designed; the step now goes away from the menu player |
+
+##### Cycle times
+
+| Cycle | Change | Time |
+|---|---|---|
+| tr07 pair + join | `Setup-Tr07` + `Join-Fast2` | 79.9 s → 47.8 s (later runs; nothing removed, Start-Pair was faster) |
+| save screen | Enter through the messages (40 s on the host) → F | 10.5 s to the list |
+| menu case | `PhaseCase` | 19–29 s a case |
+| item box move | the inventory's trade by keys (didn't act) → `CoopTest 44` | 7.5–12 s a case |
+| options save | the Options list by keys (didn't reach it) → `CoopTest 45` | 3 s |
+| guest without a file | `Start-Dormant` + `Solo-NewGame` + `Join-FromGame TitleRead` + `Join-Fast2` | 74.6–82.5 s |
+| the ending | `Start-FromSave` + `Route-Split11` + `End-QueenLeech2` + `Turn-Valves` + results | ~5.5 min (the valves alone take 134–145 s) |
+| build / ctest | | 22–115 s / 23–37 s |
+
+##### Still open
+
+* **Push block not tried.** The crate's position isn't in the room data (sh09 only has the `pushBox` wall's bounds), and finding it would have taken a sweep.
+* **The clear save wasn't written or loaded back.** The slot this test may write, 18, holds a save (so do 17 and 19; only 20 is empty), and occupied slots are off limits. Also, a process that started a new game straight from the title (`Setup-Tr07`) never read `data0.bin`: its mirror was blank. A whole-file write from that process could have wiped the file. The game's owner check (result 5) would most likely have refused it, but it wasn't tried. The save guard's unit test (`TestDecideSaveOp`) is in.
+* **Item box: both players take the same item at once**, and it ends up in both bags (logged as `not in the box here (both took them)`). A lock (one player at the box at a time) would prevent it. This is a design call for Ted.
+* **A guest that joined before its title read an existing save file** gets result 5 from the options save, as before. The game's owner check refuses it, and the log says why. A fix would read the file's system data first.
+* The host's net line showed `resyncs 95` in the pl18 runs; not looked at.
+
 ## Open questions (need the game)
 
 Questions 1 to 4 were answered in game: see [In-game results](#in-game-results-jan-28-2025).
@@ -3911,7 +3983,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 ### Bugs and limits seen in game
 
 * **The guest's partner AI asserted at a resync while spectating** (`cPlayerSubThink.cpp:1867 target != nullptr`, `subThinkEscape` with no enemy target), once, with split 5's cage flags set by hand in tr1f with its enemies ([Swap and spectating label](#swap-and-spectating-label-16-dec-2026)).
-* **Results counts are per PC.** Kills, shots and time on the results screen are each PC's own, and ~~kills made through the network count on neither PC~~ (fixed: they count on the shooter's PC, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)) ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
+* ~~**Results counts are per PC.** Kills, shots and time on the results screen are each PC's own~~ (fixed: the team's kills, shots and recoveries, the host's saves and time, the clock held from the staff roll, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)); ~~kills made through the network count on neither PC~~ (fixed: they count on the shooter's PC, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)) ([M5](#m5-enemies), [M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks), [M12](#m12-polish-timer-slew-marcus-push-queen-leech-idles-and-spit-the-guests-clear-save)).
 * **Enemies falling through the floor on the owner** (two Cerberus, one spider; cause unknown, not seen again after the Dec 2026 fixes): [Enemy sweep, Open](#open-1). Now guarded: a unit 3000 below its ground goes back where it was first seen, with a log line of its last frames ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).
 * ~~**A dog's pin can't kill the non-owner player.** On the owner's PC the dog lets the other player's puppet go after ~1.8 s; in single player (and on the owner's own player) a pin that isn't struggled out of kills at any HP ([Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)).~~ (fixed: the owner reads the other player's real struggles, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026))
 * **Grabs on the other player, not rechecked after the struggle relay:** the Hunter's decapitation on the non-owner (not seen in ~2 min), the Proto-Tyrant's grabs (`0x478608`, `0x4797DC`), the Queen Leech's grab, and the Lurker in its other rooms ([Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)).
@@ -3934,7 +4006,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * An Action trigger's replayed rest runs flag and camera ops on the non-owner ([M6b](#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)).
   * ~~`kPreEventOps` has no `BgSeContinue` ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).~~ (fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
   * A type 6 trigger restarted after an unrelated cutscene of more than 1 s is sent as a new run ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
-  * The other player's bag messages apply while the inventory shows it ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).
+  * ~~The other player's bag messages apply while the inventory shows it ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).~~ (checked: still so, and harmless: the bags end equal, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
 * **Design limits:**
   * ~~If the host never reaches a choice, the guest waits 120 s and then answers itself ([M6c](#m6c-split-10-choice-authority-partner-only-triggers)).~~ (fixed: 10 s once the other player is out of the room, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
   * ~~A message that is open when the host's timer runs out waits until it's closed ([M9](#m9-splits-5-6-7-and-11-timer-edge-cases-saving)).~~ (fixed: closed with Enter, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
@@ -3955,7 +4027,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * The trigger audit's leftovers: ~~`sh06 T11`~~ (PartnerOnly, T10's twin, `3f45499`), triggers whose conditions read puppets, and ~~the type 41 triggers with more ops~~ (scene setups run on each PC, `293ee94`; sh1a T11 is type 6) ([M6c trigger audit](#unsure-triggers-decoded-static), [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world)).
   * ~~**Room objects moved by the other player's action** stay where they were on this PC until it comes back into the room: the Action triggers with an `obj_move` animation (ch04 T9's bust, pl01 T6, pl0b T3/T4/T6, pl0c T4/T5, pl13 T4, bt02 T6), by audit only. Seven variant flags (88, 129, 192, 242, 247, 253, 282) have a writer without `CheckBgChange` and don't swap the other player's room live ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).~~ (fixed: the presser's PC sends the objects' states, `85d7b8f`; a lift carries the other player, `03d9be8`, `17c2fdc`; flag 129 swaps live, `293ee94`, the other six need no live swap; [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world))
   * Door skip `always` before the join: a 15 ms fade-out at the train doors on the host (not co-op) ([doors](#doors-and-room-objects-the-spectators-door-the-partners-fade-tr15s-sliding-door-and-power-branch-t3coop-doors)).
-  * A player's character in a running map moved 24–32 units twice while the other player took an item (its controls were the no-input pad; not reproduced in 3 traced runs, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)).
+  * ~~A player's character in a running map moved 24–32 units twice while the other player took an item (its controls were the no-input pad; not reproduced in 3 traced runs, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)).~~ (cause found: the harness's 40-unit step put the taker's puppet inside the contact, and the players' push-out moved the map player; the step now goes away from it, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
   * **The shared `data0.bin`'s system data** (options, `sGameInfo`'s records) is the test game's since 16 Dec 2026 00:23: a guest's typewriter save from a game that never read the file wrote it (the owner was repaired at 00:28; slots 1–14 unchanged). The original wasn't kept. The write that did it is gone ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)); any whole-file write from a game whose system data was never read from the file can do the same.
   * ~~A re-form at a story split (split 1, before Billy joins), a guest invited while its own save screen reads or writes, and the join back-out over Steam weren't tried ([sessions](#sessions-re-formed-sessions-keep-the-hosts-character-and-places-joining-from-a-game-the-guests-typewriter-save-branch-t3coop-session)).~~ (all tried; split 3's forced re-form fixed, the reload at a busy title fixed, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
 * **Harness-only states** (not reachable in play):
@@ -3966,6 +4038,8 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * ~~A warp from pl18 into pl18 during the fight crashed the host at `0x4C13AE`; a bot warp of the host's Billy from ch14 to tr07 (variant tr1f) asserted at `0x618C94` ([Splits night 3](#splits-night-3-the-cage-movie-34-after-a-load-the-queen-leech-takeover-movie-8-real-deaths-15-dec-2026)).~~ (neither seen again, [Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026))
   * The bot's warp from sh04 to sh16 with both players held by sh04's leeches crashed both games at `0x4B0755` (`uEnemy43::onInit`: `sGameChara::create` returned null, the unit budget full; [cutscenes](#cutscenes-and-events-billy-before-the-join-a-cutscene-one-player-watches-enemies-that-come-in-after-an-event-branch-t3coop-cutscenes)).
   * The host's warp out of pl18 and back mid-fight passed `EventProcWait 23` once (Demo 124 at leech HP 500); pl18 has no doors ([Boss takeover night](#boss-takeover-night-every-boss-and-enemy-taken-over-mid-fight-two-hangs-split-6s-game-over-15-dec-2026)).
+* **Item box: both players take the same item at once** (both boxes open), and it ends up in both bags (logged as `not in the box here (both took them)`). A lock (one player at the box at a time) would prevent it ([menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).
+* A guest that joined before its title read an existing `data0.bin` gets "Failed to save" (result 5, the game's owner check) from the options save ([menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).
 
 ### Not tried in game
 
@@ -3974,7 +4048,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * **Combat effects:** the spider's, Stinger's, Plague Crawler's, leeches' and Marcus's hit effects on the other PC (unit-tested, zombies only in game); explosions on enemies; why Emily's PC logged 0 played shots of Ted's in the 15 Dec 2026 session ([combat effects](#combat-effects-the-other-players-shots-the-owners-blood-death-effects-sounds-branch-t3coop-effects)).
 * **Menus:**
   * ~~The gamepad's pause menu in co-op, which the pause rule doesn't cover ([M15](#m15-team-mode-after-the-join-the-other-players-actions-the-tr11-cable), [M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)). Partly tried: a player's pause menu stops a spectator's view and the partner puppet holds its pose, and a spectator's Start opens and closes it. With both playing it still stops only that PC ([spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).~~ (done: it follows the menu rule, also opened by a focus loss over an inventory or map, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1))
-  * In a running menu: the typewriter, a push block, the files and options screens, the item box, using ammo, combine to the end, the F5 debug menu ([menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)).
+  * In a running menu: ~~the typewriter~~, a push block, ~~the files and options screens, the item box, using ammo, combine to the end, the F5 debug menu~~ ([menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1); tried in [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2): all ran, and the item box got a sync. The push block wasn't tried).
   * With a spectator: an examine message other than the typewriter, and the loader's item box ([spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).
   * ~~The guest's death in a menu from a real bite ([M16](#m16-the-inventory-and-the-map-in-co-op-pause-only-when-alone-no-backlog-death-in-a-menu)).~~ (done, and the other player's game over in each menu, [menus](#menus-while-the-world-runs-the-item-screen-crash-the-menu-players-movement-the-pause-menu-game-over-in-a-menu-branch-t3coop-inventory-crash-1)) ~~A spectating guest in a menu.~~ (tried: it showed the other player's bag and couldn't be closed; fixed, [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026))
 * **Network robustness** ([M13, Not done](#not-done)):
@@ -3994,10 +4068,10 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * Mixed door skip: ~~a `TriggerFired` in the first ~0.7 s of the late player's door, room loads other than doors~~ (tried at 0.44 s into the door and with warps: pass, [Open items day](#the-other-players-world-room-objects-lifts-room-variants-story-paths-branch-t3coop-world)), and the direct-playback path in game while the late player loads ([Mixed door skip](#mixed-door-skip-a-story-trigger-during-the-other-players-door-load)).
   * ~~A snapshot with the partner in another room ([question 5](#open-questions-need-the-game)).~~ (tried: it was broken; fixed in [Splits night](#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026)). ~~Still not tried: the host's save made apart (no free slot could be confirmed).~~ (tried and fixed, [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026))
 * **Items and saves:**
-  * ~~Picking up a dropped item, real drops, and killed enemies in a hand-off `RoomNodes`.~~ (done, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) After a join, the guest's HP comes from its own save ([M2](#m2-shared-state)).
+  * ~~Picking up a dropped item, real drops, and killed enemies in a hand-off `RoomNodes`.~~ (done, [Items night](#items-night-no-item-lost-room-variants-the-drops-yaw-the-valve-and-the-hosts-process-15-dec-2026)) ~~After a join, the guest's HP comes from its own save ([M2](#m2-shared-state)).~~ (no longer: a join from the guest's own game gave the host's HP, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
   * Box mode's item box in co-op ([M9](#saving-in-co-op)).
-  * A guest PC without `data0.bin` ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)).
-  * Loading the host's clear save back, and a unit test for the save guard ([M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks)).
+  * ~~A guest PC without `data0.bin` ([M12](#the-guest-skips-the-clear-saves-save-game-list-ff8995d-e5a619c-eb5250d)).~~ (fixed: its typewriter and options saves make a new file first, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2))
+  * Loading the host's clear save back, ~~and a unit test for the save guard~~ ([M11](#m11-role-swap-the-results-screen-and-the-clear-save-three-risks)) (the unit test is in; the clear save wasn't written, because the test slot holds a save, [menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).
 * **Steam.** The two-account test worked (the user, 14 Dec 2026), but its details weren't recorded, so these stay open:
   * Does Steam refuse a private lobby without a lobby invite (the knock against Steam)?
   * Does accepting *Invite to Play* with the game closed start RE0 with `+connect_lobby`, and does a launch-options warning show ([Co-op Steam Invites](Co-op-Steam-Invites#open-questions-need-the-game))?
