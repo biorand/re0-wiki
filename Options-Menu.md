@@ -69,6 +69,7 @@ The loader's own settings ([#138](https://github.com/biorand/re0/issues/138), [#
 | Door skip | `DoorSkip` | [[Door Skip]] |
 | Skip intro video | `SkipIntro` | [[Title Screen]] |
 | Disable demos | `DisableDemos` | [[Title Screen]] |
+| Full screen mode (Borderless / Exclusive) | `Fullscreen` (`BORDERLESS` default, `EXCLUSIVE`) | [[Loader#full-screen-and-alt-1617-dec-2026]]: what Display → Full screen does; takes effect at once, also while full screen |
 
 Each setting has an `available` check (its hooks are in); the page shows only those, in this order, and the entry is only added when there is at least one.
 
@@ -107,6 +108,7 @@ The settings are in an `[ENHANCED]` section of the game's own `config.ini` (`%LO
 DoorSkip=ON
 SkipIntro=ON
 DisableDemos=OFF
+Fullscreen=BORDERLESS
 ```
 
 The game builds that path with `SHGetFolderPathA(CSIDL_LOCAL_APPDATA)` (kept at `0xDC1FA4`) and reads and writes the file one key at a time (`GetPrivateProfileStringA` / `WritePrivateProfileStringA`), so it keeps a section it doesn't know: checked by changing Shadow Quality on the Video page and leaving the game, after which `[ENHANCED]` was still there. The loader reads the section at startup and writes it when the Enhanced page closes.

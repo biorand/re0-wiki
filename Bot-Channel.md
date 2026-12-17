@@ -155,6 +155,19 @@ Since 16 Dec 2026 (`t3/enhanced-pause-death`), for the [[Pause Menu]] features. 
 
 Note: `UiState.pauseOpen` is `sSubMenu` mode 9, which is the status screen's Options, not the pause menu; the pause menu is `*0xDCBEA8 +0x24 == 1`.
 
+## DisplayTest (22)
+
+Since 17 Dec 2026 (`t3/enhanced-c1-fullscreen`), for [[Loader#full-screen-and-alt-1617-dec-2026]]. Answered on the pipe thread; `Rejected` with `not installed` / `no window`. Nothing here takes the focus or makes real key presses: it posts the messages the window would get. `i0`:
+
+* **0** the window: `fs1 borderless st94000000 0,0 3840x2160 cl3840x2160 t1` (`sRender::mFullScreen`, the device's mode: `windowed`, `borderless` or `exclusive`, the window's style, rect and client size in real pixels, Alt+Enter toggles applied).
+* **1** posts Alt+Enter (`WM_SYSKEYDOWN VK_RETURN` with Alt, `WM_SYSCHAR`, `WM_SYSKEYUP`).
+* **2** posts Alt alone (`WM_SYSKEYDOWN`/`WM_SYSKEYUP VK_MENU`).
+* **3** posts `WM_SYSCOMMAND SC_KEYMENU` with key `i1` (0 = Alt alone, 32 = Alt+Space).
+* **4** the Full screen mode setting: `i1` 0 Borderless, 1 Exclusive; saved to `[ENHANCED]` as the page does, and applied at once while full screen.
+* **5** `mon 0,0 3840x2160 bb 1024x768 fit 480,0 2880x2160 menu0`: the borderless monitor rect, the back buffer, the picture's rect in the client area, and whether the window's thread is in menu mode (`GetGUIThreadInfo`, `GUI_INMENUMODE | GUI_SYSTEMMENUMODE | GUI_POPUPMENUMODE`).
+* **6** the screen point `i1 = x | y << 16` through the game's (hooked) `ScreenToClient`: `stc 1920,1080 -> 1280,720` (the mouse in the back buffer's pixels). The game reads the cursor only while its window is active, so this checks the mapping without the focus.
+
+Harness: `Act A DisplayTest -I0 0`; the keys `Alt`/`LAlt` were added to `Send-Re0Input`.
 ## Title Screen, NewGame and SkipMovie (#171)
 
 [#171](https://github.com/biorand/re0/issues/171) lets a client boot to the first room without reading the screen: the snapshot reports the title screen state, `NewGame` starts a game from the title main menu, and `SkipMovie` skips the logos, the title movie and in-game movies. Everything below comes from static analysis of the Jan 28 2025 exe (decrypted SteamStub `.text`); none of it has been run in the game yet.
