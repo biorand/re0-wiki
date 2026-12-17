@@ -5521,7 +5521,7 @@ Setup and join 27.4–32.2 s in each cycle (`Setup-Tr07` + `Join-Fast2`). Exchan
 
 ### Together rooms: the reunite wait, the key card door, the train crash, the Main Hall, Rebecca's fall (branch `t3/coop-a3-together-rooms`)
 
-* **Together doors** ([together doors](#together-doors-both-players-action-the-door-like-re5-branch-t3coop-a3-door-ready)): pl21 T2 → pl17 and the pl20 lift → pl18 (unit-tested only), a disconnect or a cutscene during a ready state (code and unit tests), the pad's B as the cancel (code only).
+> **Replaced on 17 Dec 2026** for the doors: the reunite wait (its watch, the 1000-unit gate and the pull when the other player came close) is now RE5's door: both players action the door ([together doors](#together-doors-both-players-action-the-door-like-re5-branch-t3coop-a3-door-ready)). The rest stands (the door pull, the train crash, Rebecca's fall, tr00 T3's fallback).
 
 Items 10, 12, 14 and the second half of 21 of the session. No network format change (protocol stays 26).
 
