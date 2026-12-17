@@ -1,10 +1,10 @@
 **Prototype.** Bags of 8 slots per character instead of 6, from Options → Enhanced → **Inventory size** (6 / 8, `InventorySize=` in `[ENHANCED]` of `config.ini`, applied when the game starts). Code: `src/loader/src/enhanced/inventory.cpp`, `inventory_logic.h` (tested in `src/loader/test/inventory_test.cpp`). Addresses are for the Jan 28 2025 build.
 
-The bag is really bigger: picking up, adding, stacking, reloading, finding an item, organizing and the save all see every slot. The bag window shows **every slot at once**: four rows, the fourth where the Equipped box was (now hidden; an "E" marks the equipped slot). Underneath, the screen still works on a six-slot view that scrolls by a row; see [The inventory screen](#the-inventory-screen). A 10-slot version (five rows at 0.8 scale, slots 12 and 13 too) was tried and dropped (17 Dec 2026): 8 fit without shrinking anything.
+The bag is really bigger: picking up, adding, stacking, reloading, finding an item, organizing and the save all see every slot, for Rebecca and Billy. Both bag windows (the controlled character's and the partner's) show **four rows**, the fourth where the Equipped box was (now hidden; an "E" marks the equipped slot), and the cursors, combine, exchange and the amount division reach all of them. The size belongs to the game: the setting is for new games, a save keeps its own (6 for a save without our block), and the debug menu can switch it. The screen runs as a C++ port of its main function ([[#the-inventory-screen]]). A 10-slot version (five rows at 0.8 scale, slots 12 and 13 too) was tried and dropped (17 Dec 2026): 8 fit without shrinking anything.
 
-| 8 slots | Options → Enhanced | The dropped 10-slot version |
+| Rebecca's 8 slots | Billy in control, Rebecca's bag in the partner's window | Combined across rows (slots 9 and 2) |
 |---|---|---|
-| ![](images/inventory-size/grid-8.jpg) | ![](images/inventory-size/options.jpg) | ![](images/inventory-size/grid-10.jpg) |
+| ![](images/inventory-size/grid-8.jpg) | ![](images/inventory-size/both-8.jpg) | ![](images/inventory-size/combine-rows.jpg) |
 
 ## The bag in memory
 
@@ -59,25 +59,27 @@ Code that works on one slot needs only its bounds checks raised: the loader rais
 | `0x4DC070` | `__thiscall(bag, id, count)`, `ret 8` | Adds to stacks in slot order; capacity `*(0xCC69E0 + (type * 15 + class) * 4)` with `type = 0x4DD470(id)`, `class = 0x4DD3D0(slot's id)` (empty slots take stacks too) |
 | `0x5AF2C0` | `__stdcall(charId, u16 id)`, `ret 8` | Total count of `id` (as `0x4DD6A0`) |
 
-Add item `0x4DB4C0` refuses a slot ≥ 6 from "can add" (`cmp esi,6; jae` at `0x4DB5D9`); it is raised to 14. Not changed (they loop over six slots and miss the extra ones): `0x57F5A0` (gives the partner a handgun if the bag has item 3 or 4), `0x5D97B0`, `0x5DA350`, `0x5DA7F0`, `0x5DC3B0` (inventory screen code, which only ever sees a six-slot view, below).
+Add item `0x4DB4C0` refuses a slot ≥ 6 from "can add" (`cmp esi,6; jae` at `0x4DB5D9`); it is raised to 10. Set slot (`cBaggage::ChangeItem` `0x4DAF30`) and clear slot (`DelItem` `0x4DB270`) take 7 (a file) and 6 (the personal item) first, and then skip the array assert with a `jb` on the flags of `cmp index,6` (`0x4DAF55`, `0x4DB29B`), so any index past 6 asserted: the `jb` becomes a `jmp`. The screen's own bounds checks on slots it reads by a cursor are raised too: the combines (`__combine_am`, `_bottle`, `_item`, `_we`, `executeCombine`) and the item check (`moveItemCheck`), the `cmp r32,6` at `0x5D9B64`, `0x5D9C41`, `0x5D9EC4`, `0x5D9F26`, `0x5DA06C`, `0x5DA3D3`, `0x5DA442`, `0x5DA885`, `0x5DA8FF`, `0x5DA978`, `0x5DA9C0`, `0x5DC4C4`, `0x5DDA12`; not `__combine_bottle`'s on its own stack copy of a bag (`0x5DA212`). Not changed (they loop over six slots and miss the extra ones): `0x57F5A0` (gives the partner a handgun if the bag has item 3 or 4) and `__combine_bottle`'s loop over that copy.
 
 ## Save data
 
 `data0.bin`'s slot struct keeps the vanilla 2 × 0x3C bytes of bags (`slot + 0x1C78C`; the slot load and save are `0x6127D0` / `0x6136D0`, `call 0x4DDCE0` at `0x612861`, `call 0x4DDDD0` at `0x6138D6`). It gets slots 0–5, the personal item and the equipped index, with -1 when the weapon is in an extra slot, so a save still loads without the loader (the extra slots are then gone). The extra slots go in a block at the very end of the file, after re0box's `IBOX` block ([[Item Box]] § Save data) or whatever else is there:
 
 ```
-"IBAG" u32 version (2) u32 slots (20)
-20 x { u8 used; 2 bags (Rebecca, Billy) x { i32 equipped; 2 x { i32 id; i32 count } } }   (slots 8, 9)
-u32 block size (840, all of it) "IBAG"
+"IBAG" u32 version (3) u32 slots (20)
+20 x { u8 used; u8 bag size (6 or 8); 2 bags (Rebecca, Billy) x { i32 equipped; 2 x { i32 id; i32 count } } }   (slots 8, 9)
+u32 block size (860, all of it) "IBAG"
 ```
 
-The size and magic at the end let the reader find the block from the end, whatever comes before it. A block of another version (version 1, the 10-slot version's: 4 extra slots per bag, 1480 bytes) is taken off the file and not read. `itembox.cpp`'s `data0.bin` hooks take it off before they read the `IBOX` block and put it back after it when writing. With the setting at 6 the loader doesn't touch it, and it stays in the file as trailing bytes.
+The size and magic at the end let the reader find the block from the end, whatever comes before it. A block of another version (1: the 10-slot version's 4 extra slots per bag, 1480 bytes; 2: no size, 840 bytes) is taken off the file and not read. `itembox.cpp`'s `data0.bin` hooks take it off before they read the `IBOX` block and put it back after it when writing.
+
+The bag size is the game's: a new game (`0x4DDA30`, hooked) takes Options → Enhanced → Inventory size, a slot load takes the size saved with that slot (6 when the slot has no entry in the block), and the debug menu (F5, Inventory, "Bag slots") switches it now. Shrinking packs each bag (organize over the 8); what doesn't fit stays in slots 8 and 9, out of sight, until the size is 8 again.
 
 ## The inventory screen
 
 The inventory screen (`ui\20_sub\sub`, `game::gui::uGUISubMenu`, its update `moveSubMenuMain` `0x5E1D10`) is built for six slots:
 
-* **GUI instances.** Each bag window has 7 small slot instances (`i_item_s_R01`–`07`, the 7th is the Equipped box), 4 for two-slot items (`i_item_b_R01`–`04`, the 4th the Equipped box's) and 8 counts (`iNum_item_R01`–`08`), and the same with `_L` for the partner's window. `_onLoadEnd_Item` (`0x5DBD70`) finds them by their index in the file (`uGameGUI::getInstAnimationFromIndex` `0x5EF150`: the unit's `+0xF8` array) and keeps them in a struct per window, at `menu + 0x45C` (the controlled character's) and `+0x4F4` (the partner's):
+* **GUI instances.** Each bag window has 7 small slot instances (`i_item_s_R01`–`07`, the 7th is the Equipped box), 4 for two-slot items (`i_item_b_R01`–`04`, the 4th the Equipped box's) and 8 counts (`iNum_item_R01`–`08`), and the same with `_L` for the partner's window. `_onLoadEnd_Item` (`0x5DBD70`) finds them by their index in the file (`uGameGUI::getInstAnimationFromIndex` `0x5EF150`: the unit's `+0xF8` array) and keeps them in a struct per window (`uGUISubMenu::BagWindow`), at `menu + 0x45C` (the controlled character's, `mMainBag`) and `+0x4F4` (the partner's, `mSubBag`):
 
   | Offset | What |
   |---|---|
@@ -85,63 +87,57 @@ The inventory screen (`ui\20_sub\sub`, `game::gui::uGUISubMenu`, its update `mov
   | `+0x0C` | icons `[6]` (38–43) |
   | `+0x24` | counts `[6]` (45–50) |
   | `+0x3C`, `+0x40`, `+0x44`, `+0x48` | the Equipped box: two-slot icon (37), icon (44), their counts (57, 51) |
-  | `+0x4C`, `+0x50` | the cursors `iF_item_cursor_R01` (the cursor) and `R02` (the combine target) |
+  | `+0x4C`, `+0x50` | the cursors `iF_item_cursor_R01` (the cursor) and `R02` (the combine target; in `mSubBag`, the partner's bag cursor) |
   | `+0x54` | the counts' number objects `[6]` (`cGUIObjMultiNumTexture`, set by `_setupItemBag_setItemNum` `0x5DC090`) |
-* **Textures.** Each slot icon is a texture id in the `rGUI`'s texture table, swapped in with `rGUI::replaceTexture` (`0x885D40`, `rGUI` at `menu + 0xF0`) by `0x5E6D40` (draws one bag window, from `setupItemBag` `0x5E7240` only) from the tables at `0xCE21CC` (small, R), `0xCE21BC` (big, R), `0xCE21F8`, `0xCE21E8` (L). The file has 31 textures and all of them are in use (14 slot icons, 8 two-slot icons, 2 personal items `0xF`/`0x10`, 7 for the screen itself), so there is none to spare for another slot.
-* **The cursor.** `menu + 0x2B4` (the controlled character's window), `+0x2B8` (the second item when combining), `+0x2BC` (the partner's window), `+0x2C4` (on the second half of a two-slot item), `+0x2C8` (on the personal item). The same value is the slot index (`bag + 4 + cursor * 8`) **and** the index into the instance arrays and texture tables. The handlers move it by ±1 and ±2 with bounds 0 and 6, e.g. up `0x5E1FF8` (`mov ecx,[edi+0x2B4]; add ecx,-2; js 0x5E207D` = into the tabs) and down `0x5E20D6` (`add eax,2; cmp eax,6; jge 0x5E510E` = no move). The cursor graphics are put on the selected icon's place every frame (e.g. `0x5E556C`: `setPosition(&icons[cursor]->position)`), so they follow the icons wherever they are.
+  | `+0x74`, `+0x80` | the two-slot icons' and the icons' mouse areas (their object 2) |
+* **Textures.** Each slot icon is a texture id in the `rGUI`'s texture table, swapped in with `rGUI::replaceTexture` (`0x885D40`, `rGUI` at `menu + 0xF0`) by `0x5E6D40` (draws one bag window, called twice by `setupItemBag` `0x5E7240`) from the tables at `0xCE21CC` (small, R; the Switch build's `msaMainSmallItemTexId`), `0xCE21BC` (big, R), `0xCE21F8`, `0xCE21E8` (L). The file has 31 textures and all of them are in use (14 slot icons, 8 two-slot icons, 2 personal items `0xF`/`0x10`, 7 for the screen itself), so there is none to spare for another slot.
+* **The cursor.** `menu + 0x2B4` (the controlled character's window), `+0x2B8` (the second item when combining), `+0x2BC` (the partner's window), `+0x2C4` (on the second half of a two-slot item), `+0x2C8` (on the personal item). In the original, the same value is the slot index (`bag + 4 + cursor * 8`) **and** the index into the instance arrays and texture tables, and the handlers move it by ±1 and ±2 with bounds 0 and 6. The cursor graphics are put on the selected icon's place every frame (e.g. `0x5E556C`: `setPosition(&icons[cursor]->position)`), so they follow the icons wherever they are.
 * **Item get.** Picking something up runs in the same room phase (5) and menu, with `sSubMenu` (`*0xDCEBD0`) `+0x30` = 1 (0 for the inventory proper, `+0x2C` its mode: 6 the inventory).
 
-### Views
+### The port
 
-While the inventory proper is up (room phase 5, `sSubMenu+0x30` = 0), the bag getters return a vanilla-sized copy of each big bag, six slots from a row `top`, with the personal item and the equipped index (-1 if the weapon is outside the view). The screen and everything it calls (use, equip, combine, examine, leave, exchange, organize) work on the views as on a vanilla bag.
+`moveSubMenuMain` (`0x5E1D10`–`0x5E5778`, jump tables to `0x5E5854`) runs as a C++ port (`game/gui/sub/uGUISubMenu.cpp`, loader `enhanced/submenu.cpp`: a jmp at its entry after an FNV-1a check of the whole function and its tables), checked against the asm and the Switch build's decompile (same source, symbols: `uGUISubMenu::moveSubMenuMain` at Switch `0x288E30`). At 6 slots it gives pixel-identical screens to the original in scripted key sequences (cursor, commands, combine, examine, leave, use, tabs). It runs whenever the inventory size is installed; with an item box mod the original runs (the item box patches bytes inside it), and the bags stay at 6.
 
-* Up from the top row (`0x5E1FF8`) and down from the bottom row (`0x5E20E2`) scroll the controlled character's view by a row when there is one, else do what they did (the tabs; nothing).
-* A view is written back into its bag when it scrolls and once the screen has closed (the first bag request after the phase changed, or the loader's per-frame tick), and the bag is organized then.
+Its cursors hold a slot's real index (0..5, then 8 and 9). Every move goes by position (`slotCount`, `slotAt`, `positionOf`: position *p* is slot *p* for the game's six, then 8 and 9), and every cell past the window's six comes from `uGUISubMenu::SlotCells`, an extension the loader implements (`enhanced/inventory.cpp`): the slot count of a bag (6 for a bag the game made, such as the item box's view), the index of a position, and the fourth row's icons, two-slot icon, counts and mouse areas. `setupItemBagOnDivide` (`0x5E7370`, the amount division's preview) is ported too: the original asserts on a cursor past 5 and indexes the window arrays by it.
 
-### The grid
+### The fourth row
 
-The views are not seen: after the game draws the controlled character's window (the call at `0x5E727E` is hooked), the loader lays out every row:
+After the game draws each bag window (the calls at `0x5E727E` and `0x5E72BB` in `setupItemBag` are hooked), with 8 slots the loader draws its fourth row (slots 8 and 9):
 
-* The window's six icons, counts and three two-slot icons are moved to the grid rows the view is at (`cGUIInstNull::setPositionX/Y` `0x880610`/`0x880640`; `setScaleX/Y` `0x880A20`/`0x880A50` scaled them in the 10-slot version). The cursors follow by themselves.
-* The rows outside the view are copies of the first row's instances: `uGUI::duplicateInstance` (`0x8836C0`, as `uGUIDialLock` does), added to the same parent (`cGUIInstance::addChild` `0x8758D0`: children are a list, `+0x60` first child, `+0x64` next, `+0x68` parent; the parent gets flag `0x40000`) and turned on (`setExecute` `0x875030`). They are filled as `0x5E6D40` fills a row: `uGameGUI::setInstActiveEx` (`0x5F0030`), `cBaggage::getItemNumForUI` (`0x4DC290`), the count's colour (`0x4DC9C0`, `0x5EF0F0`, the number object's vtable slot 22), `sSubMenu::getItemTexture` (`0x5D79B0`).
+* Copies of the first row's instances: `uGUI::duplicateInstance` (`0x8836C0`, as `uGUIDialLock` does), added to the same parent (`cGUIInstance::addChild` `0x8758D0`: children are a list, `+0x60` first child, `+0x64` next, `+0x68` parent; the parent gets flag `0x40000`), turned on (`setExecute` `0x875030`) and placed a row pitch (80) below the third row. They are filled as `0x5E6D40` fills a row: `uGameGUI::setInstActiveEx` (`0x5F0030`), `cBaggage::getItemNumForUI` (`0x4DC290`), the count's colour (`sItem::GetPrintColor` `0x4DC9C0`, `uGameGUI::getColor` `0x5EF0F0`, the number object's vtable slot 22), `sSubMenu::getItemTexture` (`0x5D79B0`).
 * A copied icon can't use the original's texture id, which would show the original's item. A texture entry is `0x40` bytes (`+0` id, `+4` flags, `0x4` = size changed, `+0x28` the `rTexture*`); an `rGUI` keeps them at `[rGUI+0x68]+0xE8`, `[rGUI+0x68]+0x70` of them, and `rGUI::getTextureFromId` (`0x885C10`) finds one. A `cGUIObjTexture` caches its id and entry at `+0xE0`/`+0xE4` (`setTextureId` `0x894C00`). Each copied icon gets an entry of the loader's (a copy of the original's with its own id), set in those two fields; its texture is set as `replaceTexture` does (add a reference to the new one, release the old one).
-* The Equipped box is hidden, and the background is cut into pieces. The background is `i_item_window_R` (file instance 32), whose object 1 draws a 309×384 part (rect 312,152–621,536, `cGUIObjTexture` `+0xEC`, size `+0xC0`) of `text00_<lang>`: a top border and the first row's tiles (93 high), two more rows of tiles (80 each), then the Equipped box with its "Equipped" label, then the bottom border. The object itself shows the top and first row; copies of the instance show a row of tiles each for the further rows, and the bottom (`setTextureRect` `0x894C60`, the size through vtable slot 25, their other objects hidden with `cGUIObject::setVisible` `0x895190`). The copies are linked in right after the original, not appended: children draw in list order, and appended they would draw over the icons (`Null_item_R`, a later child).
-* An "E" is drawn on the equipped slot's cell with Direct3D (the debug menu's `Present` hook, `debugdraw.cpp`) while `sSubMenu+0x2C` is 6 and `+0x30` is 0. Its place is computed each frame from the window's live place (instances `+0xA0`/`+0xA4`, relative to the parent), so it follows the window as it slides.
+* The Equipped box is hidden, and the background is cut into pieces. The background is `i_item_window_R` / `_L` (file instances 32 and 9), whose object 1 draws a 309×384 part (R: rect 312,152–621,536; L: 3,152–312,536; `cGUIObjTexture` `+0xEC`, size `+0xC0`) of `text00_<lang>`: a top border and the first row's tiles (93 high), two more rows of tiles (80 each), then the Equipped box with its "Equipped" label, then the bottom border. The object itself shows the top and first row; copies of the instance show a row of tiles each for the further rows, and the bottom (`setTextureRect` `0x894C60`, the size through vtable slot 25, their other objects hidden with `cGUIObject::setVisible` `0x895190`). The copies are linked in right after the original, not appended: children draw in list order, and appended they would draw over the icons (`Null_item_R`, a later child). With 6 slots the whole background comes back and the copies hide.
+* An "E" is drawn on each window's equipped slot with Direct3D (the debug menu's `Present` hook, `debugdraw.cpp`) while `sSubMenu+0x2C` is 6 and `+0x30` is 0; the partner's only while its bag is out (`menu + 0x2CA`, `mPartnerShown`) or in an exchange (states 7, 8), since the partner's commands cover it otherwise. Its place is computed each frame from the window's live place (instances `+0xA0`/`+0xA4`, relative to the parent), so it follows the window as it slides.
 
-| The bottom row's commands | The cursor down the rows (the view scrolls under it) |
-|---|---|
-| ![](images/inventory-size/grid-10-command.jpg) | ![](images/inventory-size/grid-10-cursor.jpg) |
+| Exchange: Billy's slot 8 | The amount division into it | Exchanged (Billy's bag organized) |
+|---|---|---|
+| ![](images/inventory-size/exchange-row4.jpg) | ![](images/inventory-size/divide-row4.jpg) | ![](images/inventory-size/exchanged.jpg) |
+
+| Billy in control, the cursor in his fourth row | Debug menu, Inventory | Switched to 6: the game's window |
+|---|---|---|
+| ![](images/inventory-size/billy-8.jpg) | ![](images/inventory-size/debug-menu.jpg) | ![](images/inventory-size/debug-6.jpg) |
 
 ## Tested in game
 
-Jan 28 2025 exe with gbe_fork. With 8 slots (17 Dec 2026, the current code):
+Jan 28 2025 exe with gbe_fork, 17 Dec 2026, the current code:
 
-* Four full rows; the "E" follows an equip; the cursor reaches the fourth row.
-* Save to a slot (debug menu) with items in slots 8 and 9, restart, Load Game: both come back (an 840-byte block). A save with a version 1 block loads, without its extra items.
-
-With the 10-slot version (the same screen code, one more row):
-
-* A new game with items given by `enhanced-debug.ini` `give=` (a Hunting Gun among them, which organize puts first), then the Green Herb in `tr04`: everything shows in five rows, the two-slot icon and the counts included, the "E" on the handgun.
-* The cursor walks down all five rows and back; the view scrolls under it (the log shows `bag window at slot 2`, `4`), and the cells don't move on screen. The bottom row's command list is the usual one.
-* Equip from a row outside the starting view: after closing, the bag's equipped index is that slot, and the "E" moved with it while the screen was open.
-* Combine a Green Herb in row 5 with one in row 3 (both in the view): the herbs mix and the view's rows are organized; the bag matches after closing.
-* The item get screen with slots 0–5, 8 and 9 full: the herb goes into slot 12 (13 with the Hunting Gun), and no "E" over the item.
-* Save to slot 1 (debug menu), restart, Load Game: the extra slots and the equipped weapon come back (with the earlier scrolling-only version of the screen).
-
-| Combine across rows | Combined |
-|---|---|
-| ![](images/inventory-size/grid-10-combine.jpg) | ![](images/inventory-size/grid-10-combined.jpg) |
+* A new 8-slot game with Billy in the party (a mod's `start=`): both windows show four rows; the cursors reach the fourth row in the bag, the partner's bag and the combine target; a picked-up herb goes into slot 9.
+* Combine across rows: the Green Herb in slot 9 with the one in slot 2 makes the Herbal Mix, and the bag is organized.
+* Exchange from Rebecca's slot 8 into Billy's (empty) slot 8: the amount division's preview shows the item in his slot, and the exchange goes through.
+* Character change in the screen (V): Billy's bag in the main window, four rows, the cursor in his fourth row.
+* Debug menu: 8 → 6 (the game's window, the Equipped box back) → 8.
+* Save to slot 2 with an item in slot 9, restart, Load Game: 8 slots, the item back. A save with an older block loads with 6.
+* A new 6-slot game (everything installed): the same scripted key sequence as against the original game gives pixel-identical screens.
 
 | Slots 0–5 full (scrolling version) | The herb, in slot 8 |
 |---|---|
 | ![](images/inventory-size/pickup-1-full.jpg) | ![](images/inventory-size/pickup-4-in-slot-8.jpg) |
 
-Not tested: exchanging with Billy (the partner's window still shows his first six slots and its Equipped box), reloading from ammo in an extra slot, the item box, Wesker and Leech Hunter modes, other languages (the background's rows are measured on the English texture), other aspect ratios than 16:9 (the "E").
+Not tested: reloading from ammo in an extra slot, the item box (its mod keeps the original screen and 6 slots), Wesker and Leech Hunter modes, other languages (the background's rows are measured on the English texture), other aspect ratios than 16:9 (the "E"), the mouse on the fourth row.
 
 ## Limits
 
-* Combining works only between items in view together (three rows): the combine cursor (`+0x2B8`) doesn't scroll, since the first item's view index would change under it. With every row on screen this now shows: the combine cursor stops at the view's edge.
-* Only the cells in view react to the mouse (the copies have the mouse areas, but the game doesn't test them).
-* The partner's window shows slots 0–5 of the partner's bag; items in their extra slots can't be exchanged.
-* A setting change takes effect at the next start, and a save made with 8 slots, loaded with 6, loses the items in the extra slots.
+* With an item box mod the original screen runs (its patches are in the original's code) and the bags stay at 6; the item box's patch sites are marked in the port for when they move into it.
+* A save made with 8 slots and loaded without the loader loses the items in slots 8 and 9.
+* `0x57F5A0` (gives the partner a handgun if the bag has item 3 or 4) and `__combine_bottle`'s loop over its copy of a bag still look at six slots.
 * The bot channel's snapshot still reports six slots.
