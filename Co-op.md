@@ -5214,6 +5214,11 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Bugs and limits seen in game
 
+* ~~**An item lost to an Exchange** (session item 9): the host exchanged into Billy's slot that its open inventory still showed empty, the game swapped it with Billy's fresh pickup, and the pickup guard took that item back out of Rebecca's bag as a late take~~ (fixed: the guard arms only for a take screen of that unit, the open inventory redraws for every bag change, and the owner places a given item itself, never onto another item, else it refuses and the giver gets it back; protocol 27, [session feedback, A2](#live-bags-a-safe-exchange-exchange-when-close-the-partner-on-the-map-outfits-branch-t3coop-a2-inventory)). Left: a confirm in the very frame a bag write arrives still acts on the screen of a frame before.
+* ~~**The other player's inventory changes didn't show in an open inventory** (session item 9)~~ (fixed, the same section: both grids redraw, also while the menu pauses the game)
+* ~~**Exchange missing next to the other player** (session item 13): the game asks for Exchange's permit once, when the inventory opens~~ (fixed: asked every frame of the open inventory, [the same section](#item-13-exchange-missing-next-to-the-other-player))
+* ~~**The map didn't show the other player moving** (session item 7)~~ (fixed: the partner's marker follows the other player, placed as the game places it, [the same section](#item-7-the-other-player-on-the-map)). Left: the map's other floor tabs weren't tried.
+* ~~**An outfit change didn't show on the other PC** (session item 8)~~ (fixed, through resync and rejoin, [the same section](#item-8-outfits)). Left: an outfit not registered on one PC (a DLC outfit its Steam account doesn't own) can't show there; the character keeps its outfit (logged).
 * ~~**The guest crashed after shooting a Plague Crawler** with the host in the room (0x522AF0 from 0x43ED61, session item 20)~~ (fixed, `f407815`: a puppet crawler's death faced the attacker of a hit it never took, [session feedback, A5](#the-guests-crash-on-a-crawler-corpses-that-moved-when-the-host-came-in-the-heads-late-fade-branch-t3coop-a5-enemies-fade))
 * ~~**Killed enemies moved for a moment when the other player came in** (session item 15)~~ (fixed, `bd90eda`: the host's first batch before its takeover was written, a corpse's death copied from its first step, the host's fresh units' AI during the door; [session feedback, A5](#the-guests-crash-on-a-crawler-corpses-that-moved-when-the-host-came-in-the-heads-late-fade-branch-t3coop-a5-enemies-fade)). Left: the host's stale unit is drawn at its spawn point, held, for the door's last frames before the takeover; a crawler killed while the host owned the room is gone from the host's later room load but still lies on the guest who stayed.
 * ~~**The other player's head faded after the body at a door** (session item 6)~~ (fixed, `8466073`: the head is a `uAttachModel` at `uPlayerBase +0x6A44` that the fade didn't reach, [session feedback, A5](#the-guests-crash-on-a-crawler-corpses-that-moved-when-the-host-came-in-the-heads-late-fade-branch-t3coop-a5-enemies-fade))
@@ -5419,3 +5424,82 @@ Ted's three asks, on `coop` `9370d63`; no co-op or protocol change. Details, the
 * **Alt+Enter** switches between windowed and full screen in that mode, through the FullScreen setting's own setter, and writes config.ini once applied (the Options show it, the next start uses it). Its Enter never reaches the game.
 * **Alt opened the pause menu**: Alt is the game's own keyboard key for it (`0x601807`), and Alt+Tab / Alt+Enter press it. The loader hides it from that check; it also eats `SC_KEYMENU` (Alt alone put the window in menu mode for its system menu). Esc and Start open the pause menu; Alt+F4 closes.
 * Tested on pair p6 with posted window messages, bot keys and state reads, no focus and no screenshots: all passed except the exclusive → borderless switch on an unfocused window, which Direct3D minimizes in exclusive mode (the game then waits for the focus, as it always did). By the way, `sMain +0x28310` (the pause on "focus loss") is the Steam overlay, not the focus.
+
+### Live bags, a safe Exchange, Exchange when close, the partner on the map, outfits (branch `t3/coop-a2-inventory`)
+
+Items 9, 13, 7 and 8 of the feedback. Branch `t3/coop-a2-inventory` on `coop` `1b40710`, **protocol 27** (`BagProposal` moves, `PlayerState` version 5, [[Co-op Network#packet-header-24-bytes]]). Agent A2 wrote the first five commits and stopped part-way (no notes); A2b reviewed them, fixed one rule, added the tests and the checks below, and tested in game. Commits: `013e875` (the game's inventory, map and outfit functions in `game/` and `mt/`), `6644ee4` (the owner places a give itself, the pickup guard, menus), `dbaea3e` (an outfit's resources loaded once), `5d3f639` (a stack division whose slot changed goes back to the Exchange choice), `312f59a` (test logging), `34ca9d9` (the pickup guard's message rule, tests), `be846e0` (logs: redraws, Exchange's permit, the map marker against the game's), `5dfb4f7` (harness), `00b14fc` (a log line: the other player's outfit isn't registered here). Jan 28 2025 build, test pair `F:\re0-coop\p6` (A host Rebecca, B guest Billy, 127.0.0.1).
+
+#### Item 9: the lost Microfilm A
+
+Ted's run of 21:36:25 (his 1090–1160 s) and Emily's of 20:18:17 (her 5778–5850 s; the two clocks are 4688 s apart):
+
+| Emily (host, Rebecca, mirrors Billy's bag) | Ted (guest, Billy's bag is his) |
+|---|---|
+| 5778.3 her inventory opens (Billy's slot 5 empty) | 1093.8 `local pickup sh00 slot 593 (item 99 x1, phase 5)`: Microfilm A into Billy's slot 5 |
+| 5779.8 `wrote Billy's bag: ... 5:99x1` (her mirror has it; her open screen still shows slot 5 empty) | |
+| 5781.3 `the other player took item 99 x1 next to us while our item screen is open: a late take of it here goes back out` (the pickup guard arms: phase 5, within 150 units) | |
+| ~5784 she exchanges her item 100 into Billy's slot 5: the game's exchange (`sItem::trade` `0x4DDFC0`) swaps it with what is really there, 99 | 1095.4 `wrote Billy's bag: ... 5:100x1` (the proposal's old words matched: accepted) and `wrote Rebecca's bag: ... 3:99x1` |
+| 5785.2 `item 99 x1 came into our bag after the other player took it: taken back out (2)`: **lost** | 1097.8 `wrote Rebecca's bag` without it; 1155.1 Ted put it back with the debug menu (`Set Billy's slot 6 to Microfilm A x1`) |
+
+Two causes: the host's open inventory didn't redraw when Billy's bag changed under it, so she saw a free slot and the game swapped; and the **pickup guard** took the item that came by Exchange for the late second take of a floor item both players tried to take. No proposal was rejected anywhere in the session's logs.
+
+Fixed:
+
+* **The pickup guard** (`ArmPickupGuard`): in phase 5 it arms only when this PC's take screen offers that very unit (`uGUISubMenu::mpPickupItem`); the inventory, which is phase 5 too, never arms it. Phase 2 (a message or a choice, no Exchange there) keeps the old rule, within 150 units (A2 had dropped it; restored). If our take screen already took the unit, the remote pickup finds no unit here, as before.
+* **The open inventory redraws** both grids when a bag changes under it (`setupItemBag` `0x5E7240`, or `setupItemBagOnDivide` `0x5E7370` during a stack division), from any source: the other player's change, ours, the sync. A stack division whose own or partner slot changed goes back to the Exchange choice (state 8 → 7, the division texts cleared). Logged: `menu: inventory redrawn (state N): Billy's bag changed`. The bags also sync while the menu pauses the game (the other player in another room), not only while it runs.
+* **The owner decides where a moved item goes.** A give or an exchange is sent with its moves (protocol 27); the owner replays them on its own bag as it is now: the aimed slot if free, else the first free one, never onto an item; a taken item must still be there, in any slot. With no room the owner refuses and the giver gets its item back (`addItem`, else on the floor at its feet, else kept and tried again every 500 ms). Before, the proposal's old words decided: the owner refused a give whose slot it had filled, and the giver retried up to 3 times. [[Co-op Network#bag-rejections]].
+
+Tests: `TestPlaceMovesSlots` (each choice of `PlaceMoves`), `TestBagSessionExchange` (the session's exchange), A2's `TestBagStaleSelection` (a give aimed at a slot the owner filled: another slot; full: refused, given back) and its `TestPickupGuard` case (an exchange of the same item isn't a late take).
+
+#### Item 13: Exchange missing next to the other player
+
+Exchange is offered by `sPlayer` check 8 (`0x4EC1E0`, jump table `0x4EC614`, case at `0x4EC3F0`): a partner unit (`sPlayer +0x3C`); story flag 48 on and 55 off; the partner think's `+0xE0` bit 2; the two units **within 300** (3D distance, the float at `0xCBED48`); and both thinks idle: status (`+0x8`) 0 and action (`+0xC`) outside 7..13 (it returns 2 for our player busy, 3 for the partner). The inventory keeps the result at `uGUISubMenu +0x28B` (0 offers Exchange; `+0x288..+0x28A` hold other commands' permits, from checks 4, 1 and 3 and story flags 54 and 377). **The game asks once, when the inventory opens**: `setupPermit` (`0x5E7940`) has two callers, `uGUISubMenu::start` and `playerChange`. In single-player the partner AI stands still next to the player; in co-op the other player walks, so Exchange stayed off for the whole screen if they were more than 300 away, or busy, at the moment it opened, however close they then stood.
+
+Measured in game (`ExchangeWhy`): with both players standing, every condition holds from 50 to 227 apart and only the distance fails at 316 and 356; the puppet's think stays 0/0 here (the other player's own think shows actions 8–10 while it moves, but the check reads the puppet's).
+
+Fixed (A2): `setupPermit` runs every frame of an open inventory, so Exchange follows the distance and both players' state. Logged on each change: `menu: inventory: Exchange offered (permit check 8: 0)` / `not offered (permit check 8: 1)`.
+
+#### Item 7: the other player on the map
+
+`PlayerState` version 5 carries the sender's map floor (its camera cut's `+0x34`). While the map is open (`sSubMenu +0x64` `uMapManager`, state `+0x30` = 5), the partner's marker (`uGUIMapCommon +0x128C` Rebecca, `+0x1290` Billy, `uMapManager +0x94`) is placed every frame from the other player's interpolated state, the way the game's map does it (`uGUIMapCommon::onChangeFloor`, which reads the floor origins at `0x5B7478`): the room's offset (`getRoomOffset` `0x5BB8C0`) plus the floor's origin (`0xD9E1D8[stage][floor]` `+0x10/+0x14`, y + 240), `setPlayerItemHosei` (`0x5BD390`), then the room-relative position × 0.07 (x and z swapped on a pivoted map, `uMapManager +0x4D` bit 2), × 1.5 + (163, −357), the yaw as the rotation (`cGUIInstNull::setRotateZ` `0x8809E0`, kept in radians at `+0xC8`; not in the symbol list, the same shape as `setPositionY` and `setScaleX` around it). Hidden on another floor or stage, during a door, while spectating.
+
+Checked against the game: at each opening the log has `map: Billy's marker on floor 10: the game's (946.8, 366.6) rot 90.0, ours (946.8, 366.6) rot 90.0`; at 3 places and yaws on each PC the two agree within 0.1. With the map open, the marker followed the other player's moves (`MapMarker`: x 825.6 → 857.1 for 300 units).
+
+#### Item 8: outfits
+
+`PlayerState` version 5 carries the sender's character's selected outfit. The other PC selects it for that character (`sPlayerCostume::setCostume` `0x547130`, which also records it in `GameState`), loads its resources once (`sGameChara::preLoad`) and swaps the model when they are loaded (`sPlayer::changePlayerCostume` `0x4EBCC0`). `sPlayerCostume` (`*0xDCC00C`): the registered outfits of Rebecca at `+0x24..+0x28` and Billy at `+0x30..+0x34` (12-byte entries, the id first), the selected ones at `+0x54` and `+0x60`. In this install: Rebecca 2 (her default), 125, 129, 145; Billy 5, 149, 165. DLC outfits are registered by `dlc::cRegisterCostume::update` (`0x54F9C0`) only when Steam says they are owned. A save record carries both selections, so a resync or a rejoin keeps them.
+
+Checked with the inspector's new `outfits` view, which finds the chara resource that owns each unit's model (`sGameChara +0x5C0`, the resource's model at `+0x630`) and prints the outfit it was made for (`+0x1AE0` bits 16..23, what `getCostumeID` `0x50DD10` reads): Billy 149 on B and Rebecca 125 on A showed on the other PC (selected and the model's resource); Billy 165 chosen in tr22 showed when B came back to tr21; after an F5 resync and a Quit-and-rejoin both PCs still had 125/165 on both units; back to 2/5 after the rejoin, both ways.
+
+#### Tested
+
+| What | How | Result |
+|---|---|---|
+| Exchange vs distance (13) | B at 340 / 40 / 340 / 40 from A with A's inventory open | permit 1 → 0 → 1 → 0 live, logged each time |
+| Bag change under an open inventory (9) | B's bag (bot) under A's open inventory; both open, an owner's change in memory on each PC; a native trade with both open | both screens redrawn (`Billy's bag changed`, `Rebecca's bag changed`), bags equal on both PCs |
+| Give aimed at a slot the owner just filled (9) | 1.5 s one-way delay: B fills Billy's slot 3, A at once trades its item into slot 3 | placed in slot 4 by the owner, both bags equal, nothing lost |
+| Same with Billy's bag full (9) | as above, the last free slot filled | refused, `bag proposal 5 undone: item 44 x1 returned in slot 3`; Billy kept his item |
+| An exchange whose taken item the owner no longer has (9) | B overwrote the item A then took | refused, A's half undone, the total of each item unchanged |
+| The session's case (9) | in tr07: B takes a bottle off the floor next to A while A's inventory is open; A exchanges item 100 for it at once; 9.5 s later | Rebecca keeps the bottle on both PCs; no guard line; A's screen redrawn |
+| Stack division (9) | A divides its 32×60 onto Billy's 32×15, B changes that stack | back to the Exchange choice (state 8 → 7), no crash |
+| Give and take with the keys (9) | 300 ms delay, Exchange command (index 4) to Billy's free slot, then a take of his slot 0 | done on both PCs, bags equal |
+| Map (7) | map open, the other player moved; reopened at 3 places on each PC | moves live; the game's and our marker agree (≤ 0.1) |
+| Outfits (8) | each PC changes its outfit; one in another room; resync; rejoin; back | both PCs show the change, through resync and rejoin |
+| Unit tests | `ctest` | 21 of 21 |
+| Regression | `Run-Regression -Quick` on `5dfb4f7` (`00b14fc` adds only a log line) | 22 passed, 0 failed, 6.5 min |
+
+#### Review of A2's commits
+
+* **Right**: the item 9 cause (its comment in `ArmPickupGuard` names it), the owner placing moves (never overwrites, falls back to a free slot, refuses with the item given back), the redraws, the per-frame permit, the map and outfit sync. The wrappers follow the code rule: `game/`, `mt/` with `@address` tags and the symbol list's names (`setRotateZ` is ours; checked by disassembly), nothing raw in `enhanced/`.
+* **Fixed**: the pickup guard lost its message-phase rule (restored). The unit tests didn't check `PlaceMoves`' choices one by one or the session's exchange (added). No wiki or report (this section).
+
+#### Cycle times
+
+Setup and join 27.4–32.2 s in each cycle (`Setup-Tr07` + `Join-Fast2`). Exchange probe 8.5 s; Exchange live 3.9 s; live bags 12.4 s; stale gives 7.7–14.9 s; the session's case 34.7 s; map 15.7–24.6 s; outfits with resync and rejoin 21.7–29.7 s; stack division with the keys' give and take 40.6 s. Whole cycles 44–117 s. One setup failed: A crashed at `0x82BC15` (`uColorCorrectFilter::ColorCorrectParam::createTextures`, the renderer, read access) during `Join-Fast2`, before any test step; not seen in the next 7 setups.
+
+#### Still open
+
+* Within one frame, a confirm on the same frame as a bag write could still act on what the screen showed a frame before (the redraw runs in the menu's frame hook).
+* An outfit that isn't registered on one PC (a DLC outfit that PC's Steam account doesn't own) can't be shown there: the puppet keeps its outfit (logged once per outfit on that PC, `00b14fc`).
+* The map's floor tabs (another floor than the player's) weren't tried.
+* The renderer crash in a setup above (once).
