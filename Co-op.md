@@ -5297,7 +5297,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * **dm0a T4, the last one out**: the leaver's flag 394 = 0 is undone within the door, before it is synced (also on a PC alone); dm0a's entry setup may not run again ([partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
 * ~~**sh1f T4 / pl21 T2** pull the other player into the room the presser is leaving, not through the door with it (design question, [partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).~~ (fixed: together doors, the first one there waits for the other and the door takes both through it, [together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms))
 * ~~**The key card door, the train crash, the Main Hall, Rebecca's fall** (Ted and Emily, 16 Dec 2026 evening, items 10, 12, 14, 21): one player went through alone and got "too dangerous" or a black screen; cutscenes played for one player only.~~ (fixed, [together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms)) Billy's black screen in dm0b around Demo 56 is A1's.
-* **The reunite wait across rooms shows our own character**: a player waiting by a together door for someone in another room has the label and no input, but the watch can't follow into another room yet (A1's cross-room spectating, `t3/coop-a1-spectate-swap`) ([together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms)).
+* ~~**The reunite wait across rooms shows our own character**: a player waiting by a together door for someone in another room has the label and no input, but the watch can't follow into another room yet (A1's cross-room spectating, `t3/coop-a1-spectate-swap`) ([together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms)).~~ (gone: the door's wait no longer spectates; both players action the door, [together doors](#together-doors-both-players-action-the-door-like-re5-branch-t3coop-a3-door-ready))
 * ~~**The "Spectating" label faded out while spectating** (Ted, 16 Dec 2026)~~ (fixed: a guest that spectates in a split lost it at each of its own resyncs and mid-game rejoins, when the story session is off; between story sessions it now follows the split roles the flags give, and it pulses 0.5..1.0, `781d446`, [label fix](#the-spectating-label-shown-the-whole-time-half-to-full-branch-t3coop-spectate-label))
 * ~~**The guest crashed once at `0x526490`** (`getScene` on a null unit, from an `EventProc` in the rest of sh1d T8 right after a directly played Demo 38), with roles swapped, in a session the guest had rejoined mid-split-7.~~ Reproduced on the crashing build `c3953bb`: the rejoin's record had no Rebecca, and `EventProc 28` read `getSub() == NULL`. Fixed on coop by `83b8994` (not in that build). No crash on the head; regression case `split7-rejoin` ([sh1d crash](#the-guests-crash-at-0x526490-in-sh1d-t8-a-rejoin-record-with-no-rebecca-branch-t3coop-sh1d-crash)).
 
@@ -5306,7 +5306,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 
 ### Not tried in game
 
-* **Together doors** ([together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms)): pl21 T2 → pl17 and the pl20 lift → pl18 (unit-tested only), both players pressing one together door in the same frame, a disconnect during a reunite wait.
+* **Together doors** ([together doors](#together-doors-both-players-action-the-door-like-re5-branch-t3coop-a3-door-ready)): pl21 T2 → pl17 and the pl20 lift → pl18 (unit-tested only), a disconnect or a cutscene during a ready state (code and unit tests), the pad's B as the cancel (code only).
 * **Hold to swap** ([Swap and spectating label](#swap-and-spectating-label-16-dec-2026)): a real gamepad's held button, a swap at a real split other than PreJoin, loading the save made after a swap, a swap over Steam.
 * **Enemies:** ~~hunters, crows, Cerberus, Plague Crawlers and the bosses other than the Centurion and the Queen Leech. The knife in game.~~ (tried with synthetic hits from both PCs, [Enemy sweep](#enemy-sweep-every-enemy-type-with-co-op-sync-15-dec-2026)). Still not tried: ~~the first Proto-Tyrant (bt02)~~ (pass, [Enemy sweep, night 2](#enemy-sweep-night-2-falls-the-guest-as-owner-the-missing-attacks-15-dec-2026)); ~~the Lurker's swallow~~ (pass after a fix, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026)), ~~the Plague Crawler's~~ (pass, same) and ~~the Centurion's attacks~~ (it didn't attack Billy at 1 HP in 85 s, [Splits night 2](#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026); pass with Billy kept near it, [Enemy sweep, night 3](#enemy-sweep-night-3-grabs-and-pins-on-the-other-player-the-lurkers-swallow-the-centurion-15-dec-2026); the host's PC as its owner not reachable); real (keyed) shotgun and knife use ([M5](#m5-enemies)).
 * **Combat effects:** the spider's, Stinger's, Plague Crawler's, leeches' and Marcus's hit effects on the other PC (unit-tested, zombies only in game); explosions on enemies; why Emily's PC logged 0 played shots of Ted's in the 15 Dec 2026 session ([combat effects](#combat-effects-the-other-players-shots-the-owners-blood-death-effects-sounds-branch-t3coop-effects)).
@@ -5520,6 +5520,8 @@ Setup and join 27.4–32.2 s in each cycle (`Setup-Tr07` + `Join-Fast2`). Exchan
 * The renderer crash in a setup above (once).
 
 ### Together rooms: the reunite wait, the key card door, the train crash, the Main Hall, Rebecca's fall (branch `t3/coop-a3-together-rooms`)
+
+* **Together doors** ([together doors](#together-doors-both-players-action-the-door-like-re5-branch-t3coop-a3-door-ready)): pl21 T2 → pl17 and the pl20 lift → pl18 (unit-tested only), a disconnect or a cutscene during a ready state (code and unit tests), the pad's B as the cancel (code only).
 
 Items 10, 12, 14 and the second half of 21 of the session. No network format change (protocol stays 26).
 
@@ -5741,3 +5743,64 @@ Setup and join 28–31 s (Setup-Tr07 10 s, Join-Fast2 18 s); a fresh pair inside
 * The swap's camera test needs a flat spot for cut 2 in tr21 (the code follows the game's own zone test).
 * The veil during a follow's room load: the change (the warp) runs under the frozen frame, the fade-in after the new room is settled; a load that resets the filter ends the veil without a fade-in (`lost`). Not seen in the tests; not checked by eye.
 * The veil holds keys but not the units: an enemy can still hit a character under the frozen frame (0.6–1.2 s).
+
+### Together doors: both players action the door, like RE5 (branch `t3/coop-a3-door-ready`)
+
+Ted, 17 Dec 2026, on the [together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms) reunite wait: "For the doors where both players need to enter at the same time, it should probably be like RE5: one player actions the door, it then goes into a waiting-for-the-other-player state. They can cancel out of it, or wait for the other player to also action the door. When both players action the door, it then takes you to the next room." This replaces the reunite wait (its watch, its distance gate and its pull when the other player came close). **Protocol 29** (`DoorReady`, story message 0x20F).
+
+#### How it works
+
+* **The first player to action the door** is ready there: held still (`LocalNotInControl`, the players' pad hook; the camera stays on its own character, no spectating), with the pulsing label **"Waiting for <name>"** at the top centre and **"Esc / B: cancel"** at the top right.
+* **The other player** sees **"<name> is waiting for you"** at the top centre, wherever it is, until it actions the same door or the first one cancels.
+* **Cancel**: Esc, the pad's B or the switch-character button. The ready state ends, the player can move again. The press stays out of the game until it is let go (the first build let the rest of a held Esc through: the pause menu opened). A Check door's script ends at its partner check (no "too dangerous to go alone").
+* **Both actioned it**: both go through. Only the host's run goes on (a Check door's held partner check answers 1, a Start door's trigger starts); the guest's copy of the script ends, and the host's door op pulls it through the same door with the door's animation (`PullRequest` with the door's entry), so both arrive at the door's entry. The next room's events wait for the pulled player (`NotePulled`).
+* **The handshake** (`story::DoorHandshake`, `story_sync.h`): each PC sends `Ready` when its player actions a together door and `Cancel` when the ready state ends (a cancel, leaving the room, an event or cutscene starting, its script stopping). The host decides: with both ready at the same door it sends `Go`; the guest answers `GoAck` if it is still ready (from then on it can't cancel; it is held until the pull comes, at most 5 s) or `Cancel` (it cancelled meanwhile: the host stays ready and is now the one waiting). Both actioning it in the same frame is one go. A disconnect clears both sides.
+* **A locked door** (the key card door before the card) has its lock check before the partner check: the game's own message, no ready state.
+* **Unchanged**: a door opens at once when the other player is already in the door's room; the tr00 pulls (the crash, and tr00 T3 alone before the brake) don't wait; the events both players see (the train crash, Rebecca's fall).
+
+| Door | Gate | Notes |
+|---|---|---|
+| tr02 T1, the key card door → tr01:1 | Check (`SubAreaCheck` / `TraceCheck`) | after its key card and Movie 6 checks |
+| tr01 T1 → tr00:0 | Start (its `ControlPause` and fade come before any check) | an action now: nothing starts on the arrival in tr01 |
+| sh1f T4 → the Main Hall, sh00:3 | Check (`SubAreaCheck`) | after the ladder's choice; Movie 13 for both |
+| pl21 T2 → pl17:0 | Start (`CharPause`, `FadeOut` first) | Movie 33 for both |
+| pl20 T4, the lift → pl18:0 | Check (`SubAreaCheck`, its first op) | the host's run then asks the lift's choice; Movie 34 for both |
+
+#### Tested
+
+Pair p5, host A, guest B, `Setup-Tr07` + `Join-Fast2`; the cases are `Door-*` in `tools/coop-test.ps1`, checked by both logs, the labels as drawn (`EnhancedDebugState`), positions, rooms and the pause menu's state.
+
+| Case | Result | Time |
+|---|---|---|
+| Key card door, host first: ready and held (moved 0 with W held), both labels, the guest walks up: nothing happens; the guest actions it: go, guest taken through, both in tr01:1 | pass | 12.3 s |
+| The same, guest first | pass | 12.0 s |
+| Cancel with Esc (guest): script ends at the check, labels gone on both, no pause menu, it moves again; then the host waits and the guest actions: both through | pass | 12.4 s |
+| Cancel with the switch-character button (host), then the same | pass | 12.5 s |
+| Both at once: one go, both through | pass | 7.9 s |
+| The race: the guest cancels as the host actions: one consistent outcome (here both went through, the go first; unit-tested the other way: the host waits) | pass | 9.7 s |
+| The locked key card door: the game's message, no ready state | pass | 9.0 s |
+| tr01 T1 (Start door): the trigger held while the host waits, the guest actions: both into tr00, Demo 29 on both | pass | 9.8 s |
+| sh1f T4 with the guest in sh1e: it sees "A is waiting for you" there, comes and actions it: both into sh00, Movie 13 on both | pass | 18.8 s |
+| dm02 T5, Rebecca's fall with A1's vent wait (`Door-Fall`: `Test-VentWait`, then the logs): Billy's PC, which now follows Rebecca into dm02, plays Movie 17 (directly), Demo 57 and Movie 18 (its replay of T5), and Billy is back in dm0b at the panel | pass | 68.8 s |
+
+Unit tests (`TestDoorHandshake`): host first and guest first, the same frame, a cancel, the guest's cancel crossing the host's Go (the host waits on, then they go), two different doors, the Go's timeout, a disconnect, the format (8 bytes, bad room, trigger and signal refused). 22/22, 0 warnings.
+
+#### Cycle times
+
+Setup 26–28 s each (`Setup-Tr07` ~10 s, `Join-Fast2` ~17 s).
+
+* Cycle 5 (the first build, 9 cases): 657 s. The Esc cancel opened the guest's pause menu, and every later case on the guest failed behind it.
+* Cycle 6 (the fix, 9 cases): 310 s. Removed the 40 s wait for tr00 after each tr02 case (tr01 T1 doesn't start on the arrival any more) and the cascade (`Door-ClosePause` first).
+* Cycle 7 (tr01 and the fall): 121.5 s in the slot (setup 27 s); `Door-Tr01` checks the room only while Demo 29 plays (it waited for the playable phase).
+
+#### Commits
+
+* `199a0626`: together doors go once both players action them: the handshake (`DoorReady` 0x20F, protocol 29), the ready state, the labels, the cancel; the reunite wait, its watch and its distance gate removed.
+* `d898720e`: the Esc or B that cancels stays out of the game until it is let go.
+* `ff585aa1`: `coop-test`: the `Door-*` cases.
+
+#### Open
+
+* pl21 T2 and pl20 T4 not tried in game (unit-tested; the same paths as tr01 T1 and sh1f T4). pl20 T4's choice comes after the go (its check is its first op): both have actioned the lift, then the host's player is asked.
+* A disconnect and a cutscene starting during a ready state: by unit test and code only.
+* The pad's B as the cancel: by code only (the bot drives the keyboard's Esc and the switch-character button).
