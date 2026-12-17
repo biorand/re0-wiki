@@ -70,8 +70,9 @@ The loader's own settings ([#138](https://github.com/biorand/re0/issues/138), [#
 | Skip intro video | `SkipIntro` | [[Title Screen]] |
 | Disable demos | `DisableDemos` | [[Title Screen]] |
 | Inventory size | `InventorySize` (`6`, `8`; new games, a save keeps its own) | [[Inventory Size]] |
-| Item box | `ItemBox` (`OFF`, `TYPEWRITER`; when the game starts) | [[Item Box]] § Settings |
-| Leave with item box | `ItemBoxLeave` (`OFF`, `ON`; when the game starts) | [[Item Box]] § Settings |
+| Item box | `ItemBox` (`NONE`, `TYPEWRITER`, `BOX`; when the game starts) | [[Item Box]] § Settings |
+| Item box UI | `ItemBoxUI` (`ON` default, `OFF`; when the game starts) | [[Item Box]] § Settings, [[Item Box Screen]] |
+| Place items on floor | `PlaceItems` (`ON` default, `OFF`; when the game starts) | [[Item Box]] § Settings |
 | Full screen mode (Borderless / Exclusive) | `Fullscreen` (`BORDERLESS` default, `EXCLUSIVE`) | [[Loader#full-screen-and-alt-1617-dec-2026]]: what Display → Full screen does; takes effect at once, also while full screen |
 
 Each setting has an `available` check (its hooks are in); the page shows only those, in this order, and the entry is only added when there is at least one.

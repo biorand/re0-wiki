@@ -69,7 +69,7 @@ The numeric file and product versions are `1.0.0.0`: Explorer's "File version" s
 * Code that needs decrypted game code runs at the game's **first call to `GetSystemTimeAsFileTime`**. The CRT makes that call in `__security_init_cookie` at the original entry point. At that moment `0x00C48248` (original entry point) reads `E8 54 B8 00 00 E9 …` (`call __security_init_cookie; jmp __scrt_common_main`), which means `.text` is decrypted. `CreateFileA` and `DirectInput8Create` are fallback triggers, serialized by a recursive `CRITICAL_SECTION`; all triggers defer without latching while `.text` is still encrypted.
 * Build check: the loader scans the exe's non-executable sections for `MasterRelease `. The Jan 28 2025 exe contains `MasterRelease Jan 28 2025 16:45:59`. If the build differs, the loader shows a message box once the game runs, still forwards DirectInput, and does nothing else.
 * Under Wine it works with `WINEDLLOVERRIDES="dinput8=n,b"`, with the unmodified exe started by the gbe_fork Steam emulator. Tested in [[Linux and Wine]] (#5).
-* At startup (in `DllMain`, before the file hooks go in) the loader lists the mods (see [Mods](#mods)): folder listings and each zip's central directory, nothing else. During deferred init it first checks the zip mods' stored entries and installs the engine file system hook that serves the zip mods (`InstallZipFileSystem`, [Zip mods](#zip-mods-read-in-place-178)), then reads every mod's `mod.ini`, applies `patches.dat` from the mods (if any), loads `*.asi` files in the game folder, and then installs the [[Item Box]] code patches (`InstallItemBox`, `itembox.cpp`). No entry data is read before deferred init (`DllMain` reads only each zip's central directory and local headers): CRCs and inflating use the game's own zlib, which is still encrypted in `DllMain`.
+* At startup (in `DllMain`, before the file hooks go in) the loader lists the mods (see [Mods](#mods)): folder listings and each zip's central directory, nothing else. During deferred init it first checks the zip mods' stored entries and installs the engine file system hook that serves the zip mods (`InstallZipFileSystem`, [Zip mods](#zip-mods-read-in-place-178)), then reads every mod's `mod.ini`, applies `patches.dat` from the mods (if any), loads `*.asi` files in the game folder, and then installs the [[Item Box]] code patches. Before every mod in `mods\` the list has a built-in mod, `(built in)`: files the loader's own features need (the item box's archive and list screen), RCDATA resources of `dinput8.dll` served as stored zip entries read from memory, so a mod's copy of one of them wins ([[Item Box Model#the-box-archive]]) (`InstallItemBox`, `itembox.cpp`). No entry data is read before deferred init (`DllMain` reads only each zip's central directory and local headers): CRCs and inflating use the game's own zlib, which is still encrypted in `DllMain`.
 
 ## Mods
 
@@ -250,21 +250,18 @@ description=Resident Evil 0 randomizer seed 5, BioRand cc3c1aa
 start=sh03:0
 partner=0
 partner_join=pl21:1
-item_box=typewriter
-allow_leave=0
 ```
 
 * Format: `key=value` lines. Blank lines, lines without `=` and lines starting with `#`, `;` or `[` are skipped; keys are case-insensitive; spaces around keys and values are trimmed; a UTF-8 BOM is skipped; a key given twice keeps its last value. `ParseIni` in `mod_format.h`, unit-tested in `mod_format_test.cpp`. At most 64 KiB is read.
 * `name`, `description`: describe that mod only and are logged at startup (`mods: biorand.zip: name "BioRand RE0 seed 5"`, then the description). A mod without `mod.ini`, or without `name`, still loads and is named after its file or folder (`biorand` for `biorand.zip`; logged with `(no mod.ini)`).
 * Every other key is a loader setting. Settings are merged over all mods in load order: each key comes from the last mod whose `mod.ini` has it (`ModSettings` in `mod_format.h`).
-* Settings that only make sense together come from one mod: `start`, `partner` and `partner_join` all from the last mod that has `start`; `item_box` from the last mod that has it (`ModSettings::FindInGroup`, `FindModSettingInGroup`). So a Coop seed (only `start`) installed after a Solo seed starts as Coop, instead of picking up the Solo seed's `partner=0` and join room (review of #166).
+* Settings that only make sense together come from one mod: `start`, `partner` and `partner_join` all from the last mod that has `start` (`ModSettings::FindInGroup`, `FindModSettingInGroup`). So a Coop seed (only `start`) installed after a Solo seed starts as Coop, instead of picking up the Solo seed's `partner=0` and join room (review of #166).
 * A `mod.ini` over 64 KiB is read up to its last full line within 64 KiB, with a `warning:` log line (one over 1 MiB is not read; logged as `mods: error: <mod>: mod.ini: ...`). `mod.ini` files are read during deferred init (a zip mod's may need the game's zlib), before anything uses their settings. A `mod.ini` saved as UTF-16 (a BOM or NUL bytes) is ignored with a `warning: mod.ini is not UTF-8 or ASCII` log line; save it as UTF-8 or ASCII.
 
 | Key | Written by | Read by |
 |-----|------------|---------|
 | `start=<room>:<entry>` | door randomizer | [Seed start room](#seed-start-room) |
 | `partner=0\|1`, `partner_join=<room>:<entry>` | door randomizer, Solo ([#164](https://github.com/biorand/re0/issues/164)) | [Solo](#solo-partner0-partner_join) |
-| `item_box=box\|typewriter` | item box (`box` places the boxes; `typewriter`, from seeds made before 17 Dec 2026, turns the typewriter box on; `none` and `allow_leave` are ignored: the player's Options → Enhanced decide) | [[Item Box]] § Settings |
 
 The generator always writes `name` and `description` (`Re0Randomizer.CreateModIni`), and the other keys only when the seed uses them.
 
@@ -358,7 +355,7 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` headers ar
 | `warp_delay_ms` | ms | Default 1500. |
 | `give` | `<item id>[:<count>]`, repeatable | In the first room, puts the item in Rebecca's bag (`sItem+0x20`, see [[Item IDs]]) with the game's bag add (`0x4DB4C0`), so two-slot items work too. |
 | `box_items` | `<item id>[:<count>],...` | In the first room, fills the [[Item Box]] (fillers are added after two-slot items). Ignored when there is no box. |
-| `item_box` | `none`, `typewriter` or `box` | Forces the [[Item Box]] mode, over Options → Enhanced → Item box and the mods' `item_box` (`Set-Re0Debug -ItemBox`). |
+| `item_box` | `none`, `typewriter` or `box` | Forces the [[Item Box]] mode, over Options → Enhanced → Item box (`Set-Re0Debug -ItemBox`). |
 | `submenu_port` | `0` or `1` | Default `1`. `0` keeps the inventory screen's original state machine instead of its C++ port ([[Inventory Size#the-port]]): the bags stay at 6 and the item box patches the original (`Set-Re0Debug -OriginalSubmenu`). |
 | `spawn_log` | `0` or `1` | Default `1`: log each room's records and spawned units ([Spawn log](#spawn-log-debug-only)). |
 | `spawn_log_delay_ms` | ms | Default 1000: how long a room must have been playable before its spawn log. |

@@ -1,6 +1,6 @@
 RE1HD's item box screen in RE0 ([#133](https://github.com/biorand/re0/issues/133), laid out as RE1HD's in [#160](https://github.com/biorand/re0/issues/160), polished in [#172](https://github.com/biorand/re0/issues/172)). RE0 loads RE1HD's own list GUI, `other_box`, after two changes to the file. The loader shows it with a GUI unit of its own and lays its objects out as RE1HD's item box screen, with a sheet texture the generator builds from RE1HD's art and pieces of RE0's sub menu background. It covers the inventory's left side while the item box is open ([[Item Box]]). Addresses are for the Jan 28 2025 build.
 
-Code: `src/BioRand.RE0/Mod/ItemBoxList.cs` (the file conversion), `ItemBoxSheet.cs` and `Dxt5.cs` (the sheet texture), `src/loader/src/enhanced/itemboxscreen.cpp` (the unit and its layout), `src/loader/src/enhanced/itembox.cpp` (rows, keys), `src/loader/src/enhanced/itembox_list.h` (what each line shows).
+Code: `tools/itembox-data` (`ItemBoxList.cs`, the file conversion; `ItemBoxSheet.cs` and `Dxt5.cs`, the sheet texture), `src/loader/src/enhanced/itemboxscreen.cpp` (the unit and its layout), `src/loader/src/enhanced/itembox.cpp` (rows, keys), `src/loader/src/enhanced/itembox_list.h` (what each line shows).
 
 ![RE0 (left) and RE1HD (right)](images/item-box-screen/compare.jpg)
 
@@ -21,7 +21,7 @@ Before #172 (the frame has changed since; the list works the same):
 | In the box window | Scrolled | The end of the list |
 |---|---|---|
 | ![](images/item-box-screen/re0-window.jpg) | ![](images/item-box-screen/re0-scrolled.jpg) | ![](images/item-box-screen/re0-end.jpg) |
-* The list's files, built from RE1HD's `map.arc`, `subscr_eng.arc` and `subscr.arc`, are committed and embedded in the randomizer (`src/BioRand.RE0/data/itembox/`, biorand/re0#158). Every seed with either item box gets them unless `itembox/list` is off ([#161](https://github.com/biorand/re0/issues/161)), the cloud agent's too; RE1HD isn't needed to make a seed. `tools/itembox-data/build.cs` rebuilds them (see `tools/README.md`).
+* The list's files, built from RE1HD's `map.arc`, `subscr_eng.arc` and `subscr.arc`, are committed in `src/loader/res/itembox/` and built into `dinput8.dll` (since 17 Dec 2026; before, BioRand's seeds carried them). Options → Enhanced → Item box UI turns the list on and off ([[Item Box]] § Settings); RE1HD isn't needed to play. `tools/itembox-data` rebuilds the files (see `tools/README.md`).
 
 ## GUI files
 
@@ -83,7 +83,7 @@ The list is in `nativePC\arc\id\e_rom\subscr\map.arc`, the sheet's art in two ot
 | `subscr_eng.arc` | `id\e_rom\common\tex\eng\sub\sub_status_00_ID_HQ` | `241F5DEB` | 4194324 (2048×2048: the sheet and the title) |
 | `subscr.arc` | `id\e_rom\common\tex\common\sub\sub_item_00_ID_HQ` | `241F5DEB` | 16404 (128×128: rules and arrows) |
 
-`.tex` version `0x9D` is the same in both games. The mod ships the GUI file, the sheet (at the map texture's path) and the placeholder as loose files under `nativePC\` (the loader's mod overlay serves them), and the loader turns the list on when the mod has `nativePC\id\e_rom\common\gui\sub\other_box.gui`.
+`.tex` version `0x9D` is the same in both games. The loader has the GUI file, the sheet (at the map texture's path) and the placeholder built in and serves them as game files under `nativePC\` (its built-in mod; a mod's own copy wins), and shows the list when Item box UI is on.
 
 ### The sheet texture (ItemBoxSheet)
 
@@ -251,7 +251,7 @@ Its mouse areas (`mouse\subscr`, XFS, int32 rects on the 1280×720 screen) give 
 
 ## Testing
 
-* **RE0:** the debug menu's **Open item box** ([[Debug Menu]]) and the bot's debug action 16 `OpenItemBox` ([[Bot Channel]]) open the item box screen anywhere, as a typewriter does, in a seed with an item box. With the harness: `Set-Re0Debug -Bot -BoxItems '3:15','40:150',…` fills the box, then `Send-Re0DebugAction OpenItemBox`.
+* **RE0:** the debug menu's **Open item box** ([[Debug Menu]]) and the bot's debug action 16 `OpenItemBox` ([[Bot Channel]]) open the item box screen anywhere, as a typewriter does, with the item box on. With the harness: `Set-Re0Debug -Bot -BoxItems '3:15','40:150',…` fills the box, then `Send-Re0DebugAction OpenItemBox`.
 * **Layout:** `tools/itembox-layout` (see above).
 * **RE1HD:** `tools/re1hd-helper` is a DLL that gbe_fork injects (its `DllsToInjectFolder`), so the game folder is not changed. With `type=5` in `re1hd-helper.ini` next to it, a sub screen that opens (`+0x60A4` 0) gets `+0x60A0` = 5: start a new game and press N to see RE1HD's item box screen in the first room. It logs the sub screen's fields to `%TEMP%\re1hd-helper.log`, and F5–F9 write fields listed in the ini.
 

@@ -140,10 +140,10 @@ Later the same day:
 * **Languages:** the bag window background (`text00`) has the same tile layout and label position in all eight languages (compared on the textures; only the text differs).
 * **16:10** (1280×800): the GUI is scaled by the width and top-aligned, not letterboxed; the "E" markers sit on the slots. 4:3 windowed was put back to 1280×720 by the game (not tested).
 * **Wesker mode** (the flag `sGameInfo+0x60` set): Rebecca and Wesker have 8 slots; exchange and division from Rebecca's slot 8 into Wesker's slot 8.
-* **The item box** (Options → Enhanced → Item box, typewriters), 6 and 8 slots: [[Item Box#with-the-port-8-slots-and-the-enhanced-option-17-dec-2026]].
+* **The item box** (Options → Enhanced → Item box: typewriters, and boxes in the save rooms), 6 and 8 slots, with and without the list: [[Item Box#with-the-port-8-slots-and-the-enhanced-option-17-dec-2026]], [[Item Box#the-loader-alone-three-options-17-dec-2026]].
 * **The bot snapshot** carries the bags' extra slots ([[Bot Channel]], `bagExtras` at 3584): an 8-slot game reported `SlotCount=8` and Rebecca's slots 8 and 9.
 
-Not tested: Leech Hunter (locked in the test profile), the item box's RE1 list view and a box-mode seed with 8 slots.
+Not tested: Leech Hunter (locked in the test profile).
 
 ## Limits
 

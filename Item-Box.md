@@ -1,38 +1,20 @@
 # Item Box
 
-A box shared by Billy and Rebecca, opened from any typewriter ([#129](https://github.com/biorand/re0/issues/129)). It does what descawed's [re0box](https://github.com/descawed/re0box) does, and reads and writes re0box's save layout, but it is our own code in the loader (`src/loader/src/enhanced/itembox.cpp`, `itembox_logic.h`, `x86emit.h`). re0box has no license file, so none of its code is used: it was only read for the approach and the addresses, and every address below was checked against the Jan 28 2025 `re0hd.exe` (unpacked with Steamless).
+A box shared by Billy and Rebecca, opened from any typewriter or from a box in each save room ([#129](https://github.com/biorand/re0/issues/129), [#132](https://github.com/biorand/re0/issues/132)). It is a feature of the loader (Resident Evil 0: Enhanced) alone; BioRand has nothing to do with it. It does what descawed's [re0box](https://github.com/descawed/re0box) does, and reads and writes re0box's save layout, but it is our own code in the loader (`src/loader/src/enhanced/itembox.cpp`, `itembox_logic.h`, `x86emit.h`). re0box has no license file, so none of its code is used: it was only read for the approach and the addresses, and every address below was checked against the Jan 28 2025 `re0hd.exe` (unpacked with Steamless).
 
 Later work: a box placed in rooms ([#132](https://github.com/biorand/re0/issues/132), in progress: [[Item Box Model]]), and key-item logic for the box ([#131](https://github.com/biorand/re0/issues/131), see [Key-item logic](#key-item-logic)).
 
 ## Settings
 
-Since 17 Dec 2026 (branch `inventory-size-poc`, [#190](https://github.com/biorand/re0/pull/190)) the box at the typewriters is the **player's**, an Enhanced option of the loader, and BioRand only places boxes in rooms.
-
-**Options → Enhanced** ([[Options Menu#enhanced-settings-the-loader]]), kept in `config.ini [ENHANCED]`, read when the game starts (the hooks depend on the mode):
+**Options → Enhanced** ([[Options Menu#enhanced-settings-the-loader]]), kept in `config.ini [ENHANCED]`, read when the game starts (the hooks depend on them):
 
 | Row | Key | Values | Default | What |
 |-----|-----|--------|---------|------|
-| Item box | `ItemBox` | `OFF`, `TYPEWRITER` (Off / Typewriters) | `OFF` | Typewriters: every typewriter offers the box, with or without an ink ribbon. |
-| Leave with item box | `ItemBoxLeave` | `OFF`, `ON` | `OFF` | Whether the inventory's Leave still drops items on the floor while there is a box. Like re0box's `allowLeave`. |
+| Item box | `ItemBox` | `NONE`, `TYPEWRITER`, `BOX` (None / Typewriters / Boxes) | `NONE` | Typewriters: every typewriter offers the box, with or without an ink ribbon. Boxes: RE1HD's item box stands in 10 save rooms and opens when examined; typewriters only save ([[Item Box Model]]). |
+| Item box UI | `ItemBoxUI` | `OFF`, `ON` | `ON` | RE1HD's list of the whole box ([[Item Box Screen]]), a page of 8. Off: the box shows in the game's own partner bag window, six slots at a time ([The box screen](#the-box-screen)). |
+| Place items on floor | `PlaceItems` | `OFF`, `ON` | `ON` | Leave drops the item. Off: Leave is refused (fail sound, the item stays), with or without a box. |
 
-**The generator** (`src/BioRand.RE0/Randomization/ItemBoxOptions.cs`):
-
-| Config key | Values | Default | What |
-|------------|--------|---------|------|
-| `itembox/mode` | `None`, `Box` | `None` | `Box`: an item box (RE1HD's model) stands in every typewriter room and opens when examined; typewriters only save, as in vanilla. See [[Item Box Model]] (#132). A saved profile with the old `Typewriter` reads as `None`. |
-| `itembox/list` | `true`, `false` | `true` | Whether the mod has RE1HD's box list ([[Item Box Screen]], #133). It is in every seed now (about 0.77 MB compressed), since the player can turn the typewriter box on at any time. Off ([#161](https://github.com/biorand/re0/issues/161)): the loader finds no `other_box.gui` and the box opens in the game's own partner bag window, six slots at a time (see [The box screen](#the-box-screen)). |
-
-`itembox/allow-leave` is gone (Leave is the player's setting). Shown on the General page, group "Item Box": Item box, RE1 list view.
-
-### Loader settings (`mod.ini`, `enhanced-debug.ini`)
-
-The loader reads `item_box` from the mods' `mod.ini` files ([[Loader]] § mod.ini, [#147](https://github.com/biorand/re0/issues/147)), from the last mod in load order that has it (`ChooseMode` in `itembox_logic.h`, unit-tested):
-
-* `item_box=box` wins over the option: only a mod can place the boxes. With `box`, the typewriter messages are not patched, and examining a box opens it ([[Item Box Model]] § Examine). The generator writes only this line now.
-* `item_box=typewriter` also wins (log `the mod's typewriter messages offer the box (typewriter mode, whatever Options > Enhanced > Item box says)`): seeds made before 17 Dec 2026 ship messages that ask, and with the option Off nobody would answer them.
-* `item_box=none` and `allow_leave` are ignored, with a log line.
-
-`enhanced-debug.ini` `item_box=none|typewriter|box` forces the mode for tests (`Set-Re0Debug -ItemBox`); `tools/itembox-layout/session.ps1` uses `-ItemBox Typewriter`.
+Everything the feature needs is in `dinput8.dll`: the box's archive and the list's GUI file and textures, served as a built-in mod (a mod's own copy of a file wins; [[Item Box Model#the-box-archive]]). `enhanced-debug.ini` `item_box=none|typewriter|box` forces the mode for tests (`Set-Re0Debug -ItemBox`); `tools/itembox-layout/session.ps1` uses `-ItemBox Typewriter`.
 
 ## How it works
 
@@ -49,7 +31,7 @@ The typewriter code (`0x57AD03` checks for an ink ribbon, item `0x37`) shows `co
 
 ### Messages (`commonmsg` in `msg_<lang>.arc`)
 
-Since 17 Dec 2026 the **loader** patches the loaded `commonmsg` (entry `message\message_commonmsg_<lang>` of `nativePC\arc\message\msg_<lang>.arc`, type `0x242BB29A`, `rGUIMessage`) in memory when the typewriter's prompt starts (`0x57AC6E`, the site box mode uses for its examine), with the texts below for all eight languages (eng, fre, ger, ita, spa, jpn, chS, chT; `itembox_logic.h`, unit-tested; a C# test checks they match the generator's old ones, and with game data that every character is in the font). Log: `itembox: typewriter messages (eng): 2 patched`. A message a mod already patched is left as it is (`0 patched`, as with a seed made before then, whose archives carry these texts). In a language it doesn't know, the no-ribbon path stays vanilla rather than waiting for a choice the message doesn't offer. Before that the generator patched the eight archives and shipped them in every box seed (`ItemBoxMessages.cs`, now only a test). The game has a three-choice selector already: `<SEL Yes_No_Use>` shows Yes, No and message 99 ("Use", "Utiliser", "Verwenden", "Usa", "Usar", "使う", "使用", "使用").
+The loader patches the loaded `commonmsg` (entry `message\message_commonmsg_<lang>` of `nativePC\arc\message\msg_<lang>.arc`, type `0x242BB29A`, `rGUIMessage`) in memory when the typewriter's prompt starts (`0x57AC6E`), once, with the texts below for all eight languages (eng, fre, ger, ita, spa, jpn, chS, chT; `itembox_logic.h`, unit-tested; a C# test with game data checks that every character is in that language's font). Log: `itembox: typewriter messages (eng): 2 patched`. In a language it doesn't know, the typewriter stays vanilla. (Until 17 Dec 2026 BioRand's generator patched the eight archives and shipped them in its seeds.) The game has a three-choice selector already: `<SEL Yes_No_Use>` shows Yes, No and message 99 ("Use", "Utiliser", "Verwenden", "Usa", "Usar", "使う", "使用", "使用").
 
 | Message | Vanilla (eng) | Patched (eng) |
 |---------|---------------|---------------|
@@ -74,7 +56,7 @@ Since 17 Dec 2026 the **loader** patches the loaded `commonmsg` (entry `message\
 0x24 u32  nameLength       then the name and its NUL, the label entries and the label text
 ```
 
-Messages are UTF-8, each ended by a NUL, in index order. Labels point at messages by index, not by offset, so a message can change length as long as `messageTextSize` is updated (`src/BioRand.RE0/Mod/GmdFile.cs`). `commonmsg` has 100+ messages in every language; 12, 13 and 99 are the same messages in all of them.
+Messages are UTF-8, each ended by a NUL, in index order. Labels point at messages by index, not by offset, so a message can change length as long as `messageTextSize` is updated (`test/BioRand.RE0.Tests/GmdFile.cs`). `commonmsg` has 100+ messages in every language; 12, 13 and 99 are the same messages in all of them.
 
 ### The box screen
 
@@ -142,34 +124,34 @@ All little-endian. Empty slots may be in the list (re0box writes them); they are
 
 Rules:
 
-* `item_box=none`: only the two read/write sites are installed. Whatever follows the vanilla data is kept byte for byte and written back on every save (log `itembox: wrote data0.bin: 2337008 + 172 bytes (kept as read)`). A re0box or BioRand box in a save is never lost by playing a `None` seed.
-* `item_box=typewriter`: an IBOX block is read; a save without one starts with empty boxes. If the bytes after the vanilla data are not a valid IBOX block, they are kept as they are, **no box data is written** (the log says so with `itembox: error:`), and the game still works.
+* Item box None: only the two read/write sites are installed. Whatever follows the vanilla data is kept byte for byte and written back on every save (log `itembox: wrote data0.bin: 2337008 + 172 bytes (kept as read)`). A box in a save is never lost by playing with the box off.
+* Typewriters or Boxes: an IBOX block is read; a save without one starts with empty boxes. If the bytes after the vanilla data are not a valid IBOX block, they are kept as they are, **no box data is written** (the log says so with `itembox: error:`), and the game still works.
 * A slot's box is kept when the game shows that slot as "No Data"; it is replaced the next time the slot is saved.
 * Loading a slot drops items with an id outside 1–180 or a negative count, with a log line, so a damaged or foreign block never reaches the bag code.
-* Why the save hooks are installed with `item_box=none` too: without them the game writes only the vanilla 2,337,008 bytes, so one save with a `None` seed would delete every box saved by a box seed (or re0box). The decisions (`ReadSave`, `TailToWrite` in `itembox_logic.h`) are unit-tested for both modes.
-* Patching is all or nothing. Every site is checked first; if writing one fails, the patches already written are put back and nothing is installed (a read hook without its write hook would drop the box data on the next save). With `item_box=typewriter` the log then says that the typewriter still offers the box (the seed's messages) but choosing it does nothing.
+* Why the save hooks are installed with the box off too: without them the game writes only the vanilla 2,337,008 bytes, so one save would delete every box saved before (or by re0box). The decisions (`ReadSave`, `TailToWrite` in `itembox_logic.h`) are unit-tested for both modes.
+* Patching is all or nothing. Every site is checked first; if writing one fails, the patches already written are put back and nothing is installed (a read hook without its write hook would drop the box data on the next save). The log then says the item box is not available.
 
 ## re0box
 
 re0box ships `scripts\re0box.asi` and needs an ASI loader as `dinput8.dll`, which our loader replaces. So:
 
-* re0box loaded in the process (`re0box.asi` or `re0box.dll` module): the loader installs **nothing** of the item box or the save hooks, and logs `itembox: re0box is loaded; it provides the item box and its save data, so BioRand doesn't`.
-* `scripts\re0box.asi` present but not loaded (the usual case, since our `dinput8.dll` doesn't load `scripts\`): logged, and BioRand provides the box. Saves made with re0box load with their boxes.
+* re0box loaded in the process (`re0box.asi` or `re0box.dll` module): the loader installs **nothing** of the item box or the save hooks, and logs `itembox: re0box is loaded; it provides the item box and its save data, so Enhanced installs no item box or save hooks`.
+* `scripts\re0box.asi` present but not loaded (the usual case, since our `dinput8.dll` doesn't load `scripts\`): logged, and Enhanced provides the box. Saves made with re0box load with their boxes.
 
 ## Key-item logic
 
-Not in #129. The seed's key-item logic doesn't use the box: items are placed as without it, so every seed stays beatable whether or not the player uses the box. Using the box for logic needs deposits and withdrawals in time order across the two characters, which the current solver (static per-character item groups) can't express. Follow-up: [#131](https://github.com/biorand/re0/issues/131).
+Not in #129. BioRand's key-item logic doesn't know about the box: items are placed as without it, so every seed stays beatable whether or not the player uses the box. Using the box for logic needs deposits and withdrawals in time order across the two characters, which the current solver (static per-character item groups) can't express. Follow-up: [#131](https://github.com/biorand/re0/issues/131).
 
 ## Debug options
 
 In `enhanced-debug.ini` ([[Loader]] § Debug options):
 
-* `box_items=<id>[:<count>],...` fills the box in the first room (before a `warp`), e.g. `box_items=32:15,43,44,45,53,5,38,6,63:1`. Fillers are added after two-slot items. Logged as `itembox: filled from enhanced-debug.ini (11 slots) [...]`. Ignored when the seed has no box. The harness writes it with `Set-Re0Debug -BoxItems 32:15,43`.
+* `box_items=<id>[:<count>],...` fills the box in the first room (before a `warp`), e.g. `box_items=32:15,43,44,45,53,5,38,6,63:1`. Fillers are added after two-slot items. Logged as `itembox: filled from enhanced-debug.ini (11 slots) [...]`. Ignored with the item box off. The harness writes it with `Set-Re0Debug -BoxItems 32:15,43`.
 * `give=<id>[:<count>]` now also takes two-slot items (it uses the game's bag add, `0x4DB4C0`).
 
 ## Logging
 
-Every line starts with `itembox:`. At startup: `item_box, allow_leave from the mod.ini of …`, `item_box=… allow_leave=…`, `installed 27 patches (item box and save data)` (or `installed 2 patches (save data pass-through only)`), or `error: unexpected code at 0x… (…)` / `error: could not patch 0x… (…); undoing the N patches written, nothing installed`, then `error: the item box is not available: …` with a box seed. `unknown item_box '…'` and `unknown allow_leave '…'` for bad settings. During play: `read save data; IBOX block with N non-empty boxes, M bytes after it`, `read <file> (N bytes): not the save file, left alone`, `slot N: dropped M items with an unknown id or a negative count`, `loaded from slot N (…) […]`, `new game, box emptied`, `typewriter choice …`, `opened`, `closed`, `saved to slot N`, `wrote data0.bin: 2337008 + N bytes (IBOX)`.
+Every line starts with `itembox:`. At startup: `item_box=… list=… place_items=… (Options > Enhanced: …)`, `the box list (other_box.gui from (built in))`, `item boxes in 10 save rooms` (Boxes), `installed N patches (item box and save data; the box screen through the inventory screen's C++ port)` (or `(save data pass-through only)`), or `error: unexpected code at 0x… (…)` / `error: could not patch 0x… (…); undoing the N patches written, nothing installed`, then `error: the item box is not available …`. During play: `read save data; IBOX block with N non-empty boxes, M bytes after it`, `read <file> (N bytes): not the save file, left alone`, `slot N: dropped M items with an unknown id or a negative count`, `loaded from slot N (…) […]`, `new game, box emptied`, `typewriter messages (eng): 2 patched`, `typewriter choice …`, `box in <room> at (x, y, z)`, `box examined; the lid opens`, `opened (examined|debug)`, `closed`, `saved to slot N`, `wrote data0.bin: 2337008 + N bytes (IBOX)`.
 
 ## Verified in game (#129)
 
@@ -213,7 +195,6 @@ Jan 28 2025 exe with gbe_fork, branch `inventory-size-poc`, no seed (so the box 
 * **Save and load:** a save (slot 4 in the list) with items in the box and slot 9, restart, Load Game: the box (10 slots) and both bags are back; the file ends with the IBOX block and then the IBAG block ([[Inventory Size#save-data]]).
 * **6 slots, Leave On:** the window with the Equipped box, as before; Leave on slot 5: "Leave the Green Herb? Yes" drops it; a box herb into the empty slot.
 * **`submenu_port=0`:** log `the box screen patched into the original inventory screen`, 28 patches, bags at 6; an exchange with the box works.
-* **Option Off, a mod with `item_box=typewriter`:** the override is logged and the typewriter offers the box.
 * Found and fixed on the way: an exchange between slot 8 or 9 and the box asserted in `sItem::trade` (`0x4DDFC0`, three of its bounds checks were past the inventory's scan; [[Inventory Size#code-that-loops-over-the-slots]]), and the division's icon didn't show in an empty slot 8 or 9.
 
 | Box open, 8 slots | Division from the box into the empty slot 9 | Billy's bag (V), the box stays |
@@ -224,4 +205,14 @@ Jan 28 2025 exe with gbe_fork, branch `inventory-size-poc`, no seed (so the box 
 |---|---|
 | ![](images/inventory-size/itembox-typewriter-noribbon.jpg) | ![](images/inventory-size/itembox-typewriter-ribbon.jpg) |
 
-Not tested: a box-mode seed (`itembox/mode: box`) with 8 slots, the RE1 list view with 8 slots, another language's messages in game.
+### The loader alone, three options (17 Dec 2026)
+
+Same build, the box's files built into `dinput8.dll`, no mod:
+
+* Item box = Boxes, 8 slots: all 10 box rooms open and close ([[Item Box Model#in-the-loader-full-size-17-dec-2026]]).
+* The list (Item box UI on) with 8 slots: the cursor band on the middle line, the first item with two blank lines above; the box's Handgun Ammo divided into the empty slot 9 (its icon and 15 show there during the division); scrolled to the end and slot 9's ammo deposited on the empty line after the last item.
+* Boxes at 6 slots with Billy: the list, V shows Billy's bag.
+* Typewriters, Item box UI off, 6 slots: the box in the partner window, opened from the typewriter's "Open the item box? Yes".
+* Item box None, Place items on floor off: Leave on the Handgun Ammo does nothing.
+
+Not tested: another language's messages in game.
