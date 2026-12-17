@@ -4991,6 +4991,8 @@ Not tried in game: BOX-1b (no in-game way to make the host send a `Full` while t
 ##### Still open
 
 * BOX-1b's residue: a change of the guest's that was still on its way when the host built the `Full` is taken as in it. From the close until the host's new `Full` arrives (one round trip), such a take shows in the guest's box again, or such a deposit is missing. The new `Full` puts it right.
+* ~~**Spectating didn't cross rooms; the camera after a swap stayed on the old cut; a swap was refused while the other player was in a menu; the hold took 3 s; no swap after joining during the Centurion; Billy's PC black from the vent boost to the rescue** (Ted, 16 Dec 2026 evening, items 1, 2, 3, 4, 18, 21's first half)~~ (fixed, [session feedback, A1](#spectating-across-rooms-the-swaps-camera-a-swap-that-waits-the-changes-veil-branch-t3coop-a1-spectate-swap)).
+* **The veil holds keys, not the units**: under the change's frozen frame (0.6–1.2 s) an enemy can still hit a character; the single-player change pauses the units. Not seen in tests ([session feedback, A1](#spectating-across-rooms-the-swaps-camera-a-swap-that-waits-the-changes-veil-branch-t3coop-a1-spectate-swap)).
 * `Box-Move` and two-slot items (above): a harness limit.
 
 #### The guest's crash at 0x526490 in sh1d T8: a rejoin record with no Rebecca (branch `t3/coop-sh1d-crash`)
@@ -5259,7 +5261,7 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
   * The Billy player spectates the whole cable car stretch, ch03 to pl0f ([Billy and Rebecca Splits](Billy-and-Rebecca-Splits#spectating)).
   * ~~A player standing in a doorway blocks the other for 2.5 s ([Player push](#player-push-the-players-collide-again)).~~ (now 1 s, [Open items day, sessions](#sessions-joins-and-the-network-the-host-plays-on-during-a-join-re-forms-at-splits-design-limits-branch-t3coop-session-2))
   * An entering enemy's puppet starts ~0.3 s after the owner's, past its first ~10 frames (the 40-frame entry hold); ch00's bats trail the owner by 50–80 units ([cutscenes](#cutscenes-and-events-billy-before-the-join-a-cutscene-one-player-watches-enemies-that-come-in-after-an-event-branch-t3coop-cutscenes)).
-  * The switch-character button watches the other player only when both are in one room; apart it shows a status box. The other room isn't loaded on this PC, and showing it needs a view-only scene (no triggers, an enemy stream for it). A room whose script camera holds the camera target at 2 refuses it ([spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).
+  * ~~The switch-character button watches the other player only when both are in one room; apart it shows a status box. The other room isn't loaded on this PC, and showing it needs a view-only scene (no triggers, an enemy stream for it). A room whose script camera holds the camera target at 2 refuses it ([spectator](#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).~~ (fixed: the watch follows the other player through any number of doors as a split's spectator does, and back, [session feedback, A1](#spectating-across-rooms-the-swaps-camera-a-swap-that-waits-the-changes-veil-branch-t3coop-a1-spectate-swap))
 * **Not fixed, needs a look:**
   * **The menu player's idle motion runs in a running menu:** after ~25–60 s without walking, Billy plays motion `0x020C` and walks ~35 units in it, with the map or inventory open (single player pauses it there). Harmless; whether the menu rule should hold the menu player's idle timer is a design question ([Regression suite](#regression-suite-one-command-for-every-milestones-key-check-branch-t3coop-regression)).
   * ~~With the bot's SMG equipped (`SetBagSlot` over two slots, then `CoopTest 41`), the guest couldn't walk (motion `0x0309`/`0x0266` held). Not compared with single player; it may be a state the bot reaches and a player can't ([Regression suite](#regression-suite-one-command-for-every-milestones-key-check-branch-t3coop-regression)).~~ (a test-only state: the old test wear equipped before loading, and the SMG's motion lists were null. Single player gets stuck the same way with that wear; the inventory's Equip never does it. The test wear equips as the inventory does now, `8b6a859`, [Open items day, the SMG walk](#the-bots-smg-and-the-guest-that-couldnt-walk-the-test-wear-against-the-inventorys-equip-branch-t3coop-smg-walk))
@@ -5662,3 +5664,80 @@ Harness (`tools/coop-test.ps1`): `OptMgr` (the title's manager or the in-game on
 * The pause-menu Quit Game path of item 17 passed before the last rebase and on the final build; one run in between failed in the harness (B at ~6 fps: the helper's Esc reopened and closed the menu), not in the loader.
 * A Steam (not local) invite wasn't tried for item 17 (same code path: `RuntimeSessionState() == 2`).
 * Ted's own `data0.bin`: if an earlier build's guest options save ran through the "read first" path, its header may have owner 0, and every start would then come up with the default options. His runs of 16 Dec read the file fine (`typewriter: the save file read first`), so it wasn't the case that evening.
+
+### Spectating across rooms, the swap's camera, a swap that waits, the change's veil (branch `t3/coop-a1-spectate-swap`)
+
+Items 1, 2, 3, 4, 18 and the first half of 21 of the feedback, and two of Ted's later asks: a wait spectates the other player, and the watch and the swap play the single-player change's effect and sound. Branch `t3/coop-a1-spectate-swap` on `coop` `6ce527b`; **protocol 28** (`PlayerState` flag `0x400`), `EnhancedDebugState` version 5. Commits: `cdd67f8` (the swap's camera), `a43cf35` (the hold, the waiting request, the hand-over), `9a898cd` (`game/`: the change's filter, `FXReq`), `2b3118b` (spectating across rooms, `SpectateStart`, Billy's wait at the vent, the veil), then the harness. Jan 28 2025 build, test pair `F:\re0-coop\p5` (A host, B guest, 127.0.0.1).
+
+#### Item 1: spectating follows the other player through doors
+
+The watch (the switch-character button's short press) only worked in one room: in another room it was refused ("the other player is in another room"). It is now a small state machine (`spectate.h` `Away`: off, camera, follow, return):
+
+* **Camera**: both in one room: the camera follows the other player's character (`sGameInfo +0x58` = 1), ours gets no input.
+* **Follow**: the other player is in another room, or leaves: this PC does what a split's spectator does (the controlled unit is the other player's character, driven from its `PlayerState`; this PC goes through its doors and warps with it, `story_glue` `ApplyStory`), any number of rooms. Our character stays where it was, parked on this PC.
+* **Return**: the watch ends in another room: a warp back into our character's room, and our character is put back where it was left. When the other player comes into our character's room, the follow ends there and the camera watch goes on.
+* On the other PC, the away player's character stays parked and hidden (not handed to the AI): **`PlayerState` flag `0x400` away** (with `0x20` spectating; protocol 28). The RoomAuto triggers of the rooms the two share run on the player who is still playing (`SetPeerPassive`).
+* A swap waits while either player is away.
+
+**For code** (`coop.h`): `SpectateStart(label)` starts the same spectate from code (`label`: a format with at most one `%s` for the other player's name, e.g. `"Waiting for %s"`; checked by `spectate::LabelFormatOk`), `SpectateStop()` ends it (back to our character, wherever it is), `SpectateStarted()` / `SpectateActive()`. The label breathes as "Spectating" does. A3's reunite wait goes through the same state, watched from its own room only (`AwayFrame::stayHere`); the door redesign (17 Dec) no longer spectates at the door. Bot: `CoopTest 61` (`i1` 1 start, 0 stop; `i2` 1 the label "Waiting for %s to reunite"). `re0-inspect coop` shows `away <mode> room <our room> called <n>`.
+
+#### Item 2: the camera after a swap
+
+`sEventCollision::checkCameraAtari` (`0x53F7A0`) only answers whether the cut changes: when the current cut's zone still holds the position (two virtual tests, `+0x24` and the segment `+0x18`) it returns false and changes nothing; else it tests every other zone with the segment from the position to 1000 above it (`0xD92790` = (0, −1000, 0)) and sets the scene's cut (`SceneInfo +0x10`) to the nearest hit. It never changes the camera itself. The single-player change phase (`cRoomPhaseChange::move` `0x607100`, state 2) calls it, then `sSceneInfo::changeCamera` and `sRoomControl::cutChange` (`0x60D4F0`). The co-op swap called only `checkCameraAtari`, so the scene's cut changed but the camera stayed on the old character's cut until that character's zone was left.
+
+**Fix** (`cdd67f8`): **`sRoomControl +0x30` is a cut asked for** (−1 none). `cRoomPhaseMain::move` (`0x6095EA`) clears it and, when it differs from the cut shown (`sScrManager` `0xDCF344` `+0x1E8`), sets the scene's cut and calls `cutChange`; `CharChange2` uses it (`0x569B8F`). The swap (and the apart swap once placed) asks for the new character's cut there (`FollowCameraTo`, log `coop: camera: cut N asked for at <who>'s place`). `re0-inspect camera`: `cut` (scene), `shown`, `asked`, `target`, and the change's filter.
+
+#### Items 3 and 4: the hold is 2 s, and the request waits
+
+* The button asks after **2 s** (was 3 s). The request **stays** after the release until the swap is done, a refusal that lasts ends it, or a press of the button cancels it.
+* A refusal that passes by itself (`swap::Waits`: a menu, a door or load, an event, a hit or grab, a sync in flight, no answer) shows **no box**: the host sends no Go and asks again once it can (`kRetryMs` 500). The other player in its inventory or map is the case of item 3: the swap happens as soon as it closes. Only the refusals that last (no other player, a split that keeps the characters where they are) show the box.
+
+#### Item 18: no swap after joining during the Centurion
+
+From the session's logs: the guest joined during split 5 (the Centurion; Rebecca caged, her player spectating) and spectated; `swap::Evaluate` refused "a player is spectating" (Ted's log, 117.953 s). It worked after split 6 (191 s). **Fix** (`a43cf35`): in the splits where one character is out of play while both units are in the game (the Centurion's cage, the basement trapdoor: `StorySwapBlocked` 3), a swap **hands the roles over**: the spectator plays the character in play from where the other PC had it, the other player spectates, nobody moves (`SwapHandOver`); the roles stay with the characters, so the story's triggers follow.
+
+#### Item 21 (first half): Billy's black screen at the dm02 boost
+
+dm0b T5 boosts Rebecca into the air vent (flag 204). Its `scene_disp_off` (`evCmd_scene_disp_off` `0x56FBD0`: `sGameInfo +0x50 |= 0x40`) comes before its `CharChange2`, which on Billy's PC ends the script (KeepOwn); the `scene_disp_on` comes after the door on Rebecca's side. Billy's PC stayed black until a room load cleared it (about 5.5 min in the session). **Fix**: from flag 204 until the trapdoor (flag 192, split 7) Billy's PC spectates Rebecca (`SpectateStart("Waiting for %s")`): it shows the scene again (in a playable frame, no event on), watches her in dm0b and follows her into dm02; at flag 192 Billy is back at his place in dm0b. A3's Movie 17 / Demo 57 / Movie 18 on Billy's PC in dm0b are A3's.
+
+#### The veil: the single-player change's effect and sound (Ted, 17 Dec)
+
+The single-player change is the room phase `cRoomPhaseChange` (9, `0x607100`): state 0 plays sound effects **`0xA4B` and `0xA4C`** (`sBH0Sound::FXReq` `0x644940`, args `0xFF, 0xFF, 0x7F`) and starts the **character change filter** (`sRoomControl::startCharaChangeFilterBlur` `0x6110A0`; the filter is `uCharaChangeFilter` at `sRoomControl +0x60`); state 1 waits for the filter's state 3; state 2 changes the character and the camera; state 4 waits until the blur has run (`0x599C90`: state 3 and `+0x4C` timer ≥ `+0x50` = 36 frame units, twice as fast in one scene, so about 0.6 s) and fades in (`startCharaChangeFilterFadeIn(3.0)` `0x611170`); the phase pauses the units meanwhile.
+
+`uCharaChangeFilter` (move `0x599D20`): `+0x54` state: 1 asks `sRender::beginFrameCache` (`0x71D7A0`) for the next frame, 2 that frame is drawn, **3 the frozen frame shows (blurred)**, 4 fade-in (`+0x84` hold, then `+0x40` alpha falls by `+0x44`; it waits while `sScrManager` loads a cut), 5 `endFrameCache` (`0x720450`), then 0.
+
+**Co-op** (`veil.h`): a swap (on both PCs, each its own), a watch's start and end, a follow's start and the way back play the sound effects and start the filter; the change itself runs once the filter shows the frozen frame (2 frames, 33 ms), so the camera and character change is never seen; the fade-in comes once the blur has run its time and the room is settled (no door or load, the main phase). A swap's handshake starts it at the Go (the swap runs under it at the commit; no swap: it fades in). Keys don't reach the game while it covers. Log: `coop: veil: out … the frozen frame shows after 33 ms: the change runs … fade-in after 633 ms … done after 950 ms`.
+
+A bug the veil brought and fixed before the push: the camera target changes a few frames after the step now, so the watch read its own target 0 as "a script took the camera" and ended at once, leaving the target on the partner; and after a follow's end the next frame started a new follow (this PC still showed the other's character), every frame. The camera mode now ends only on a script's camera (target 2), and nothing starts while the last change is still being done (`AwayFrame::settling`).
+
+#### Tested
+
+Every check reads memory or the log (`tools/coop-test.ps1`: `Test-Veil`, `Test-SwapCamera`, `Test-SpectateRooms`, `Test-SwapRoom`, `Test-SwapRefusals` with `Wait-Swap`, `Test-VentWait`, `Test-SwapHandOver` after `Route-Split5`):
+
+| Case | Result |
+|---|---|
+| The veil: the watch's start, its end (A) | **Pass** (cycles 3, 4, twice each): filter `3 4 0` sampled on A, none on B; log order out → frozen frame (33 ms) → the change → fade-in (633 ms) → done (950 ms); camera target 1, then 0 |
+| The veil: a swap | **Pass** (cycles 2–4): on both PCs `3 4 0`, `swap N done` after the frozen frame, before the fade-in |
+| Spectating across rooms, the button (B watches A: A into tr22, tr1f, back into B's room tr21, out again, B stops) | **Pass** 6/6 (cycle 4): B's PC in A's room each time within 2–3 s, A's character controlled, camera target 0 and cut = shown; in tr21 the camera watch (target 1), B's character at its place; the stop: back in tr21, B's character there, target 0 |
+| The same with `SpectateStart` (label "Waiting for B to reunite") | **Pass** 6/6 (cycle 4) |
+| The same with a real door (A through tr07 → tr06 by Action) | **Pass** 8/8 (cycle 4): `the other player's door to tr06 … through it here too` |
+| The swap's camera, one room (each in a cut zone of tr21) | **Pass** once, failed once: at (7739, 130) the character ends either on a raised floor (y ≈ −272) or under it (y ≈ 248), and `checkCameraAtari`'s segment then picks cut 0 or 2; the asked cut is the one the game's own test gives for the position. Follows after the swap: **pass** (both runs) |
+| The swap's camera, apart | **Pass** once, failed once (the same spot) |
+| `Test-SwapRoom`: both orders, the request kept after the release (B asks 3 s later), cancel by either, cancel then hold, the real V key | **Pass** 7/7 (cycles 2, 3) |
+| `Test-SwapRefusals`: menu (A / B in the inventory), door, hurt (A / B hit), event (Demo 29): no box, swap 0.1 s after the clear; story (brake split): the box | **Pass** 8/8 (cycles 2, 3) |
+| Item 18: split 5 (`Route-Split5`), both hold: the roles change hands, and back | **Pass** 2/2 (cycle 4): `the split's roles change hands`, Billy at the same place on both PCs |
+| Item 21: flag 204 in dm0b | **Pass** (cycle 4): Billy's PC watches Rebecca (target 1), label "Waiting for A" |
+| Item 21: Rebecca into dm02 | **Pass** (cycle 4): Billy's PC in dm02, Rebecca controlled, scene flag `0x40` clear, cut = shown |
+| Item 21: the panel (flag 192; `Solve-Dm02`, its events skipped) | **Pass** (cycle 5): Billy's PC back in dm0b, Billy controlled, within 50 units of his place (Rebecca comes back next to him: the push), Rebecca's PC spectates him |
+| `Run-Regression -Only` S1.spectating-label, S1.swap-refused-spectating, S1.join, S1.agree, S1.watch, S1.swap, S1.swap-resync, S1.swap-waits-menu | **8/8 pass**, 87 s (cycle 5) |
+| Build / unit tests | 0 warnings; 21/21 (`TestSwapHold`, `TestSwapEvaluate`, `TestSwapHandshake`, `TestSpectateAway`, `TestVeil`) |
+
+#### Cycle times
+
+Setup and join 28–31 s (Setup-Tr07 10 s, Join-Fast2 18 s); a fresh pair inside a cycle 29–31 s. Cycle 1: 494 s (everything in one session; the swap tests left a story split on and the characters swapped, so the story steps ran in the wrong state). Cycle 2: 711 s. Cycle 3: 349 s (the story steps moved to fresh pairs). Cycle 4: 440 s (`Route-Split5` from a fresh pair 30 s instead of 166 s; `Solve-Dm02` 22 s instead of 47 s). Cycle 5: 230 s (the regression cases and a fresh pair for the vent wait). Waiting for the shared pair: 0–9 min a cycle.
+
+#### Still open
+
+* The swap's camera test needs a flat spot for cut 2 in tr21 (the code follows the game's own zone test).
+* The veil during a follow's room load: the change (the warp) runs under the frozen frame, the fade-in after the new room is settled; a load that resets the filter ends the veil without a fade-in (`lost`). Not seen in the tests; not checked by eye.
+* The veil holds keys but not the units: an enemy can still hit a character under the frozen frame (0.6–1.2 s).
