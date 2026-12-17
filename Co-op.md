@@ -5428,6 +5428,15 @@ Ted's three asks, on `coop` `9370d63`; no co-op or protocol change. Details, the
 * **Alt opened the pause menu**: Alt is the game's own keyboard key for it (`0x601807`), and Alt+Tab / Alt+Enter press it. The loader hides it from that check; it also eats `SC_KEYMENU` (Alt alone put the window in menu mode for its system menu). Esc and Start open the pause menu; Alt+F4 closes.
 * Tested on pair p6 with posted window messages, bot keys and state reads, no focus and no screenshots: all passed except the exclusive → borderless switch on an unfocused window, which Direct3D minimizes in exclusive mode (the game then waits for the focus, as it always did). By the way, `sMain +0x28310` (the pause on "focus loss") is the Steam overlay, not the focus.
 
+### Alt only for Alt+Enter; Esc does what Alt did (branch `t3/enhanced-c1-esc`)
+
+Ted's follow-up, on `coop` `00b14fcc` (protocol 27, unchanged). Details and the test table on [[Loader#alt-only-for-altenter-esc-does-what-alt-did-17-dec-2026]]; Alt's readers in the exe on [[Executable#pause-menu-keyboard-and-game-over-jan-28-2025-16-dec-2026]].
+
+* Alt (left, right) is taken out of the game's keyboard every frame, so it opens, closes and skips nothing; Alt+Enter (the window message) still switches full screen, Alt+F4 still closes the game.
+* Esc already did each of Alt's jobs (the pause menu's open in play and its Cancel, movie and cutscene skips), so nothing else had to move. Over the map and in-game messages Esc keeps its own meaning (it doesn't also open the pause menu).
+* Co-op: the game's own movie skip took Alt and Shift besides Esc, which skipped on one PC without the vote; Alt no longer does. **Shift still does** (it is the default aim key too): not changed, noted for a later decision.
+* Tested on pair p6 (two cycles, 52 s each; bot keys and state reads): all passed.
+
 ### Live bags, a safe Exchange, Exchange when close, the partner on the map, outfits (branch `t3/coop-a2-inventory`)
 
 Items 9, 13, 7 and 8 of the feedback. Branch `t3/coop-a2-inventory` on `coop` `1b40710`, **protocol 27** (`BagProposal` moves, `PlayerState` version 5, [[Co-op Network#packet-header-24-bytes]]). Agent A2 wrote the first five commits and stopped part-way (no notes); A2b reviewed them, fixed one rule, added the tests and the checks below, and tested in game. Commits: `013e875` (the game's inventory, map and outfit functions in `game/` and `mt/`), `6644ee4` (the owner places a give itself, the pickup guard, menus), `dbaea3e` (an outfit's resources loaded once), `5d3f639` (a stack division whose slot changed goes back to the Exchange choice), `312f59a` (test logging), `34ca9d9` (the pickup guard's message rule, tests), `be846e0` (logs: redraws, Exchange's permit, the map marker against the game's), `5dfb4f7` (harness), `00b14fc` (a log line: the other player's outfit isn't registered here). Jan 28 2025 build, test pair `F:\re0-coop\p6` (A host Rebecca, B guest Billy, 127.0.0.1).

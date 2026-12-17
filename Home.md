@@ -36,7 +36,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Item Box]] | The item box at typewriters (#129): settings (`mod.ini`), hook addresses, `commonmsg` GMD patch, re0box-compatible `IBOX` save data |
 | [[Item Box Model]] | The RE1HD item box model in RE0 rooms (#132): RE1HD file compatibility, obstacle models (`na<n>`), material file rebuild |
 | [[Audio]] | How the game opens XAudio2 2.7 (device 0, never again), and how the loader makes the sound always follow Windows' default output |
-| [[Pause Menu]] | The pause menu (Start, Alt; the loader adds Esc and an Options row), the game over and its exit; the loader reloads the last save after a death |
+| [[Pause Menu]] | The pause menu (Start; the loader adds Esc, in place of Alt, and an Options row), the game over and its exit; the loader reloads the last save after a death |
 | [[Options Menu]] | The game's Options menu: pages, label textures, the top list, the manager's dispatch; the loader's **Enhanced** entry and page, its label, `[ENHANCED]` in `config.ini` (#138) |
 | [[Debug Menu]] | The loader's in-game debug menu (F5): room jump, save, invincibility, inventory; entry points (#71) |
 | [[Bot Channel]] | Loader named-pipe bot channel (`enhanced-debug.ini` `bot=1`), binary snapshot/input protocol, C# & PowerShell clients (#95) |
