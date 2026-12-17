@@ -5294,7 +5294,10 @@ What is really left, as of 15 Dec 2026 (branch `coop` at `174ae1d`; the [Splits 
 * ~~A guest that joined before its title read an existing `data0.bin` gets "Failed to save" (result 5, the game's owner check) from the options save ([menus 2](#menus-saves-and-the-results-running-menus-one-item-box-team-results-a-guest-without-a-save-file-branch-t3coop-menus-2)).~~ (fixed: the options save reads the file first, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
 * ~~The host's net line showed `resyncs 95` in the pl18 runs~~ (the puppet played the idle 3× too fast: its motion speed is now the other player's; host 95 → 20, guest 72 → 22, the rest single corrections such as the valve's frame jump, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
 * ~~**A pushed crate moved on the pusher's PC only**~~ (fixed: its state goes to the other PC, both-pushes end with the host's crate, and a player coming into the room gets the crates pushed there, [follow-ups](#follow-ups-one-player-at-the-item-box-the-blank-mirror-guard-the-puppets-motion-speed-pushed-crates-branch-t3coop-followups))
-* **dm0a T4, the last one out**: the leaver's flag 394 = 0 is undone within the door, before it is synced (also on a PC alone); dm0a's entry setup may not run again ([partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).
+* **dm0a T4, the last one out**: the leaver's flag 394 = 0 is undone within the door, before it is synced (also on a PC alone); dm0a's entry setup may not run again ([partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)). The fences themselves no longer depend on it: the player in the room sends them to the one coming in ([A4](#sh1ds-winch-cage-dm0as-fences-branch-t3coop-a4-blockers)).
+* ~~**sh1d's cage dropped after Billy's winch; dm0a's fences moved on the presser's PC only** (16 Dec 2026 evening, items 16 and 22)~~ (fixed: `EventProc 10` counts the other player's winch pose, and the cage and fences go to the other PC, [A4](#sh1ds-winch-cage-dm0as-fences-branch-t3coop-a4-blockers)).
+* **A room trigger's object moves show on one PC only** when the trigger runs on the room's owner and its start is deduped on the other PC (a RoomAuto). sh1d's cage and dm0a's fences are covered (`kPuzzleObjects`); other rooms weren't audited ([A4](#sh1ds-winch-cage-dm0as-fences-branch-t3coop-a4-blockers)).
+* **The Facility Key picked up after walking in under the cage**: not verified; the harness couldn't line Rebecca up to face the key ([A4](#sh1ds-winch-cage-dm0as-fences-branch-t3coop-a4-blockers)).
 * ~~**sh1f T4 / pl21 T2** pull the other player into the room the presser is leaving, not through the door with it (design question, [partner checks](#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)).~~ (fixed: together doors, the first one there waits for the other and the door takes both through it, [together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms))
 * ~~**The key card door, the train crash, the Main Hall, Rebecca's fall** (Ted and Emily, 16 Dec 2026 evening, items 10, 12, 14, 21): one player went through alone and got "too dangerous" or a black screen; cutscenes played for one player only.~~ (fixed, [together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms)) Billy's black screen in dm0b around Demo 56 is A1's.
 * ~~**The reunite wait across rooms shows our own character**: a player waiting by a together door for someone in another room has the label and no input, but the watch can't follow into another room yet (A1's cross-room spectating, `t3/coop-a1-spectate-swap`) ([together rooms](#together-rooms-the-reunite-wait-the-key-card-door-the-train-crash-the-main-hall-rebeccas-fall-branch-t3coop-a3-together-rooms)).~~ (gone: the door's wait no longer spectates; both players action the door, [together doors](#together-doors-both-players-action-the-door-like-re5-branch-t3coop-a3-door-ready))
@@ -5804,3 +5807,71 @@ Setup 26–28 s each (`Setup-Tr07` ~10 s, `Join-Fast2` ~17 s).
 * pl21 T2 and pl20 T4 not tried in game (unit-tested; the same paths as tr01 T1 and sh1f T4). pl20 T4's choice comes after the go (its check is its first op): both have actioned the lift, then the host's player is asked.
 * A disconnect and a cutscene starting during a ready state: by unit test and code only.
 * The pad's B as the cancel: by code only (the bot drives the keyboard's Esc and the switch-character button).
+
+### sh1d's winch cage, dm0a's fences (branch `t3/coop-a4-blockers`)
+
+Items 16 (blocker) and 22 of the session. No network format change (no protocol bump; `coop` is at 29 from other work): the fences and the cage go in the existing `ObjectState` (0x20C).
+
+#### What went wrong in the session (from the two logs)
+
+* **Item 16, the cage drops after the winch.** Billy's player worked the winch (sh1d T8), and the cage fell straight after the short cutscene; they tried five times. On Billy's PC, T8 poses Billy (`PlayerEventStart 4`: `cPlayerThink::eventStart` 0x4F9A20, motion 0x73, think state 15), plays Demo 38 and sets flag 185. The Rebecca PC (the host, which owns the room) played Demo 38 directly and then ran the rest of T8. It skipped `PlayerEventStart 4`, which poses the other player's character, and set flag 185 straight away. Flag 185 starts sh1d T17 (type 11, RoomAuto on 185 = 1 and 178 = 0). T17's `EventProc 10` (`sEventScript::pool` 0x5831C0) returns 0 only when the main or the sub unit plays motion 0x73 (`getPlayerAnimNo2` 0x50E0A0: `(+0x4A4) & 0xFF`). On the host, Billy's puppet still played its motion from before the pose (0x0209 in the repro; the pose arrives about 0.6 s later), so T17 lowered the cage there (obj_move 112/101, Y 1208 to 1008) and cleared flag 185. Flag 185 then fought between the PCs: the guest's cage stayed up, and the host's flag cleared it. The puppet's motion also drifts off 0x73 now and then (0x020C or 0x020F at T17's later re-checks) while the other PC's state says 0x0173.
+* **Item 22, dm0a's fences.** dm0a's panel (T6, an Action: message 1, the cursor 0/1/2 picks `EventProcWait 4/5/6`) runs only on the presser's PC, so the fences moved only there. The other PC's fences stayed as they were, and so did those of a player who came in later.
+
+#### How the puzzle state is held
+
+* **dm0a (room 96):** the seven fences are room objects 112/117 (nth 0 to 6). Their heights are the whole state: up is local Y -170 and down is -390. `sakuGet` (0x584620) rebuilds the low 7 bits of the mask at `sEventScript + 0x46` (u16; a set bit means up) from the heights before each press. Red (`sakuRed` 0x584B60, EventProcWait 4) XORs the mask with 0x2F, blue (`sakuBlue` 0x584300, 5) with 0x75, and green (`sakuGreen` 0x584740, 6) with 0x5A. `sakuMove` (0x5849E0) moves each fence 2 units a frame (times the frame time). `sakuInit` (0x5847D0) sets 0xC7, with fences 3 to 5 down; this is also the room's default layout. `sakuEnd` (0x584390) puts them all down. dm0a T14 runs on entry while flag 394 = 0: it calls `sakuInit`, or `sakuEnd` if flag 206 is set, and then sets 394 = 1. A room load puts the fences back to their default heights, so a player who comes in later has the default fences even though flag 394 is set.
+* **sh1d (room 65):** the cage is 112/101 (world Y 1008 is down, 1208 is up) and the winch handle is 112/102. The Facility Key (item 68) is a type 113 unit at (2248, 1000, 2394), 10 units off the cage's centre (2240, 2404). The pickup starts when the key is about 50 units in front of the player. T15 (type 17, the key's pickup) also asks `EventProc 10`: with nobody at the winch it exits and nothing happens. T17 lowers the cage with `obj_move`. If the player under it stands on surface 9 (`ResSurfFootFront`), the game is over. The cage has no collision: a player walks through it when it is down. A room load puts the cage down (Y 1008) even while flag 185 is set.
+* **The winch pose** is think state 15 (`ThinkTable` 0xD8A6F0, pad function `thinkPadNFix` 0x505F90). It ends on the pad's cancel test (vtable +0x1C), or on its aim test (+0x5C) with a weapon, which calls `resetPlayerState` (and `hideWeapon` in room 0x41). On a keyboard, aiming (Shift) lets go.
+* **A RoomAuto's start reaches the other PC at most once per dedupe window,** so the other PC never replayed T17's drop run (the cage dropped on one PC only). Its object moves now go by state instead (below).
+
+#### Fixes
+
+* `77846543` (item 16). `EventProc 10` also counts the other player's character as holding the winch while its latest `PlayerState` plays 0x73, or while a pose that this PC skipped for it (a `PlayerEventStart` in the rest of a run) hasn't shown in its states yet (`pose_pending.h`, at most 5 s; it is cleared when the other player leaves the room). Letting go still drops the cage. T15's pickup uses the same check. The log says "EventProc 10 in sh1d T17: Billy holds the winch on the other PC (...): held".
+* `8300cdb3` (item 22, and the cage on both PCs). The room objects that a room load puts back (dm0a 112/117 ×7, sh1d 112/101 and 112/102) are listed in `kPuzzleObjects` (`story_glue.cpp`).
+  * dm0a: the presser's `EventProcWait 4/5/6` sends the fences' states while they move.
+  * sh1d: a run of this PC's own room trigger (T17's drop) mirrors its `obj_move` / `obj_rotate` of these objects.
+  * When the other player comes in, a player who was already in the room (for at least 1.5 s) sends them all again. The newcomer's own load would otherwise leave them at their defaults.
+* `cf5d92dc`, `b448cbad` (harness):
+  * sh1d: `Route-Winch`, `Let-Go`, `Winch-State` / `Watch-Winch`, `Walk-ToKey` and `Take-FacilityKey -Here`.
+  * dm0a: `Fences` and `Press-Fences`.
+  * The left stick: `Stick`, `Stick-Toward` and `Steer-To`.
+  * The inspector: its `objects` view can be sampled, and a new `units` command lists every unit in `sGameChara` with its type.
+
+#### Tested
+
+Slot p5, one pair (host A = Rebecca, guest B = Billy), `Fresh-Pair` (`Setup-Tr07` + `Join-Fast2`, 27 to 32 s). Rooms are reached with warps and flags (185/178/177 = 0 for sh1d; 205/206/394 = 0 for dm0a). Billy works the winch by pressing F at it, and lets go by aiming. Rebecca walks in from outside the cage with direction keys; she is never teleported into the cage. Every check reads memory on both PCs (the cage's Y, the fences' Ys and mask, flags 185/178, motions) plus both logs.
+
+| Case | Result | Time |
+|---|---|---|
+| Old build (the repro): Billy cranks. The host's cage drops within 0.4 s of T17 (1208, 1138, 1078, 1008); the host's puppet Billy plays 0x0209 and shows 0x0173 0.6 s later; the guest's cage stays up | fails as in the session | 23 to 29 s |
+| Billy cranks: the cage is at 1208 and flag 185 = 1 on both. A's log: "Billy holds the winch on the other PC (its pose (the skipped PlayerEventStart, 17 ms ago) hasn't arrived yet; the puppet here plays 0x0209): held" | pass | 26.4 s |
+| 12 s watch after the crank: T17's re-checks see the puppet at 0x020C / 0x020F while its state says 0x0173; held each time, no drop | pass | 12 s |
+| Rebecca leaves sh1d and comes back while Billy holds: her load puts the cage at 1008, and Billy's PC sends it again ("its 2 puzzle object(s) sent again"), so it is at 1208 within 2 s | pass | 11.3 to 14.5 s |
+| The key from the stand point under the cage (Rebecca teleported there, 50 south of the key): Demo 51, then split 5 on both (Rebecca spectates, Billy plays), flag 178 = 1 on both | pass | 13.3 s |
+| Billy lets go (Shift), Rebecca outside the cage: before `8300cdb3` the cage dropped and flag 185 cleared on both, but the guest's cage stayed at 1208. With it, the cage is at 1008 on both within 0.1 s | pass | 17.2 s |
+| Billy cranks again after letting go: the cage is up on both, still up 2 s later, and the rest of T8 runs on the host after Demo 38 | pass | 18.4 s |
+| Rebecca walks in from outside the cage (direction keys, no teleport into it) and stops under it, 37 from its centre; Billy lets go: the cage drops in 0.2 s, A logs "Rebecca died: game over for both", B logs "GameOver from the other player", game over on both | pass | 36.5 s |
+| Rebecca walks in from outside the cage and picks the key up | **not verified** (harness: see Open) | 82 to 121 s a try |
+| dm0a, both in the room: A presses red. Mask 0x47 to 0x68, and the fence heights match on both | pass | 8.2 s |
+| dm0a, both in the room: A presses blue, then B presses green. 0x47 to 0x32 to 0x68 on both (B's log: "EventProcWait 6 in dm0a T6 moves the room's puzzle objects") | pass | 8.8 s + 9.7 s |
+| dm0a: A presses blue while B is in dm09. B comes back: its load has the default layout, A sends the seven fences again, and B matches (0x1D) when it is in | pass | 37.0 s for the three dm0a cases |
+
+Unit tests: `TestPendingPose` (no note, a pending pose, confirmed by the state, the 5 s timeout, the other player leaving, the clock's wrap, a pose that isn't the winch). 22/22 pass on the build rebased on `coop` `d898720e`, with 0 warnings.
+
+#### Cycle times
+
+Each cycle starts with `Fresh-Pair` (27 to 32 s: `Setup-Tr07` about 10 s, `Join-Fast2` 16 to 19 s). The sh1d setup (flags, both warped in, Billy cranks) is about 10 s.
+
+* Cycle 1, the repro on the old build: 27 s + 23 to 29 s a winch case.
+* Cycle 2, the fix: 27 s + the crank 26.4 s, the re-entry 11.3 to 14.5 s, the key 13.3 s and a 12 s watch.
+* Cycle 3, the key walked to, the let-go cases and dm0a (two scripts, three `Fresh-Pair`s): 181.7 s + 191.9 s. Problems found: the dm0a presses timed out (27 s each: the harness waited for the choice without first closing the message's text), and the guest's cage stayed up after the let-go, which led to the mirror in `8300cdb3`.
+* Cycle 4, dm0a and sh1d in one session: 251.9 s. Removed: two `Fresh-Pair`s (about 60 s) and the press timeouts (dm0a's presses went from 64.1 s to 27.9 s).
+* Cycle 5, on the rebased build: 226.8 s for three dm0a cases (37.0 s), the key, and the cage landing on Rebecca (36.5 s, in a second session because a game over ends the first). Removed: the second crank and the repeated let-go (about 36 s).
+* Cycles 6 to 11, the walked-in pickup only: 82 to 121 s each, with no pass. Logs are now copied out at the end of each session, because the shared pair's next run rotates them away.
+
+#### Open
+
+* **The key picked up after walking in** (asked for in the session's feedback) is not verified. Rebecca walks in under the raised cage from outside it every time (and the cage landing on her there ends the game for both). The pickup itself passed from the stand point under the cage. But the harness couldn't line her up to face the key after walking in. The controls are camera-relative, a step is about 45 units, and the camera cuts as she walks. Keys, taps and the analog stick (`Steer-To`, which reached a point 50 north of the key) all ended beside or past it, in seven tries. Her position doesn't matter to the code (T15's `EventProc 10` is the same check), but this case still needs a person to try it once.
+* Once (cycle 3, with no log kept), the host's cage read 1008 after Billy's second crank. Cycle 4, with logs, had the cage up on both after the second crank, and the rest of T8 ran on the host. Not seen again.
+* A RoomAuto's start reaches the other PC at most once per dedupe window. A room trigger that moves room objects and isn't listed in `kPuzzleObjects` shows its moves on the owner's PC only. sh1d T17 and dm0a's fences are covered; other rooms weren't audited for this.
+* On Billy's PC, sh1d's handle turns every 5 s while he holds the winch, and each turn is sent (one log line per 5 s). This is harmless.
