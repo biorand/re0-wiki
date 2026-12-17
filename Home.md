@@ -34,6 +34,7 @@ A [BioRand](https://biorand.net) randomizer for **Resident Evil 0 HD Remaster** 
 | [[Billy and Rebecca Splits]] | Billy/Rebecca split & rejoin points, character-only actions, item transfer limits |
 | [[Item IDs]] | Item ID table |
 | [[Item Box]] | The item box at typewriters (#129): settings (`mod.ini`), hook addresses, `commonmsg` GMD patch, re0box-compatible `IBOX` save data |
+| [[Inventory Size]] | Prototype 8- and 10-slot bags (Options → Enhanced → Inventory size): bag layout and slot indices, the replaced bag functions, the `IBAG` save block, why the inventory screen has six slots and its scrolling bag window |
 | [[Item Box Model]] | The RE1HD item box model in RE0 rooms (#132): RE1HD file compatibility, obstacle models (`na<n>`), material file rebuild |
 | [[Audio]] | How the game opens XAudio2 2.7 (device 0, never again), and how the loader makes the sound always follow Windows' default output |
 | [[Pause Menu]] | The pause menu (Start; the loader adds Esc, in place of Alt, and an Options row), the game over and its exit; the loader reloads the last save after a death |
