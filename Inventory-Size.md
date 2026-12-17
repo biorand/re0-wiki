@@ -45,7 +45,7 @@ The vanilla bags stay where they are and are only used where the game copies who
 
 ### Code that loops over the slots
 
-Code that works on one slot needs only its bounds checks raised: the loader raises every check against 6 in `0x4DA800`–`0x4DE000` (80 of them) to 14. These loop over the slots (with `cmp x,6` loop bounds, and some with six-entry arrays on the stack) and are replaced; for a vanilla-sized bag (the vanilla bags, the item box's view) the game's own code still runs, through a trampoline.
+Code that works on one slot needs only its bounds checks raised: the loader raises every check against 6 in `0x4DA800`–`0x4DE0C0` (96 of them) to 14. The range ends after `sItem::trade` (`0x4DDFC0`–`0x4DE0B8`, the exchange's swap of a main and a partner slot): with the end at `0x4DE000`, three of its four checks stayed at 6 and an exchange between slot 8 or 9 and the item box asserted at `0x4DE04F` (found 17 Dec 2026). These loop over the slots (with `cmp x,6` loop bounds, and some with six-entry arrays on the stack) and are replaced; for a vanilla-sized bag (the vanilla bags, the item box's view) the game's own code still runs, through a trampoline.
 
 | Function | Convention | What it does |
 |---|---|---|
@@ -96,7 +96,7 @@ The inventory screen (`ui\20_sub\sub`, `game::gui::uGUISubMenu`, its update `mov
 
 ### The port
 
-`moveSubMenuMain` (`0x5E1D10`–`0x5E5778`, jump tables to `0x5E5854`) runs as a C++ port (`game/gui/sub/uGUISubMenu.cpp`, loader `enhanced/submenu.cpp`: a jmp at its entry after an FNV-1a check of the whole function and its tables), checked against the asm and the Switch build's decompile (same source, symbols: `uGUISubMenu::moveSubMenuMain` at Switch `0x288E30`). At 6 slots it gives pixel-identical screens to the original in scripted key sequences (cursor, commands, combine, examine, leave, use, tabs). It runs whenever the inventory size is installed; with an item box mod the original runs (the item box patches bytes inside it), and the bags stay at 6.
+`moveSubMenuMain` (`0x5E1D10`–`0x5E5778`, jump tables to `0x5E5854`) runs as a C++ port (`game/gui/sub/uGUISubMenu.cpp`, loader `enhanced/submenu.cpp`: a jmp at its entry after an FNV-1a check of the whole function and its tables), checked against the asm and the Switch build's decompile (same source, symbols: `uGUISubMenu::moveSubMenuMain` at Switch `0x288E30`). At 6 slots it gives pixel-identical screens to the original in scripted key sequences (cursor, commands, combine, examine, leave, use, tabs). It runs whenever its hash check passes; the [[Item Box]] goes through it (`uGUISubMenu::ItemBox`, [[Item Box#the-box-screen]]) instead of patching it. `enhanced-debug.ini` `submenu_port=0` keeps the original (the bags then stay at 6, and the item box patches the original).
 
 Its cursors hold a slot's real index (0..5, then 8 and 9). Every move goes by position (`slotCount`, `slotAt`, `positionOf`: position *p* is slot *p* for the game's six, then 8 and 9), and every cell past the window's six comes from `uGUISubMenu::SlotCells`, an extension the loader implements (`enhanced/inventory.cpp`): the slot count of a bag (6 for a bag the game made, such as the item box's view), the index of a position, and the fourth row's icons, two-slot icon, counts and mouse areas. `setupItemBagOnDivide` (`0x5E7370`, the amount division's preview) is ported too: the original asserts on a cursor past 5 and indexes the window arrays by it.
 
@@ -133,11 +133,21 @@ Jan 28 2025 exe with gbe_fork, 17 Dec 2026, the current code:
 |---|---|
 | ![](images/inventory-size/pickup-1-full.jpg) | ![](images/inventory-size/pickup-4-in-slot-8.jpg) |
 
-Not tested: reloading from ammo in an extra slot, the item box (its mod keeps the original screen and 6 slots), Wesker and Leech Hunter modes, other languages (the background's rows are measured on the English texture), other aspect ratios than 16:9 (the "E"), the mouse on the fourth row.
+Later the same day:
+
+* **Reload:** aiming (Shift) and R with the ammo in slot 8 took it from there (30 → 16) into the Handgun.
+* **The mouse on the fourth row:** filled and empty cells can be selected (the copies stay active and an empty cell hides its texture instead).
+* **Languages:** the bag window background (`text00`) has the same tile layout and label position in all eight languages (compared on the textures; only the text differs).
+* **16:10** (1280×800): the GUI is scaled by the width and top-aligned, not letterboxed; the "E" markers sit on the slots. 4:3 windowed was put back to 1280×720 by the game (not tested).
+* **Wesker mode** (the flag `sGameInfo+0x60` set): Rebecca and Wesker have 8 slots; exchange and division from Rebecca's slot 8 into Wesker's slot 8.
+* **The item box** (Options → Enhanced → Item box, typewriters), 6 and 8 slots: [[Item Box#with-the-port-8-slots-and-the-enhanced-option-17-dec-2026]].
+* **The bot snapshot** carries the bags' extra slots ([[Bot Channel]], `bagExtras` at 3584): an 8-slot game reported `SlotCount=8` and Rebecca's slots 8 and 9.
+
+Not tested: Leech Hunter (locked in the test profile), the item box's RE1 list view and a box-mode seed with 8 slots.
 
 ## Limits
 
-* With an item box mod the original screen runs (its patches are in the original's code) and the bags stay at 6; the item box's patch sites are marked in the port for when they move into it.
+* With the original screen (`submenu_port=0`, or an ASI that changed it) the bags stay at 6.
 * A save made with 8 slots and loaded without the loader loses the items in slots 8 and 9.
 * `0x57F5A0` (gives the partner a handgun if the bag has item 3 or 4) and `__combine_bottle`'s loop over its copy of a bag still look at six slots.
 * The bot channel's snapshot still reports six slots.

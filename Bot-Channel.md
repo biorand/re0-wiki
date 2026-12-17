@@ -59,7 +59,8 @@ Every message on `\\.\pipe\re0-enhanced-bot` starts with a 16-byte `MessageHeade
 | `CharaUnit` | `36` | Live `sGameChara` slot (`slotIndex`, `valid`, `isPlayer`, `charId`/`arrangeType`, `state`, `hp`, `posX/Y/Z`, `yaw`, `flags`) |
 | `PickupItem` | `36` | Active `sItemPut` slot (`slotIndex`, `valid`, `hasWorldPos`, `itemId`, `amount`, `roomId`, `cameraCut`, `putFlags`, `posX/Y/Z`) |
 | `TitleInfo` | `20` | `screen` (`0`), `state` (`4`), `cursor` (`8`), `difficulty` (`12`), `newGameResult` (`16`, u8), `reserved[3]`. See [Title Screen, NewGame and SkipMovie](#title-screen-newgame-and-skipmovie-171) |
-| `Snapshot` | `3584` | Full frame snapshot: scalar header (`0..79`), `sceneCode[8]` (`80`), `units[2]` (`88`), `bags[2]` (`200`), `ui` (`336`), `flagWords[71]` (`400`, `0x11C` bytes = 2,272 flags), `charas[48]` (`684`), `pickups[32]` (`2412`), `title` (`3564`) |
+| `BagExtra` | `20` | An 8-slot bag's rest ([[Inventory Size]]): `slotCount` (`0`, 6 or 8: the game's bag size), `slots[2]` (`4`: slot indices 8 and 9, empty with 6 slots) |
+| `Snapshot` | `3584` | Full frame snapshot: scalar header (`0..79`), `sceneCode[8]` (`80`), `units[2]` (`88`), `bags[2]` (`200`), `ui` (`336`), `flagWords[71]` (`400`, `0x11C` bytes = 2,272 flags), `charas[48]` (`684`), `pickups[32]` (`2412`), `title` (`3564`), `bagExtras[2]` (`3584`: Rebecca's, Billy's; 3624 bytes with them, from the `inventory-size-poc` branch) |
 
 Snapshot fields are only appended; the protocol version stays `1`. Clients accept any `SnapshotReply` of at least 3564 bytes: a shorter (older) payload reads as zeros past its end (the C# client zero-pads; the PowerShell harness sets `Title.Present = $false`), a longer one is read up to the size the client knows.
 

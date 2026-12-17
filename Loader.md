@@ -257,14 +257,14 @@ allow_leave=0
 * Format: `key=value` lines. Blank lines, lines without `=` and lines starting with `#`, `;` or `[` are skipped; keys are case-insensitive; spaces around keys and values are trimmed; a UTF-8 BOM is skipped; a key given twice keeps its last value. `ParseIni` in `mod_format.h`, unit-tested in `mod_format_test.cpp`. At most 64 KiB is read.
 * `name`, `description`: describe that mod only and are logged at startup (`mods: biorand.zip: name "BioRand RE0 seed 5"`, then the description). A mod without `mod.ini`, or without `name`, still loads and is named after its file or folder (`biorand` for `biorand.zip`; logged with `(no mod.ini)`).
 * Every other key is a loader setting. Settings are merged over all mods in load order: each key comes from the last mod whose `mod.ini` has it (`ModSettings` in `mod_format.h`).
-* Settings that only make sense together come from one mod: `start`, `partner` and `partner_join` all from the last mod that has `start`; `item_box` and `allow_leave` from the last mod that has `item_box` (`ModSettings::FindInGroup`, `FindModSettingInGroup`). So a Coop seed (only `start`) installed after a Solo seed starts as Coop, instead of picking up the Solo seed's `partner=0` and join room (review of #166).
+* Settings that only make sense together come from one mod: `start`, `partner` and `partner_join` all from the last mod that has `start`; `item_box` from the last mod that has it (`ModSettings::FindInGroup`, `FindModSettingInGroup`). So a Coop seed (only `start`) installed after a Solo seed starts as Coop, instead of picking up the Solo seed's `partner=0` and join room (review of #166).
 * A `mod.ini` over 64 KiB is read up to its last full line within 64 KiB, with a `warning:` log line (one over 1 MiB is not read; logged as `mods: error: <mod>: mod.ini: ...`). `mod.ini` files are read during deferred init (a zip mod's may need the game's zlib), before anything uses their settings. A `mod.ini` saved as UTF-16 (a BOM or NUL bytes) is ignored with a `warning: mod.ini is not UTF-8 or ASCII` log line; save it as UTF-8 or ASCII.
 
 | Key | Written by | Read by |
 |-----|------------|---------|
 | `start=<room>:<entry>` | door randomizer | [Seed start room](#seed-start-room) |
 | `partner=0\|1`, `partner_join=<room>:<entry>` | door randomizer, Solo ([#164](https://github.com/biorand/re0/issues/164)) | [Solo](#solo-partner0-partner_join) |
-| `item_box=none\|typewriter\|box`, `allow_leave=0\|1` | item box | [[Item Box]] § Settings |
+| `item_box=box\|typewriter` | item box (`box` places the boxes; `typewriter`, from seeds made before 17 Dec 2026, turns the typewriter box on; `none` and `allow_leave` are ignored: the player's Options → Enhanced decide) | [[Item Box]] § Settings |
 
 The generator always writes `name` and `description` (`Re0Randomizer.CreateModIni`), and the other keys only when the seed uses them.
 
@@ -357,7 +357,9 @@ The file has `key=value` lines. `#` and `;` comments and `[sections]` headers ar
 | `warp_key` | virtual-key code | Default `0x78` (F9). |
 | `warp_delay_ms` | ms | Default 1500. |
 | `give` | `<item id>[:<count>]`, repeatable | In the first room, puts the item in Rebecca's bag (`sItem+0x20`, see [[Item IDs]]) with the game's bag add (`0x4DB4C0`), so two-slot items work too. |
-| `box_items` | `<item id>[:<count>],...` | In the first room, fills the [[Item Box]] (fillers are added after two-slot items). Ignored when the seed has no box. |
+| `box_items` | `<item id>[:<count>],...` | In the first room, fills the [[Item Box]] (fillers are added after two-slot items). Ignored when there is no box. |
+| `item_box` | `none`, `typewriter` or `box` | Forces the [[Item Box]] mode, over Options → Enhanced → Item box and the mods' `item_box` (`Set-Re0Debug -ItemBox`). |
+| `submenu_port` | `0` or `1` | Default `1`. `0` keeps the inventory screen's original state machine instead of its C++ port ([[Inventory Size#the-port]]): the bags stay at 6 and the item box patches the original (`Set-Re0Debug -OriginalSubmenu`). |
 | `spawn_log` | `0` or `1` | Default `1`: log each room's records and spawned units ([Spawn log](#spawn-log-debug-only)). |
 | `spawn_log_delay_ms` | ms | Default 1000: how long a room must have been playable before its spawn log. |
 | `menu` | `0` or `1` | Default `1`: the in-game debug menu ([[Debug Menu]]). |
