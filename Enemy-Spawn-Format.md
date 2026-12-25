@@ -1,8 +1,8 @@
 # Enemy Spawn Format
 
-All executable addresses, tables, and binary formats on this page apply to the Steam **Jan 28 2025** build of `re0hd.exe` (`MasterRelease Jan 28 2025 16:45:59`, image base `0x400000`, no ASLR; see [[Executable]]).
+All executable addresses, tables, and binary formats on this page apply to the Steam **Jan 28 2025** build of `re0hd.exe` (`MasterRelease Jan 28 2025 16:45:59`, image base `0x400000`, no ASLR; see [Executable](Executable.md)).
 
-Related pages: [[Enemy IDs]], [[Item Placement Format]], [[Room IDs]], [[Room Script Format]], [[Game Data Layout]], [[ARC Format]].
+Related pages: [Enemy IDs](Enemy-IDs.md), [Item Placement Format](Item-Placement-Format.md), [Room IDs](Room-IDs.md), [Room Script Format](Room-Script-Format.md), [Game Data Layout](Game-Data-Layout.md), [ARC Format](ARC-Format.md).
 
 ---
 
@@ -20,7 +20,7 @@ Verified from unpacked `.text` disassembly of the **Jan 28 2025** `re0hd.exe` bi
 
 ### Verified in game
 
-Tested on Windows through the `dinput8.dll` overlay loader ([[Loader]]) with a `loctbl.arc` rebuilt by `ArrangeFile` + `ArcFile.Builder` (biohazard-utils `re0` branch, [#18](https://github.com/biorand/re0/issues/18)). Only `arrange\loctbl0100` (Normal) was changed; a new game on Normal starts in `tr07`.
+Tested on Windows through the `dinput8.dll` overlay loader ([Loader](Loader.md)) with a `loctbl.arc` rebuilt by `ArrangeFile` + `ArcFile.Builder` (biohazard-utils `re0` branch, [#18](https://github.com/biorand/re0/issues/18)). Only `arrange\loctbl0100` (Normal) was changed; a new game on Normal starts in `tr07`.
 
 **Changing an enemy's type to a family whose assets the room does not normally load works; the game loads the assets by itself.**
 
@@ -52,9 +52,9 @@ Tested on Windows with the Jan 28 2025 exe and `staging` at `d72607a`. Three loc
 * Every swapped record that spawned had the spoiler's type, `state` (0 after a cross-family swap) and `param` (0).
 * The live HP read at unit `+0x1030` was always inside the new family's tier-0 range from [`Enemy_Life_tbl`](#hp-values-per-tier-enemy_life_tbl-jan-28-2025-static-read): Cerberus 30–40, Hunter 110–130, Plague Crawler 100–150, Eliminator 100–150, Lurker 100–130.
 * No room crashed on load, including rooms that load a family's `emXX.arc` and SE bank for the first time.
-* The only failure was the known `pl11` warp hang (see [Loader § How the warp works](Loader#how-the-warp-works)).
+* The only failure was the known `pl11` warp hang (see [Loader § How the warp works](Loader.md#how-the-warp-works)).
 
-**Behaviour.** In these runs the debug menu's invincibility was on, the handgun fired with Shift+Space, and unit HP and position were read from memory every ~2 s. Gated records were spawned by setting their enemy flag in memory before warping in (see [Loader § Room tracking](Loader#room-tracking-always-on) for the flag layout).
+**Behaviour.** In these runs the debug menu's invincibility was on, the handgun fired with Shift+Space, and unit HP and position were read from memory every ~2 s. Gated records were spawned by setting their enemy flag in memory before warping in (see [Loader § Room tracking](Loader.md#room-tracking-always-on) for the flag layout).
 
 | Room (vanilla) | New family | Result |
 |---|---|---|
@@ -91,7 +91,7 @@ To choose between excluding `state & 0x80` poses vs. checking collision geometry
 
 * **`<room>a.sbc` vs. `<room>e.sbc`**: Every campaign enemy room bundles byte-identical `scene\scr\<room>a.sbc` inside `arc/scene/<room>.arc` and loose `nativePC/scene/scr/<room>a.sbc`. **`<room>a.sbc`** is the simplified actor movement collision mesh in room-local coordinates matching `.loc2` `pos` (`layerMask`: `0x001` = primary movement floor/walls across all `166` rooms, `0x002` = stairs/ramps, `0x004` = enemy-only boundary walls in `30` rooms such as `sh05`, `pl04`, `sh1b`, `tr06`, `tr07`). **`<room>e.sbc`** is the denser effect/environment mesh (`643` vs. `76` faces in `pl05`): `pl05e.sbc` omits the `Z=470` movement boundary wall behind `pl05/0` (`58 cm` to table, `224 cm` span), whereas `ch07e.sbc` puts a non-blocking visual prop `0.7 cm` from `ch07/0` (`ch07a.sbc` is wide open and Plague Crawlers moved freely in `ch07` in game). In `pl05a.sbc`, `pl05/0` and `pl05/1` (`(573, 0, 425)`) sit in an `80 cm` pinch (`40.0 cm` half-width) between the billiard table (`Z=390`, `Y=0..90`, `35 cm`) and the room boundary wall (`Z=470`, `Y=0..370`, `45 cm`).
 * **Why `state & 0x80` fails**: Among the `111` wide-eligible replaceable records, only `6` records across `2` rooms set bit `0x80`: `pl05/0..2` (`0x80`) and `ch00/5..7` (`0x81`). Filtering on `0x80` has false positives in the open `ch00` church courtyard (`65–150 cm` clearance) and misses `4` zombies spawned outside/behind solid `<room>a.sbc` walls (`state = 0x03`/`0x06`) plus two tight corridors/chutes (`pl02/0`, `sh05/2`).
-* **Chosen rule (`WideClearance = 50 cm` radius / `100 cm` diameter)**: Extract floor-anchored wall segments from `<room>a.sbc` (`(layerMask & 0x5) != 0`, `|ny| <= 0.7`, `ymax >= y + 10 && ymin <= y + 55` to catch furniture like `pl05`'s `Y=0..90` billiard table and `dm01`'s `Y=0..65` desk while ignoring overhead beams like `sh10`'s `Y=100..200`). Clearance is `0` if outside walkable space, otherwise the largest wall-free horizontal disk radius (capped at `150 cm`) containing `(x, z)` reachable without crossing a wall. The measure is `IntelOrca.Biohazard.Mt.Collision.RoomCollision.MeasureClearance` in `lib/biohazard-utils` (the RE0 copy was removed in `biorand/re0#104`; algorithm in [[Collision Format]] §7). It is measured at the game's exact float position: `pl09/29` is `57.5 cm` there, but `58.0 cm` at the `0.1`-rounded `pos` stored in `enemies.json`.
+* **Chosen rule (`WideClearance = 50 cm` radius / `100 cm` diameter)**: Extract floor-anchored wall segments from `<room>a.sbc` (`(layerMask & 0x5) != 0`, `|ny| <= 0.7`, `ymax >= y + 10 && ymin <= y + 55` to catch furniture like `pl05`'s `Y=0..90` billiard table and `dm01`'s `Y=0..65` desk while ignoring overhead beams like `sh10`'s `Y=100..200`). Clearance is `0` if outside walkable space, otherwise the largest wall-free horizontal disk radius (capped at `150 cm`) containing `(x, z)` reachable without crossing a wall. The measure is `IntelOrca.Biohazard.Mt.Collision.RoomCollision.MeasureClearance` in `lib/biohazard-utils` (the RE0 copy was removed in `biorand/re0#104`; algorithm in [Collision Format](Collision-Format.md) §7). It is measured at the game's exact float position: `pl09/29` is `57.5 cm` there, but `58.0 cm` at the `0.1`-rounded `pos` stored in `enemies.json`.
   * **Vanilla wide baseline**: all `14` campaign Hunters (`>= 52.5 cm`, tightest `bt01/0`), all `16` campaign Plague Crawlers (`>= 120.5 cm`, tightest `sh0e/0`), and all `32` Leech Hunter wide spawns (`>= 52 cm`) pass `>= 50 cm`.
   * **Open spots verified in #60**: `sh14/0` (`66.5 cm`, `sh14`: `66.5–95.4 cm`), `sh19/1` (`68.5 cm`, `sh19`: `68.5–87.0 cm`), `dm06` (`56.7–99.5 cm`), `ch07` (`150.0 cm`), and `ch08` (`92.0–140.5 cm`) all pass (confirming `sh14/0` idle behaviour is not geometry-blocked).
   * **Tight spots excluded (`< 50 cm`, `8` wide-eligible records in `6` rooms)**: Because each tight record shares its `EnemyFlag` with the room's other replaceable records, `EnemyRandomizer.CanHostRoom` keeps `family.Wide` out of any room containing a replaceable record below `50 cm` so the room stays on one SE bank (#81):
@@ -245,7 +245,7 @@ struct Loc2Footer {               // at EOF after all Loc2Room blocks
 
 | Disk offset | Type | In-memory (`ArrangeNode`) offset | Meaning for enemies (`0x10..0x6B`, excl. `0x3B`) |
 |---|---|---|---:|
-| `+0x00` | `uint8_t` | `+0x0C` (`uint32_t`) | **`type` (`charaId`)**: Enemy class DTI = `0x80000000 \| type` (see [[Enemy IDs]]). Records with `0` (dead/removed) or `0x78` are skipped by `sArrange::spawnUnit` (`0x410BB0`). |
+| `+0x00` | `uint8_t` | `+0x0C` (`uint32_t`) | **`type` (`charaId`)**: Enemy class DTI = `0x80000000 \| type` (see [Enemy IDs](Enemy-IDs.md)). Records with `0` (dead/removed) or `0x78` are skipped by `sArrange::spawnUnit` (`0x410BB0`). |
 | `+0x01` | `uint8_t` | `+0x10` (`uint32_t`) | **`subId`**: Variation ID (always `0` for enemies in all vanilla `.loc2` files). |
 | `+0x02` | `uint8_t` | `+0x14` (`uint32_t`) | **`enemyFlag`**: If non-zero, `0x410C46..0x410C75` requires `sFlagManager::get(enemyFlag + 0x312) != 0` (`0x59B8D0`) before spawning. Used both when enemies unlock later and by `.bes2` triggers. |
 | `+0x03` | `uint8_t` | `+0x18` (`uint32_t`) | **`actFlag`**: Copied to `[uEnemy + 0x67C4]` (`0x4CC1D0`). Gates AI activation via `sFlagManager` flag `actFlag + 0x612`. |
@@ -258,7 +258,7 @@ struct Loc2Footer {               // at EOF after all Loc2Room blocks
 ### Room ID mapping
 
 * `Loc2Room.roomId` indexes a room map resolved by `0x61FF70` (using the `std::map` at `[0xDCFFFC] + 0x28`), which translates aliased IDs to a canonical `roomIndex` (`0..0xAE`, 175 slots) or returns `roomId` unchanged if no alias applies.
-* `0xD98720` holds the 175-entry `const char* roomNames[175]` table mapping `0..0xAE` to room strings (`0 = "tr00"`, `1 = "tr01"`, `6 = "tr06"`, `7 = "tr07"`, ..., `174 = "pl21"`; see [[Room IDs]]).
+* `0xD98720` holds the 175-entry `const char* roomNames[175]` table mapping `0..0xAE` to room strings (`0 = "tr00"`, `1 = "tr01"`, `6 = "tr06"`, `7 = "tr07"`, ..., `174 = "pl21"`; see [Room IDs](Room-IDs.md)).
 
 ---
 
@@ -533,7 +533,7 @@ Tested on Windows with a local loader build. The seeds were generated with every
 
 So the `0x0047570B` patch makes Proto-Tyrant 2nd read `emTblNo = 13` independently of the 1st. A health-off seed with `enemies/difficulty = Hard` gave tier-2 zombies 150 and tier-0 zombies 92 and 118 (`sh15`, `ch07`, `pl02`, `pl0b`, `pl15`), so the Zombie HP tiers still work when Health is off.
 
-![Queen Leech in pl17](https://raw.githubusercontent.com/wiki/biorand/re0/images/enemy-hp/n-pl17.jpg)
+![Queen Leech in pl17](images/enemy-hp/n-pl17.jpg)
 
 **Infected Bat phases.** The 70% and 30% checks (`0x0049012D`, `0x004903CA`) compare `0.7f`/`0.3f * calcEnemyHP(16, 0)` with `getLife()`. When HP is below, they increment the bat's phase counter at unit **`+0x67C4`**. The checks run every frame, not only when the bat is hit, so writing HP is enough to trigger them. With 1000 HP on Normal (vanilla thresholds would be 420 and 180):
 
@@ -546,19 +546,19 @@ So the `0x0047570B` patch makes Proto-Tyrant 2nd read `emTblNo = 13` independent
 
 | HP 710 | HP 690 |
 |---|---|
-| ![bat at 710](https://raw.githubusercontent.com/wiki/biorand/re0/images/enemy-hp/p-phase-3c-710.jpg) | ![bat at 690](https://raw.githubusercontent.com/wiki/biorand/re0/images/enemy-hp/p-phase-3c-690.jpg) |
+| ![bat at 710](images/enemy-hp/p-phase-3c-710.jpg) | ![bat at 690](images/enemy-hp/p-phase-3c-690.jpg) |
 
 **Queen Leech Form 1, 50%.** The threshold is `(int)(getEnemyLifeRow(24, 0)[0] * difficulty * 0.5f)` (`0x004B9D79..0x004B9DF4`). When `getLife() <= threshold` and bit `0x20` of unit `+0x6CE8` is clear, it calls vtable `+0xFC` with `(1, 7, 0, 0)` (`0x004B9E1C..0x004B9E3C`). Unlike the bat, this check only runs on the damage path: writing 600 HP did nothing until she was shot. With 1234 HP on Normal (threshold 617; vanilla 250), handgun hits (5 HP each) from 640 to 622 did nothing. The hit that took her to **617** set `+0x6CE8` from `0x6` to `0x424` (bits `0x20` and `0x400`) and sub-state `+0x67A8` to 7. Unit fields seen: `+0x67A4` state 1, `+0x67A8` sub-state, `+0x67AC` step.
 
 **Queen Leech Form 2 (`pl18`).** A debug warp to `pl18` from a new game crashes, because Billy is not in the party yet. With Billy, Form 2 spawns and the fight runs. Setup with the bot channel, from a new game in `tr07`, seed 11302 (Queen Leech 1 = 1234, Queen Leech 2 = 999, health/boss/random on, everything else default):
 
 1. `SetInvincible 1`.
-2. `WarpRoom 156 0` (`pl0f` entry 0). Its entry event, the plant rejoin, brings Billy into the party: the snapshot then shows `Billy.Present`, HP 250, and team mode 1. This is the same warp the loader's seed start uses (`kPartnerJoinRoom`, see [[Loader]]). Esc skips the short movie.
+2. `WarpRoom 156 0` (`pl0f` entry 0). Its entry event, the plant rejoin, brings Billy into the party: the snapshot then shows `Billy.Present`, HP 250, and team mode 1. This is the same warp the loader's seed start uses (`kPartnerJoinRoom`, see [Loader](Loader.md)). Esc skips the short movie.
 3. `WarpRoom 165 0` (`pl18` entry 0). No `SetFlag` is needed: the `0x47` record in `pl18` has no enemy, act or display flag.
 
 Form 2 (`charas[]` id `0x47`) had **999** HP on Normal, **399** on Easy and **1198** on Hard, which is `int(999 * 0.4)` and `int(999 * 1.2)`. On Normal the partner AI kept shooting her (986, 972, ... 778 within 40 s), so HP goes down from the table value as expected. The control run was a new game warped straight to `pl18` with no Billy. Form 2 spawned with 999 HP, then the game exited about 4 s later, after it loaded `arc\sound\se\enemy\em47.arc`. So the earlier crash comes from the missing partner, not from the HP patch. Warping after Form 1 is killed does not help either, because Billy is still missing.
 
-![Queen Leech Form 2 in pl18](https://raw.githubusercontent.com/wiki/biorand/re0/images/enemy-hp/n-pl18.jpg)
+![Queen Leech Form 2 in pl18](images/enemy-hp/n-pl18.jpg)
 
 **Other things seen.** Enemy type edits only went into the Normal table (`loctbl0100`), so on Easy and Hard the rooms kept their vanilla enemy types (Easy `sh01` had zombies where Normal had Eliminators). Fixed in [#119](https://github.com/biorand/re0/issues/119), see [Difficulty tables](#difficulty-tables-easy-normal-hard-119). HP patches apply on every difficulty, because the HP table is not part of `loctbl`. Debug action `LoadSlot 0` from a new game crashed while it loaded `tr07`.
 
@@ -595,16 +595,16 @@ Both **`EnemyDeathTypeAll` (`0x0B2`, `U1U1`)** and trigger **`cond = 25` (`0x005
   * `tr07` / `tr1f` (`T09`, `param1 = 0x14` Edward): checks `GetEnemyFlag(31)` and clears `SetBGMFlag(42, 0)` / sets `ActFlag(31, 1)` (already kept fixed).
   * `sh04` (`T11`, `param1 = 0x43`), `pl04` (`T07`, `param1 = 0x43`), `pl13` (`T06`, `param1 = 0x38`): already excluded (`SpecialCreature` / `Boss`).
   * By contrast, `cond = 38` (used in `tr06` `T09`/`T10`/`T11` slots `0..2` and `bt02` `T07`/`T08`) is slot-based / type-agnostic.
-* See also [[Enemy IDs#5-room-script-bes2-dependencies]] for geometry/navigation (`*e.sbc` / `mEnemyPassPoint`) notes.
+* See also [Enemy IDs#5-room-script-bes2-dependencies](Enemy-IDs.md#5-room-script-bes2-dependencies) for geometry/navigation (`*e.sbc` / `mEnemyPassPoint`) notes.
 
 ### 6. Unit and pool limits
 
 * **`sGameChara` (`[0xDCC0D0]`)**: Maximum **90 (`0x5A`)** simultaneous character/unit instances (`0x51FE90`), with headroom reservations checked in `sGameChara::create` (`0x51FA40`: `35` reserved slots for general units, `31` for items/projectiles/players, `25` for demo actors; `0x41` and `0x45` reserve up to `15` additional free slots).
 * **`sEnemy` (`[0xDCDC78]`)**: **7 family pools × 20 slots (`0x14`)** = 140 max handles (`+0x4B0` Zombies, `+0x5F0` Cerberus `0x2A`, `+0x730` Stinger `0x31`, `+0x870` Crow `0x2B`, `+0x9B0` Plague Crawler `0x2C`, `+0xAF0` Giant Spider `0x34`, `+0xC30` Lurker `0x30`). Never turn a 30-Leech swarm (`0x40` in `pl09`, `pl0e`) into 30 pooled enemies.
 * **`sArrange` (`[0xDCC010]`)**: **980** persistent save slots (`0..979`), **20** overflow slots (`980..999`), and **256** non-saved fixed slots (`1000..1255`).
-* **Measured in game** ([#102](https://github.com/biorand/re0/issues/102), see [[Enemy Count]]): a room stops creating enemies at about 53 (59 live units in `sh00`) and skips its remaining records, `locfix00` objects included. 45 Cerberus or 45 Plague Crawlers in one room make the game exit while the room loads; 24 of each, 50 Eliminators and 53 zombies or Hunters load fine.
-* **Saves and added records**: `loadFromSave` (`0x4103E0`) restores all 1,000 nodes, `roomHeads` and the initial record count (`+0x24FAC`) from the save; only the spawn poses (`+0x1C388`, `0x410E90`) are rebuilt from the installed table. Details in [[Enemy Count#what-shifting-save-slots-actually-breaks]].
-* **Rule for added records** ([#102](https://github.com/biorand/re0/issues/102), option A): the randomizer no longer keeps "records are never added". Enemy records may be appended at the end of a room's block in `loctbl0100` (never inserted or moved), so existing records keep their room index. The caps the enemy count option applies (16 added per room, 20 pooled per room, 53 records with `locfix00` per room, 880 records per table) are in [[Graph Design#enemy-count]].
+* **Measured in game** ([#102](https://github.com/biorand/re0/issues/102), see [Enemy Count](Enemy-Count.md)): a room stops creating enemies at about 53 (59 live units in `sh00`) and skips its remaining records, `locfix00` objects included. 45 Cerberus or 45 Plague Crawlers in one room make the game exit while the room loads; 24 of each, 50 Eliminators and 53 zombies or Hunters load fine.
+* **Saves and added records**: `loadFromSave` (`0x4103E0`) restores all 1,000 nodes, `roomHeads` and the initial record count (`+0x24FAC`) from the save; only the spawn poses (`+0x1C388`, `0x410E90`) are rebuilt from the installed table. Details in [Enemy Count#what-shifting-save-slots-actually-breaks](Enemy-Count.md#what-shifting-save-slots-actually-breaks).
+* **Rule for added records** ([#102](https://github.com/biorand/re0/issues/102), option A): the randomizer no longer keeps "records are never added". Enemy records may be appended at the end of a room's block in `loctbl0100` (never inserted or moved), so existing records keep their room index. The caps the enemy count option applies (16 added per room, 20 pooled per room, 53 records with `locfix00` per room, 880 records per table) are in [Graph Design#enemy-count](Graph-Design.md#enemy-count).
 
 ---
 

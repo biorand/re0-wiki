@@ -1,7 +1,7 @@
 # Door Target Patching
 
 > [!NOTE]
-> **Verification status (Jan 28 2025 build, `MasterRelease Jan 28 2025 16:45:59`, base `0x400000`, no ASLR)**: All script opcodes, `.arc` duplications, `.bds2`/`.bscn`/`bgchange.bct2` formats, and byte-clean `.arc` rebuilds are verified statically against the shipped game files and `IntelOrca.Biohazard.Mt.EventScript` ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13), follow-up [biohazard-utils#16](https://github.com/biorand/biohazard-utils/pull/16)). **In-game:** the door randomizers patched scripts were verified in game ([#32](https://github.com/biorand/re0/issues/32)): within and across stages, `bgchange` variants, paired returns, coop partner, solo, save/load. See [Graph Design § Verified in game](Graph-Design#verified-in-game). **Sealing a door** (§ 10) is checked statically only and still needs an in-game check.
+> **Verification status (Jan 28 2025 build, `MasterRelease Jan 28 2025 16:45:59`, base `0x400000`, no ASLR)**: All script opcodes, `.arc` duplications, `.bds2`/`.bscn`/`bgchange.bct2` formats, and byte-clean `.arc` rebuilds are verified statically against the shipped game files and `IntelOrca.Biohazard.Mt.EventScript` ([biohazard-utils#13](https://github.com/biorand/biohazard-utils/pull/13), follow-up [biohazard-utils#16](https://github.com/biorand/biohazard-utils/pull/16)). **In-game:** the door randomizers patched scripts were verified in game ([#32](https://github.com/biorand/re0/issues/32)): within and across stages, `bgchange` variants, paired returns, coop partner, solo, save/load. See [Graph Design § Verified in game](Graph-Design.md#verified-in-game). **Sealing a door** (§ 10) is checked statically only and still needs an in-game check.
 
 ---
 
@@ -9,15 +9,15 @@
 
 The engine loads `.bes2` room scripts (`rEventScript`, type hash `0x714EC77C`) **exclusively from `nativePC/arc/scene/<room>.arc`** (`event\<canonicalStem>`), **never** from loose `nativePC/event/*.bes2`:
 
-* As established in [Game Data Layout § Loose files vs arc contents](Game-Data-Layout#loose-files-vs-arc-contents-answered-biorandre07) (`biorand/re0#7`), `sResource::create` (`0x74D5E0`) registers every `.arc` entry via `sResource::getOrCreate` (`0x74F620`) when `arc\scene\<room>.arc` loads, and returns the already-registered resource without ever probing loose `nativePC/event/*.bes2`.
+* As established in [Game Data Layout § Loose files vs arc contents](Game-Data-Layout.md#loose-files-vs-arc-contents-answered-biorandre07) (`biorand/re0#7`), `sResource::create` (`0x74D5E0`) registers every `.arc` entry via `sResource::getOrCreate` (`0x74F620`) when `arc\scene\<room>.arc` loads, and returns the already-registered resource without ever probing loose `nativePC/event/*.bes2`.
 * Across all **2,903** `.arc` archives in `nativePC/` (**2,728** under `nativePC/arc/` and **175** under `nativePC/sa/`), `.bes2` files exist **only** inside `nativePC/arc/scene/*.arc` (**218** entries across **159** gameplay scene archives: **159** main-game + **59** Leech Hunter `*b.bes2`). All **152** unique `.bes2` scripts (`109` main-game + `43` Leech Hunter) are byte-identical between `nativePC/event/*.bes2` and `nativePC/arc/scene/*.arc`.
-* **Overlay delivery (`[[Loader]]`)**: Patch the `.bes2` entry inside the scene `.arc` via `ArcFile.Builder` (keeping all untouched entries' compressed streams byte-identical) and write the rebuilt archive to `nativePC/arc/scene/<room>.arc` in the mod (`mods/biorand.zip`, see [Loader § Mods](Loader#mods)). Loose `nativePC\event\*.bes2` files are ignored.
+* **Overlay delivery ([Loader](Loader.md))**: Patch the `.bes2` entry inside the scene `.arc` via `ArcFile.Builder` (keeping all untouched entries' compressed streams byte-identical) and write the rebuilt archive to `nativePC/arc/scene/<room>.arc` in the mod (`mods/biorand.zip`, see [Loader § Mods](Loader.md#mods)). Loose `nativePC\event\*.bes2` files are ignored.
 
 ---
 
 ## 2. Engine door transition call chain (`re0hd.exe`)
 
-1. **Trigger evaluation (`0x568270`, `cRoomPhaseMain` `0x608AD0`)**: Scans `.bes2` triggers against the condition table (`0xD97368`). Interaction triggers (`cond=31` `DoorInteract` `0x566790`, `cond=2` `ExamineZone` `0x564070`, `cond=8` `UseItemInZone` `0x564840`) check `*b.evc2` against the focused player (`sPlayer +0x2C`), whereas `cond=30` `HookshotZone` (`0x566600`) checks `*c.evc2` (camera zone slot `1` via `0x53FAA0(scene, pos, 1)`), walk-through `cond=4` (`0x564200`) checks `*b.evc2` with `p2 = 0x20000` (controlled) or `0x30000` (partner), and `cond=6` (`0x564620`) fires on room entry (`mEntry` index). See [[Room Script Format]] §7 and [biohazard-utils#19](https://github.com/biorand/biohazard-utils/pull/19).
+1. **Trigger evaluation (`0x568270`, `cRoomPhaseMain` `0x608AD0`)**: Scans `.bes2` triggers against the condition table (`0xD97368`). Interaction triggers (`cond=31` `DoorInteract` `0x566790`, `cond=2` `ExamineZone` `0x564070`, `cond=8` `UseItemInZone` `0x564840`) check `*b.evc2` against the focused player (`sPlayer +0x2C`), whereas `cond=30` `HookshotZone` (`0x566600`) checks `*c.evc2` (camera zone slot `1` via `0x53FAA0(scene, pos, 1)`), walk-through `cond=4` (`0x564200`) checks `*b.evc2` with `p2 = 0x20000` (controlled) or `0x30000` (partner), and `cond=6` (`0x564620`) fires on room entry (`mEntry` index). See [Room Script Format](Room-Script-Format.md) §7 and [biohazard-utils#19](https://github.com/biorand/biohazard-utils/pull/19).
 2. **Door opcode handlers (`0xCD57D8`)**:
    * `0x038 door` (`0x579010`, `U2U1U2U2`, 9 bytes) — **245** main-game + **93** Leech Hunter instances
    * `0x039 door_camera` (`0x5790D0`, `U2U1U2U2U2`, 11 bytes) — **3** main-game instances (all in `tr0f.bes2`)
@@ -65,7 +65,7 @@ Each room's `.bscn` (`rSceneInfo`, `0x0B2FACE7`) contains an `mEntry` array (XFS
 * **Slot `1` (`trans1`, `rot1`)**: Alternate/side offset (used when another character already stands on slot 0/2).
 * **Slot `2` (`trans2`, `rot2`)**: Following partner offset (matches `trans0` in 215 of 456 shipped `mEntry` records; shifted beside/behind in the remaining 241).
 
-At runtime the game copies the entries into the room's scene object: count at `scene+0x9F24` (from `rSceneInfo+0xA0`), entries at `+0x9AA4`. An index past the count crashes the game in a later bounds check. See [Debug Menu § Entry points](Debug-Menu#entry-points-71).
+At runtime the game copies the entries into the room's scene object: count at `scene+0x9F24` (from `rSceneInfo+0xA0`), entries at `+0x9AA4`. An index past the count crashes the game in a later bounds check. See [Debug Menu § Entry points](Debug-Menu.md#entry-points-71).
 
 **Placement rules for rewiring:**
 
@@ -177,16 +177,16 @@ EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneA
 ## 9. Windows in-game overlay verification
 
 > [!IMPORTANT]
-> The checks below must be run on Windows against a Steam Jan 28 2025 installation with `dinput8.dll` installed in the game folder (`[[Loader]]`).
+> The checks below must be run on Windows against a Steam Jan 28 2025 installation with `dinput8.dll` installed in the game folder ([Loader](Loader.md)).
 
-**Result ([#32](https://github.com/biorand/re0/issues/32)):** done with door randomizer seeds rather than the hand-made patches below. Static `.bes2` patching in overlay `arc/scene/*.arc` is enough: the game loads the overlay copy for the base room and for its `bgchange` variant (`sh00`/`sh29`, `sh0b`/`sh24`, `sh13`/`sh26`), the door animation is the source door's `(doorModelId, doorDir)`, and the player and a following partner are placed at the target `mEntry` (§ 5) with no `changeRoom` hook. Details: [Graph Design § Verified in game](Graph-Design#verified-in-game).
+**Result ([#32](https://github.com/biorand/re0/issues/32)):** done with door randomizer seeds rather than the hand-made patches below. Static `.bes2` patching in overlay `arc/scene/*.arc` is enough: the game loads the overlay copy for the base room and for its `bgchange` variant (`sh00`/`sh29`, `sh0b`/`sh24`, `sh13`/`sh26`), the door animation is the source door's `(doorModelId, doorDir)`, and the player and a following partner are placed at the target `mEntry` (§ 5) with no `changeRoom` hook. Details: [Graph Design § Verified in game](Graph-Design.md#verified-in-game).
 
-**`.bscn` `mEntry` in the file:** each `(trans, rot)` pair is `0x20` bytes: `float trans[3]`, `u32 1`, `float rot[3]`, `u32`. An entry is three pairs (`0x60` bytes). The entries are the last `mpArray` elements in the file; for example `sh00.bscn` entry 0 starts at `0x2849` with `trans0 = (1516, 0, 909)`. `rot.y` is in radians. In game the heading (yaw, see [[Loader]]) is `-rot0.y`, and the room's world offset is added to `trans` (for `sh00`/`sh29`: `x + 1850`, `y + 300`, `z + 2900`). The door an entry belongs to is behind the player on arrival (heading + 180°).
+**`.bscn` `mEntry` in the file:** each `(trans, rot)` pair is `0x20` bytes: `float trans[3]`, `u32 1`, `float rot[3]`, `u32`. An entry is three pairs (`0x60` bytes). The entries are the last `mpArray` elements in the file; for example `sh00.bscn` entry 0 starts at `0x2849` with `trans0 = (1516, 0, 909)`. `rot.y` is in radians. In game the heading (yaw, see [Loader](Loader.md)) is `-rot0.y`, and the room's world offset is added to `trans` (for `sh00`/`sh29`: `x + 1850`, `y + 300`, `z + 2900`). The door an entry belongs to is behind the player on arrival (heading + 180°).
 
 ### Test 1 — Clean zero-prelude door rewire (`tr02 → tr05:0` redirected to `tr04:0` Save Room, or `sh00:0` for cross-stage)
 
 1. Using `EventScriptSceneArc` against vanilla `nativePC\arc\scene\{tr02,tr10,tr1b}.arc`, patch `targetRoomId = 5, targetEntry = 0` (`tr02.bes2` offset `0x03CF`, T05) → `targetRoomId = 4, targetEntry = 0` (Cabin Save Room `tr04:0`, or `36, 0` for cross-stage `sh00:0`).
-2. Write the rebuilt archives to a folder mod ([Loader § Mods](Loader#mods)), for example `<game>\mods\door-test\`:
+2. Write the rebuilt archives to a folder mod ([Loader § Mods](Loader.md#mods)), for example `<game>\mods\door-test\`:
    * `<game>\mods\door-test\nativePC\arc\scene\tr02.arc`
    * `<game>\mods\door-test\nativePC\arc\scene\tr10.arc`
    * `<game>\mods\door-test\nativePC\arc\scene\tr1b.arc`
@@ -209,10 +209,10 @@ EventScriptSceneArc.PatchScriptInAllSceneArcs(sceneArcDir, "tr02", overlaySceneA
 
 ## 10. Sealing a door
 
-The door randomizer ([[Graph Design]] § Door randomization, [#101](https://github.com/biorand/re0/issues/101)) leaves some doors with nowhere to go in a seed. Such a door is **sealed**: examining it shows the game's common "It is locked." message and nothing else.
+The door randomizer ([Graph Design](Graph-Design.md) § Door randomization, [#101](https://github.com/biorand/re0/issues/101)) leaves some doors with nowhere to go in a seed. Such a door is **sealed**: examining it shows the game's common "It is locked." message and nothing else.
 
 > [!WARNING]
-> **Not verified in game yet.** Everything below is checked statically against the shipped files of the Jan 28 2025 build. What to check in game is listed in [Graph Design § Verified in game](Graph-Design#verified-in-game).
+> **Not verified in game yet.** Everything below is checked statically against the shipped files of the Jan 28 2025 build. What to check in game is listed in [Graph Design § Verified in game](Graph-Design.md#verified-in-game).
 
 ### Method
 
@@ -233,6 +233,6 @@ Nothing else changes: the door's own opcode and every other instruction stay at 
 * `mes_common` (`0x033`, handler `0x578580`, signature `U1U1`) shows a message from `message_commonmsg` instead of the room's own message file (`mes`, `0x031`, handler `0x5780B0`). The common message file is `message\message_commonmsg_<lang>` (`.gmd`) in `nativePC/arc/message/msg_<lang>.arc`, 153 messages in every language.
 * Message **14** is the plain lock message in all 8 languages: `<CNTR>It is locked.` (eng), `C'est fermé.` (fre), `Verschlossen.` (ger), `È chiusa.` (ita), `No se puede abrir.` (spa), `カギが掛かっている` (jpn), `锁住了。` (chS), `鎖住了。` (chT).
 * Vanilla scripts only use `mes_common 16, 0` (the "You don't seem to need this key anymore. Throw it away?" prompt after a key's last use), 9 times: `ch04` `0x34D`, `sh01` `0x28A`, `sh0c` `0x289`, `sh15` `0x22A`, `tr02` `0x34C`, `tr07` `0x227`, `tr0c` `0x14C`, and the Leech Hunter `sh01b` `0x1F5`, `sh0cb` `0x204`. So the opcode works from a door trigger, and the second operand is `0` in every use. Message 14 itself is not used by any script; vanilla locked doors show their room's own line with `mesSE`. A generic message that any room can show is what a sealed door needs, since it is in a room whose own text has no line for it.
-* A trigger with code offset `0` is disabled ([[Room Script Format]]), which would also make the door do nothing, but silently: the player could not tell a sealed door from scenery. Showing a message keeps the door examinable.
+* A trigger with code offset `0` is disabled ([Room Script Format](Room-Script-Format.md)), which would also make the door do nothing, but silently: the player could not tell a sealed door from scenery. Showing a message keeps the door examinable.
 
 Library: `DoorScriptPatcher.Patch` (`src/BioRand.RE0/Mod/DoorScriptPatcher.cs`) does all of this with `EventScriptFile.Builder` (`EventScriptBuilderInstruction.Create(EventScriptOpcode.mes_common, (byte)14, (byte)0)`, `trigger.Target = message`). Unit test: `DoorScriptPatcherTests.Patch_SealedDoor_PointsItsTriggerAtTheLockedMessage`; game-data test: `DoorGameDataTests.PatchedSceneArcs_OnlyChangeDoorTargetsAndSealedTriggers`.

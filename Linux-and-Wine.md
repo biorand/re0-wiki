@@ -2,7 +2,7 @@
 
 Resident Evil 0 HD (Steam app 339340, `re0hd.exe` MasterRelease Jan 28 2025) runs on Linux under **plain Wine, without the Steam client**, with the loader (`dinput8.dll`) and a seed installed. Issue: [#5](https://github.com/biorand/re0/issues/5). Script: `tools/re0-wine.sh` ([#112](https://github.com/biorand/re0/pull/112)).
 
-The exe is **not modified**. A Steam emulator gets it past SteamStub, so the loader sees the same SteamStub start-up as on Windows (see [[Loader]] § How it hooks into a SteamStub exe).
+The exe is **not modified**. A Steam emulator gets it past SteamStub, so the loader sees the same SteamStub start-up as on Windows (see [Loader](Loader.md) § How it hooks into a SteamStub exe).
 
 ## Quick start
 
@@ -61,10 +61,10 @@ Game data in the prefix:
 | Quit from the title menu | ✅ Game, virtual desktop and script exit by themselves |
 | Frame rate (llvmpipe) | ⚠️ about **9 fps in game**, 30 fps in FMVs, 37–50 fps on the title. 960x540 gives the same 9 fps, so it is not fill-rate bound. A real GPU was not tested. |
 
-![Title screen](https://raw.githubusercontent.com/wiki/biorand/re0/images/linux-wine/01-title.jpg)
-![Opening FMV](https://raw.githubusercontent.com/wiki/biorand/re0/images/linux-wine/02-opening-fmv.jpg)
-![Rebecca in tr07 after walking](https://raw.githubusercontent.com/wiki/biorand/re0/images/linux-wine/04-first-area-moved.jpg)
-![Loader debug menu under Wine](https://raw.githubusercontent.com/wiki/biorand/re0/images/linux-wine/05-loader-debug-menu.jpg)
+![Title screen](images/linux-wine/01-title.jpg)
+![Opening FMV](images/linux-wine/02-opening-fmv.jpg)
+![Rebecca in tr07 after walking](images/linux-wine/04-first-area-moved.jpg)
+![Loader debug menu under Wine](images/linux-wine/05-loader-debug-menu.jpg)
 
 ## How it works (manual setup)
 
@@ -86,10 +86,10 @@ What the script does, for other distros or for doing it by hand:
 * **No virtual desktop on Xvfb:** without a window manager the game window never gets keyboard focus, so keys are ignored. In windowed mode inside a 1280x720 virtual desktop the title bar pushes the 1280x720 client area off screen. Fullscreen inside the virtual desktop fixes both.
 * **A Wine session started on another display is reused.** If any Wine process (`winepath`, `wineboot`) runs with your desktop's `DISPLAY` and `wineserver` is still up when the game starts, the game joins that session. It then sees that display's monitors (here a 1920x1080 `\\.\DISPLAY2`), goes fullscreen on the wrong monitor (1024x768 window in a 1280x1440 desktop), and keyboard input stops working. The script runs nothing with a display before the launch and runs `wineserver -k` / `-w` first.
 * **Input from scripts:** the attract reel that plays when the title screen is left alone ignores Enter. Wait for the title screen. At 9 fps an 80 ms key tap can fall between two frames, and the loader's F5 menu polls `GetAsyncKeyState` once a frame, so hold keys for about 300 ms. XTEST (`xdotool key --delay`, or python-xlib `xtest.fake_input`) works.
-* The PowerShell harness (`tools/Re0Harness.psm1`, `boot-new-game.ps1`, `verify-seed.ps1`) is Windows-only. On Linux, use `import` for screenshots, XTEST for keys, and `<work>/game/enhanced.log`. On Windows without the Steam client, the harness uses the same gbe_fork setup through `RE0_LAUNCHER`: see [Workflow § Without the Steam client](Workflow#without-the-steam-client-windows).
+* The PowerShell harness (`tools/Re0Harness.psm1`, `boot-new-game.ps1`, `verify-seed.ps1`) is Windows-only. On Linux, use `import` for screenshots, XTEST for keys, and `<work>/game/enhanced.log`. On Windows without the Steam client, the harness uses the same gbe_fork setup through `RE0_LAUNCHER`: see [Workflow § Without the Steam client](Workflow.md#without-the-steam-client-windows).
 * Once, in an early run with an incomplete plugin set, the game died with `err:virtual:virtual_setup_exception stack overflow` while the movie parser failed. It did not happen again with the full plugin set.
 
 ## Other options looked at
 
-* **Steamless** ([[Executable]] § Unpacking) removes SteamStub from a copy of the exe. It is not needed to run the game, and the gbe_fork route keeps the exe byte-identical to what players run, including the loader's SteamStub timing.
+* **Steamless** ([Executable](Executable.md) § Unpacking) removes SteamStub from a copy of the exe. It is not needed to run the game, and the gbe_fork route keeps the exe byte-identical to what players run, including the loader's SteamStub timing.
 * **Proton / Steam client:** not tried. The goal was no Steam client. [ProtonDB 339340](https://www.protondb.com/app/339340) rates it Gold.

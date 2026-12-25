@@ -20,7 +20,7 @@ You are picking up the RE0 room data and test bot work. This file is the full pl
 GitHub issue. Work only on the issue assigned to you, and in step order unless the issue says otherwise.
 
 1. Read `AGENTS.md`. Record every format, ID and address (Jan 28 2025 build) on the wiki
-   (https://github.com/biorand/re0.wiki.git). Close each issue with a comment that links the wiki page you
+   (https://github.com/biorand/re0-wiki.git). Close each issue with a comment that links the wiki page you
    updated.
 2. Branch from `origin/staging`. Most of what you build on (section 3) exists only there.
 3. Before writing anything, read the items in section 3. Search `gh issue list -R biorand/re0 --state all` and
@@ -369,7 +369,7 @@ Done means:
 
 ### Step 6. Later: RE0 rooms as data in the Arklay system
 
-Schema research, the field mapping and the decisions it needs are on [[Arklay Export]].
+Schema research, the field mapping and the decisions it needs are on [Arklay Export](Arklay-Export.md).
 
 Depends on: step 1, with step 2's coordinate rules. Not urgent: do it after steps 1–5.
 

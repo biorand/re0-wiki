@@ -4,22 +4,22 @@ The loader has an in-game debug menu for testing ([#68](https://github.com/biora
 
 ## Using it
 
-The menu is always installed: F5 works in every seed, with or without `<game>\enhanced-debug.ini` (since `c01c353`; before that it needed the debug ini). `enhanced-debug.ini` is only needed for the automated-test options (`warp`, `warp_list`, `give`, spawn log; see [Loader § Debug options](Loader#debug-options-enhanced-debugini)), and can still change the key or turn the menu off.
+The menu is always installed: F5 works in every seed, with or without `<game>\enhanced-debug.ini` (since `c01c353`; before that it needed the debug ini). `enhanced-debug.ini` is only needed for the automated-test options (`warp`, `warp_list`, `give`, spawn log; see [Loader § Debug options](Loader.md#debug-options-enhanced-debugini)), and can still change the key or turn the menu off.
 
 * **F5** opens and closes the menu. **Up/Down** select a row, **Left/Right** change a value (**PgUp/PgDn** by 10), **Enter** confirms, **Esc** or **Backspace** go back.
 * On an XInput controller (since 16 Dec 2026): **Select/Back** opens and closes the menu, the **D-pad** or **left stick** selects and changes, **LB/RB** change by 10, **A** confirms, **B** goes back. See [Controller](#controller).
 * While the menu is open, the game gets no keyboard, mouse or pad input. The keys that close it stay blocked until they are released.
 * `menu=0` in `enhanced-debug.ini` turns the menu off; `menu_key=0x74` sets the key (a virtual-key code).
-* Each action writes a `debug menu: ...` line to `enhanced.log`, so the harness can drive it: `Send-Re0Key F5`, then arrows and Enter (see [[Workflow]]). The cursor on each page is kept for the rest of the launch.
+* Each action writes a `debug menu: ...` line to `enhanced.log`, so the harness can drive it: `Send-Re0Key F5`, then arrows and Enter (see [Workflow](Workflow.md)). The cursor on each page is kept for the rest of the launch.
 
 | Page | Rows |
 |------|------|
 | Main | room and name, player HP and position; Room jump..., Save game, Invincible ON/OFF, Inventory..., Open item box, Close |
-| Room jump | Stage (the game's stage codes), Room (code and [[Room IDs]] name, plus `-> <variant>` when a `bgchange.bct2` variant is active, or `(base <room> -> <variant>)` for a variant id, which a jump replaces with its base room; only rooms with `id < 175` and `arc\scene\<code>.arc`; the stage row skips the cutscene stages `dt` to `dp`), Entry 0–15 with the active variant/room's entry count (or `UNAVAILABLE` if the active variant has no scene archive), Jump |
+| Room jump | Stage (the game's stage codes), Room (code and [Room IDs](Room-IDs.md) name, plus `-> <variant>` when a `bgchange.bct2` variant is active, or `(base <room> -> <variant>)` for a variant id, which a jump replaces with its base room; only rooms with `id < 175` and `arc\scene\<code>.arc`; the stage row skips the cutscene stages `dt` to `dp`), Entry 0–15 with the active variant/room's entry count (or `UNAVAILABLE` if the active variant has no scene archive), Jump |
 | Inventory | Character (Rebecca, Billy), slots 1–6 (name, amount, id), Add item... |
-| Item | Item id and name ([[Item IDs]], 2–179), Amount 0–999, Apply or Add, Remove |
+| Item | Item id and name ([Item IDs](Item-IDs.md), 2–179), Amount 0–999, Apply or Add, Remove |
 
-**Open item box** opens the item box screen ([[Item Box Screen]]) where the player stands, as a typewriter does ([#160](https://github.com/biorand/re0/issues/160)). It needs a seed with an item box and a playable room; otherwise the status line says why not (`Item box not opened: ...`). The bot's debug action 16 does the same.
+**Open item box** opens the item box screen ([Item Box Screen](Item-Box-Screen.md)) where the player stands, as a typewriter does ([#160](https://github.com/biorand/re0/issues/160)). It needs a seed with an item box and a playable room; otherwise the status line says why not (`Item box not opened: ...`). The bot's debug action 16 does the same.
 
 ![](images/item-box-screen/debug-menu.jpg)
 
@@ -56,7 +56,7 @@ Verified on a new game on Normal with vanilla data, using the harness:
 | Part | Where |
 |------|-------|
 | Menu logic, keys, layout | `sGameTool` vtable `0xCB4CB4` slot `+0x24` (`move`, `__thiscall`, no arguments), called every frame from `sGameMain::frame` at `0x67CD37` on the game thread. The slot holds the shared empty stub `0x9E2AC0`, which the loader checks before replacing it. Keys are read with `GetAsyncKeyState` while the game window has focus. |
-| Game-state changes | Queued by the menu and run from the `cRoomPhaseMain::update` hook (see [[Loader]]) while the room is playable (sub-state 2) and no phase change is pending. That is the same point at which room scripts run. A warp or save is the last action of that frame. |
+| Game-state changes | Queued by the menu and run from the `cRoomPhaseMain::update` hook (see [Loader](Loader.md)) while the room is playable (sub-state 2) and no phase change is pending. That is the same point at which room scripts run. A warp or save is the last action of that frame. |
 | Drawing | `IDirect3DDevice9` at `*(*(0xE2D40C)+0x98)`: `Present` (vtable index 17) and `Reset` (16) are replaced in the device vtable. The menu draws alpha-blended quads and text from a font atlas rendered with GDI (Consolas) into a managed `A8R8G8B8` texture. It renders to the back buffer with depth off, and saves and restores the state (`D3DSBT_ALL` state block, render target and depth surface). |
 | Input to the game | The `DirectInput8Create` proxy wraps `IDirectInput8::CreateDevice` (index 3), then replaces `GetDeviceState` (9) and `GetDeviceData` (10) in the device vtable. While the menu is open, keyboard and mouse states are zeroed, joystick buttons are released and POV hats centred, and buffered data returns 0 items. `XInputGetState` is imported **by ordinal 2** from `xinput1_3.dll` (IAT `0xCB13B0`); its gamepad state is zeroed. |
 
@@ -71,7 +71,7 @@ Verified on a new game on Normal with vanilla data, using the harness:
 | Action | Implementation |
 |--------|----------------|
 | Room jump | `RequestRoomWarp` in `room.cpp`, shared with `warp=` / `warp_list`. It refuses a room that can't be loaded and checks the entry (see [Entry points](#entry-points-71)), then calls `sDoorLoad::request` (`0x552AE0`) with door model 0. |
-| Save game | `game::save::sSaveManager::m_instance->mSavePoint = savePoint` (`*0xDCC018 + 0x28`), then `game::room::sRoomControl::m_instance->pushPhase(6)` (`0x610E00`, room phase 6, Save). This is what the typewriter opcode `0x57A9D0` does after its Ink Ribbon prompt. Refused, with the reason in the status line and the log, when saving makes no sense ([below](#save-game-refusals)). The save point is the room's own typewriter id if it has one ([[Room IDs]] § Typewriters), else one per stage: `tr` 1, `sh` 2, `dm` 4, `ch` 5, `bt` 8, `pl` 9. It is used as the slot's location name. Loading the save returns to the room and position where it was made. |
+| Save game | `game::save::sSaveManager::m_instance->mSavePoint = savePoint` (`*0xDCC018 + 0x28`), then `game::room::sRoomControl::m_instance->pushPhase(6)` (`0x610E00`, room phase 6, Save). This is what the typewriter opcode `0x57A9D0` does after its Ink Ribbon prompt. Refused, with the reason in the status line and the log, when saving makes no sense ([below](#save-game-refusals)). The save point is the room's own typewriter id if it has one ([Room IDs](Room-IDs.md) § Typewriters), else one per stage: `tr` 1, `sh` 2, `dm` 4, `ch` 5, `bt` 8, `pl` 9. It is used as the slot's location name. Loading the save returns to the room and position where it was made. |
 | Invincibility | Each playable frame, `0x512E90(unit, 0x4000)` on `sPlayer+0x2C` and `+0x3C`; when turned off, `0x512050(unit, 0x4000)` once. **The `0x4000` flag alone does not stop damage**: zombie bites took HP to 0 with it set. So, while the menu is installed, the two HP writers are replaced with copies that skip an invincible player (see below). |
 | Full health | Turning Invincible **on in the menu** also heals, once, at the next playable frame: `cBaggage::UseRecoveryItem` `0x4DBBE0` with item `0x33` (Green+Red+Blue mix: life to the maximum, poison off; the First-Aid Spray `0x35` doesn't cure poison, and poison alone keeps Caution), then `0x50A710` if the condition changed, as the inventory does. Both players in single-player, only the own one in a co-op session; a dead player stays dead. The bot's `SetInvincible` doesn't heal. |
 | Inventory edit | Writes the slot (`id`, `count`) directly. A two-slot item (ids from the table at `0xCE20C8`) needs an even slot index (slot 1, 3 or 5) with the next slot free, and gets filler `180` there. Removing the main slot or its filler clears both. |
@@ -92,7 +92,7 @@ Since 15 Dec 2026 (`t3/enhanced-options-audio`) Save game checks the game first,
 | `the room is not playable` | another phase, or a phase change pending |
 | `a save or load is running` | `cSaveManager` op or step not 0 |
 
-A save that waits more than 3 s for a playable room (a message, the menu closing) is dropped: `Save cancelled: ...`. Not caught: a scripted scene that plays in the main phase (no phase of its own), as on arrival in some rooms ([[Bot Channel]] § Reliability).
+A save that waits more than 3 s for a playable room (a message, the menu closing) is dropped: `Save cancelled: ...`. Not caught: a scripted scene that plays in the main phase (no phase of its own), as on arrival in some rooms ([Bot Channel](Bot-Channel.md) § Reliability).
 
 The bot's debug action **20 `SaveGame`** runs the same: refused at once with the reason in the ack (`Rejected`), else the save screen opens at the next playable frame.
 
@@ -127,7 +127,7 @@ Why (Jan 28 2025):
 * So `tr1f:N` from `tr07` without flag 64 (scene `+0x0C` = `tr07`) reloaded the scene as `tr1f` and worked. From `tr1f` with flag 64 (scene `+0x0C` = `tr1f`) it got the torn-down scene back, and the cut index check failed. The last two steps are read from the code. The crash site and both outcomes were seen in game.
 * Doors target base rooms (all 245 door targets in `data/map.draft.json`; variants run their base room's scripts), so the game doesn't pass a variant id to `0x61E2C0` itself.
 
-`0x61FF70` (`int __cdecl(int room)`) walks the `bgchange.bct2` map (`*(0xDCFFFC)+0x28`, through `0x59FA50`). Each node has the base room at `+0x10` and a vector of 8-byte `{u16 flag, …; int variant}` rules at `+0x14`..`+0x18`. It returns the key of the first rule whose variant (`+4`) is `room`, or `room` itself. It doesn't read flags. No variant id is also a base room (51 variants, from [[Room IDs]]), so one lookup is enough.
+`0x61FF70` (`int __cdecl(int room)`) walks the `bgchange.bct2` map (`*(0xDCFFFC)+0x28`, through `0x59FA50`). Each node has the base room at `+0x10` and a vector of 8-byte `{u16 flag, …; int variant}` rules at `+0x14`..`+0x18`. It returns the key of the first rule whose variant (`+4`) is `room`, or `room` itself. It doesn't read flags. No variant id is also a base room (51 variants, from [Room IDs](Room-IDs.md)), so one lookup is enough.
 
 **Fix** ([`RequestRoomWarp`](https://github.com/biorand/re0/blob/staging/src/loader/src/enhanced/room.cpp), shared by `warp=`, `warp_list` and the menu):
 1. A variant id is replaced with its base room (`0x61FF70`, under SEH like the `0x61FE90` call) and logged: `debug: tr1f is a bgchange variant of tr07; warping to tr07:4`. The usual checks then run on the active variant, so `tr1f:4` goes to the active variant's entry 4, as a door to `tr07` would.
@@ -155,7 +155,7 @@ The Room jump page shows a variant id as `tr1f (base tr07 -> tr1f)`, and the sta
 
 Without `enhanced-debug.ini` there are no warps or F9, but F5 and the menu's room jump (with the same checks) still work.
 
-A room's entry points (`mEntry`, see [Door Target Patching § 5](Door-Target-Patching#5-destination-spawn-orientation-camera-and-partner-placement-bscn-mentry)) live in three places:
+A room's entry points (`mEntry`, see [Door Target Patching § 5](Door-Target-Patching.md#5-destination-spawn-orientation-camera-and-partner-placement-bscn-mentry)) live in three places:
 
 | Where | Layout |
 |-------|--------|
@@ -168,7 +168,7 @@ The room transition is `0x61E2C0`, `__thiscall(mgr, room, entry, flags)`, called
 
 The loader checks the target in three places (debug mode only):
 1. **The room.** `sRoomControl::changeRoom` (`0x610C60`) converts `room` with `0x61FF70` and asserts `id <= 0xAE`: the 175 slots of `tr`, `sh`, `dm`, `ch`, `bt` and `pl`. The slots after them (`dt`, `ds`, `dd`, `dc`, `dp`) are cutscene stages. 16 of the 175 have no `arc\scene\<room>.arc`, and loading one fails (`0x61B8E0` asserts on the missing scene). `RequestRoomWarp` rejects canonical rooms `>= 175`, then resolves the active `bgchange` variant and checks `WarpRoomProblem` against it (catching stub variants such as `tr03` → `tr14`, which has no `tr14.arc`), logging `debug: warp to <room>:<entry> [(variant <v>)] skipped (...)`. A variant id is first replaced with its base room ([Variant ids](#variant-ids-83)). `warp=` / `warp_list` entries are checked when `enhanced-debug.ini` is read; a bad `warp_list` entry is logged and skipped. The menu lists base rooms that pass so they stay selectable as flags change, and shows when the active variant is unavailable.
-2. **Before the request.** `RequestRoomWarp` resolves the active `bgchange` variant via `0x61FE90` under SEH (checking `*0xDCFFFC`, `+0x28` → `+0x04`, and `*0xDCC014` are non-null) and reads the resolved room's count from `nativePC\scene\<resolved>.bscn` in the mods ([Loader § Mods](Loader#mods)) or in the game folder (`scene_format.h`, a minimal XFS reader). An entry the resolved room doesn't have is logged and replaced with 0 before calling `sDoorLoad::request` (`0x552AE0`) with the canonical `room`. Using the resolved variant handles expanded variants (`tr07` has 3, `tr1f` 5; `sh07` has 4, `sh20` 6) as well as shrunk variants (`bt02` has 7, `bt06` 2) on `0x61E2C0`'s same-room fast path. The Room jump menu displays and validates against the active variant via `ResolveRoomVariant`.
+2. **Before the request.** `RequestRoomWarp` resolves the active `bgchange` variant via `0x61FE90` under SEH (checking `*0xDCFFFC`, `+0x28` → `+0x04`, and `*0xDCC014` are non-null) and reads the resolved room's count from `nativePC\scene\<resolved>.bscn` in the mods ([Loader § Mods](Loader.md#mods)) or in the game folder (`scene_format.h`, a minimal XFS reader). An entry the resolved room doesn't have is logged and replaced with 0 before calling `sDoorLoad::request` (`0x552AE0`) with the canonical `room`. Using the resolved variant handles expanded variants (`tr07` has 3, `tr1f` 5; `sh07` has 4, `sh20` 6) as well as shrunk variants (`bt02` has 7, `bt06` 2) on `0x61E2C0`'s same-room fast path. The Room jump menu displays and validates against the active variant via `ResolveRoomVariant`.
 3. **In the transition.** The call at `0x61E576` goes through a hook. Once the target scene is loaded, if the entry is ≥ `scene+0x9F24`, the hook sets the transition's entry argument to 0 and logs `entry N out of range for <room> (M entries in the loaded scene); using entry 0`. The argument is on the stack at `0x2C` above the stack pointer after the prologue. The hook checks its return address (`0x61E57B`) before writing it, and reads under SEH. This acts as a safety net for cross-room transitions (for example when a mod's `.bscn` differs). It was verified (before #109, through the old `biorand\` overlay) with a fake `biorand\scene\tr05.bscn` that claims 6 entries: `warp=tr05:3` passed the first check and was caught by this one.
 
 ## Research: is there a built-in debug menu?

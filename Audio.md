@@ -34,7 +34,7 @@ the game's voices ──> "mastering" submix voice (ours, stage 0x7FFFFFFF, the 
 
 ### Testing (bot)
 
-Debug action **19 `AudioTest`** ([[Bot Channel]]), answered at once: `i0 = 0` reports, `1` makes the output again on Windows' default device as a device change would, `2` on XAudio2 device `i1`. The ack's message is the state: `on dev 0/1 rebinds 1 fail 0 src 1/1 cyc y` (our graph is in, bound XAudio2 device / device count, rebinds, failures, active / total source voices, whether the engine mixed since the last query).
+Debug action **19 `AudioTest`** ([Bot Channel](Bot-Channel.md)), answered at once: `i0 = 0` reports, `1` makes the output again on Windows' default device as a device change would, `2` on XAudio2 device `i1`. The ack's message is the state: `on dev 0/1 rebinds 1 fail 0 src 1/1 cyc y` (our graph is in, bound XAudio2 device / device count, rebinds, failures, active / total source voices, whether the engine mixed since the last query).
 
 ## Checked in game (Windows, gbe_fork, 15 Dec 2026)
 

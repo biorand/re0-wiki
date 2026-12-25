@@ -1,6 +1,6 @@
 # Billy and Rebecca Splits
 
-Verified breakdown of **Normal campaign** (`arrange\loctbl0100` + `arrange\locfix00`) story splits, rejoins, puzzle-forced traversal splits, character-only actions, co-op gates, item-transfer lockouts, dumbwaiters, and mapping to `[[Graph Design]]` for **Resident Evil 0 HD Remaster**.
+Verified breakdown of **Normal campaign** (`arrange\loctbl0100` + `arrange\locfix00`) story splits, rejoins, puzzle-forced traversal splits, character-only actions, co-op gates, item-transfer lockouts, dumbwaiters, and mapping to [Graph Design](Graph-Design.md) for **Resident Evil 0 HD Remaster**.
 
 ## 1. Build & Verification Scope
 
@@ -18,7 +18,7 @@ Verified breakdown of **Normal campaign** (`arrange\loctbl0100` + `arrange\locfi
 
 ### `.bes2` Script Opcodes (`re0hd.exe` `0x00CD57D8`, 314 entries)
 
-See `[[Room Script Format]]` for the full opcode table (`0x000..0x139`) and trigger condition table (`0x00D97368`). Opcodes directly governing partner state, switching, timers, and forced splits:
+See [Room Script Format](Room-Script-Format.md) for the full opcode table (`0x000..0x139`) and trigger condition table (`0x00D97368`). Opcodes directly governing partner state, switching, timers, and forced splits:
 
 | Opcode (Hex / Dec) | Name | Handler VA | Arguments / Semantics |
 |--------------------|------|------------|-----------------------|
@@ -52,7 +52,7 @@ See `[[Room Script Format]]` for the full opcode table (`0x000..0x139`) and trig
 
 ### Pushable / Climbable Obstacle Permissions (`Loc2Record`, `0x40EB50`)
 
-See `[[Executable]]` for the full `Loc2Record` struct layout in `arrange\locfix00`. For `uObstacle` records (`type == 0x70`), byte `b5` (`+0x05`) stores character interaction permissions:
+See [Executable](Executable.md) for the full `Loc2Record` struct layout in `arrange\locfix00`. For `uObstacle` records (`type == 0x70`), byte `b5` (`+0x05`) stores character interaction permissions:
 
 | `b5` (`+0x05`) Bit | Meaning |
 |--------------------|---------|
@@ -61,7 +61,7 @@ See `[[Executable]]` for the full `Loc2Record` struct layout in `arrange\locfix0
 | `0x04` (`[--C]`) | Climbable |
 | `0x08` | Static prop |
 
-All **13** non-static `uObstacle` (`type == 0x70`, `b5 & 0x07 != 0`) entries across `arrange\locfix00` (see `[[Room IDs]]` for full stage tables):
+All **13** non-static `uObstacle` (`type == 0x70`, `b5 & 0x07 != 0`) entries across `arrange\locfix00` (see [Room IDs](Room-IDs.md) for full stage tables):
 
 | Room | Room ID | Kind (Model) | `b5` (`+0x05`) | Permissions | Notes |
 |------|---------|--------------|---------------|-------------|-------|
@@ -80,7 +80,7 @@ All **13** non-static `uObstacle` (`type == 0x70`, `b5 & 0x07 != 0`) entries acr
 
 ## 3. Story-Forced Splits & Rejoins (11 Events)
 
-Ordered chronologically through the Normal campaign (see `[[Room IDs]]` for every room index):
+Ordered chronologically through the Normal campaign (see [Room IDs](Room-IDs.md) for every room index):
 
 | # | Event | Room(s) | Verified Room ID | Trigger / Gate | Flags Changed | Script Sequence |
 |---|-------|---------|------------------|----------------|---------------|-----------------|
@@ -144,11 +144,11 @@ Even while both characters can zap freely (`Flag 48 = 1`, `Flag 54 = 0`), certai
 
 | Action / Location | Room(s) | Verification (Trigger / Flags / Item IDs) | Notes |
 |-------------------|---------|-------------------------------------------|-------|
-| Herb mixing | Inventory (any room) | `[[Item IDs]]`: recipes `43..51` | Only Rebecca can combine herbs. |
+| Herb mixing | Inventory (any room) | [Item IDs](Item-IDs.md): recipes `43..51` | Only Rebecca can combine herbs. |
 | Collect Red Chemical via `Mixing Set` (`123`) | `ch04`, `ch06`, `pl02` | `ch04` T11, `ch06` T6, `pl02` T4 (`134`) | `Mixing Set` (`123`) is Rebecca's personal item. |
 | Collect Blue Chemical via `Mixing Set` (`123`) | `pl10` | `pl10` T5 (`135`) | Yields Blue Chemical (`135`). |
 | Collect Green Chemical via `Mixing Set` (`123`) | `sh0d`, `ch08` | `sh0d` T5, `ch08` (`107`) T6 (`136`) | Yields Green Chemical (`136`). |
-| Chemical mixing recipes | Inventory (any room) | `[[Item IDs]]`: `137 + 117 -> 71`, `128 + 139 -> 140`, `129 + 140 -> 95` | `Empty Battery` (`129`) + `140` -> `Hi-Power Battery` (`95`). |
+| Chemical mixing recipes | Inventory (any room) | [Item IDs](Item-IDs.md): `137 + 117 -> 71`, `128 + 139 -> 140`, `129 + 140 -> 95` | `Empty Battery` (`129`) + `140` -> `Hi-Power Battery` (`95`). |
 | Air Vent -> Torture Room | `dm0b` (`97`) -> `dm02` (`88`) | `dm0b` T5 (`SubAreaCheck`), `Flag 204 = 1`, `CharChange2` to Rebecca | Enters `dm02`. |
 | 5-switch 70V panel | `dm02` (`88`) | `dm02` T5 (`PlayerCheck == 1` exits), `Flag 10 = 1`, `Flag 135 = 1`, `Flag 192 = 1` | Only Rebecca is inside `dm02` before the fall. |
 | Ride Gondola | `pl0b` -> `pl11` | `pl0b` T4 | Solo segment or with `TraceOff` if partner present. |
@@ -225,7 +225,7 @@ In rooms with separated zones, `type=0x23` camera/zone triggers set **`Flag 55 (
 
 ### Dumbwaiter / Item-Lift Transfers & Allowlists
 
-RE0 has two item lifts governed by fixed allowlists in `re0hd.exe` `.rdata` (see `[[Item IDs]]` for item names). Each lift holds **1 item**, rejects all **2-slot items** (`0x00CE20C8`, showing `status_msg_22`), and rejects personal items:
+RE0 has two item lifts governed by fixed allowlists in `re0hd.exe` `.rdata` (see [Item IDs](Item-IDs.md) for item names). Each lift holds **1 item**, rejects all **2-slot items** (`0x00CE20C8`, showing `status_msg_22`), and rejects personal items:
 
 | Lift | Connected Rooms | Scripts / Flags / `EventParam` | `.rdata` Allowlist VA | Allowed Item IDs | Key Exclusions |
 |------|-----------------|--------------------------------|-----------------------|------------------|----------------|
@@ -234,7 +234,7 @@ RE0 has two item lifts governed by fixed allowlists in `re0hd.exe` `.rdata` (see
 
 ---
 
-## 7. Mapping to `[[Graph Design]]` Schema
+## 7. Mapping to [Graph Design](Graph-Design.md) Schema
 
 ### Character Join Nodes & `character(...)` Requirements
 
@@ -250,7 +250,7 @@ RE0 has two item lifts governed by fixed allowlists in `re0hd.exe` `.rdata` (see
 Where `Flag 48 = 1` and `TraceOff` splits characters voluntarily, items/progress can cross freely except where one-way doors, `TraceOff` barriers, or lift allowlists (`0x00CC6F20`, `0x00CC7158`) block transport:
 - `tr06` (`T4` `Hookshot` -> `tr0e` -> `tr11` `T3`), `sh0e` 3F (`T10`), `sh1a` alcove (`T6` closes door until `T5`/`T7`), `dm0a` (`T6/T8`), `ch00` (`Flag 213 == 0`), `ch01` (`T2` `Hookshot` -> `ch02`), `ch0d` (`T2` `Hookshot` -> `ch0b`), `bt02` (`T6` `mes[13]`), `pl01`/`pl0b`/`pl13` platform lifts, `pl0b -> pl11` Gondola (`T4`).
 
-### Story Splits in `[[Graph Design]]` (`splits.<name>` & `together(split)`)
+### Story Splits in [Graph Design](Graph-Design.md) (`splits.<name>` & `together(split)`)
 
 | Split Name | `from` | `requires` | Sides | Rejoin / `together(split)` | `Flag 54` |
 |------------|--------|------------|-------|-----------------------------|-----------|
@@ -266,10 +266,10 @@ Where `Flag 48 = 1` and `TraceOff` splits characters voluntarily, items/progress
 - **Co-op-required gates**: `tr02/tr00/tr0a`, `sh0b`, `sh0e`, `sh1a`, `sh1d` (`T8/15/17`), `dm0b`, `dm0a`, `ch00`, `ch03` boarding, `pl0c`, `pl14`, `pl17`, `pl20`.
 - **Lift allowlist constraints**: Do not assume any item outside `0x00CC6F20` (Train) or `0x00CC7158` (Lab) — or any 2-slot item (`0x00CE20C8`) — can cross between `tr08`/`tr11` or `ch08`/`ch0d` without carrying it manually.
 
-### Schema Caveats for `[[Graph Design]]`
+### Schema Caveats for [Graph Design](Graph-Design.md)
 
 > [!IMPORTANT]
-> Two behaviors of RE0's engine require special handling in `[[Graph Design]]`:
+> Two behaviors of RE0's engine require special handling in [Graph Design](Graph-Design.md):
 > 1. **One-sided `SubDelete` split (`ch03 -> pl0f`)**: `ch03` T2 calls `SubDelete`, removing Billy and **all items he is carrying** until `pl0f` T4. The randomizer graph must ensure no item required anywhere in `ch03 -> pl0f` can be stranded inside Billy's inventory at `ch03` (or treat Billy's side as frozen/inaccessible across `cable_car`).
 > 2. **`Hookshot` (`104`) spans across `cable_car` (`ch03 -> pl0f`)**: `Hookshot` (`104`, 2-slot) is used before `ch03` (`tr06 -> tr0e`, `ch01 -> ch02`) **and inside** the solo `ch03 -> pl0f` segment (`ch03 -> ch05`), as well as `ch0d -> ch0b`. Because `Hookshot` is 2-slot and excluded by both dumbwaiter allowlists (`0x00CC6F20`, `0x00CC7158`, `0x00CE20C8`), Rebecca must hold `Hookshot` (`104`) (or reach it on her side) when boarding `ch03`.
 
@@ -277,24 +277,24 @@ Where `Flag 48 = 1` and `TraceOff` splits characters voluntarily, items/progress
 
 ## 8. Co-op policy
 
-Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC per character. Each player keeps their own character, so every op that changes who is in play needs a co-op version. The table below is `SplitTable()` in `src/loader/src/enhanced/coop/story_sync.h`, generated from the code, and the code is the source to revise. The mechanism is in [[Co-op Network#story-sync-design]].
+Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC per character. Each player keeps their own character, so every op that changes who is in play needs a co-op version. The table below is `SplitTable()` in `src/loader/src/enhanced/coop/story_sync.h`, generated from the code, and the code is the source to revise. The mechanism is in [Co-op Network#story-sync-design](Co-op-Network.md#story-sync-design).
 
-* **Action**: what co-op does instead of the op. KeepOwn skips a character switch. Skip drops partner AI ops. PullOther warps the other player in (`SubMove`). BothPresent answers `SubAreaCheck` (and tr02 T1's `TraceCheck` gate) with "both players are in this room". NotFollowing answers the other `TraceCheck`s with 0: the other player never follows this PC's player through a door ([Co-op: partner checks](Co-op#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)). SpectateBegin / SpectateEnd take a character out of play and put it back. HostTimer: the timer is the host's (`TimerSync`, [Co-op M8](Co-op#shared-countdown-timer-timersync-protocol-4)); the guest's timer shows the host's and never runs out, and the guest's own `TimeAttack` / `TimeAttackEnd` are sent to the host. EndBoth ends the game on both PCs.
+* **Action**: what co-op does instead of the op. KeepOwn skips a character switch. Skip drops partner AI ops. PullOther warps the other player in (`SubMove`). BothPresent answers `SubAreaCheck` (and tr02 T1's `TraceCheck` gate) with "both players are in this room". NotFollowing answers the other `TraceCheck`s with 0: the other player never follows this PC's player through a door ([Co-op: partner checks](Co-op.md#partner-checks-tracecheck-at-the-doors-out-of-a-room-the-doors-into-tr08-dm02-t5-the-sweep-of-the-partner-checks-branch-t3coop-partner-checks)). SpectateBegin / SpectateEnd take a character out of play and put it back. HostTimer: the timer is the host's (`TimerSync`, [Co-op M8](Co-op.md#shared-countdown-timer-timersync-protocol-4)); the guest's timer shows the host's and never runs out, and the guest's own `TimeAttack` / `TimeAttackEnd` are sent to the host. EndBoth ends the game on both PCs.
 * **Rebecca / Billy**: the role after the op. Play, Spectate (the character is out of play and its player watches the other one) or Wait (the character stays where the story leaves it). Empty = unchanged.
 * **Until**: the split whose op ends the spectate or wait.
 * **forces**: the character a `CharChange2` switches to in single-player. In co-op the script goes on only on that character's PC, and the other PC ends its copy of the script at the op.
 * Rows with room `any` are the generic fallback for every other room.
 
-**From the game (M6b, Jan 28 2025;** [[Co-op#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip]]**):**
+**From the game (M6b, Jan 28 2025;** [Co-op#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip](Co-op.md#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip)**):**
 * **A skipped `CharChange2` changes what `PlayerCheck` should say.** In single-player the script's later `PlayerCheck` sees the character that now has control (tr00 T3: the runner, which picks Demo 13 *Billy runs* or Demo 14 *Rebecca runs*). With KeepOwn each PC kept its own character, and the two PCs took different branches. The co-op glue now flips `PlayerCheck` in a thread whose character change it skipped.
 * **First-entry demos are per character.** ch03 T6 (Flag 218) plays Demo 82 for Rebecca and Demo 81 for Billy (`PlayerCheck`). Both PCs now play their own version as one synced event (keyed by trigger and event number).
-* ~~**tr00 T3's choice (`mes 1,0`, *Who will stay behind?*) shows on both PCs**, and each answer sets Flag 109 on its own PC. The host's answer should win (open).~~ (fixed in [Co-op M6c](Co-op#m6c-split-10-choice-authority-partner-only-triggers): the host answers, and since [M8](Co-op#a-choice-in-an-automatic-trigger-is-the-room-owners) the room owner answers a choice in an automatic trigger)
+* ~~**tr00 T3's choice (`mes 1,0`, *Who will stay behind?*) shows on both PCs**, and each answer sets Flag 109 on its own PC. The host's answer should win (open).~~ (fixed in [Co-op M6c](Co-op.md#m6c-split-10-choice-authority-partner-only-triggers): the host answers, and since [M8](Co-op.md#a-choice-in-an-automatic-trigger-is-the-room-owners) the room owner answers a choice in an automatic trigger)
 * **ch03 T2 is an Action trigger** (the door, cond 31): only the PC that opens it runs it. The other PC plays Demo 90 and Movie 21 directly and then runs the rest of T2, which ends on the Billy PC at `CharChange2`. `SubDelete` runs only on the Rebecca PC. The Billy PC hides its own Billy and controls Rebecca's unit, driven from the network, until pl0f T4.
 
-**Corrections from the game (M6, Jan 28 2025;** [[Co-op#m6-story]]**):**
+**Corrections from the game (M6, Jan 28 2025;** [Co-op#m6-story](Co-op.md#m6-story)**):**
 * **Billy joins in tr0f T05, T06 or T10, not T4.** T04 (type 14, zone 3) only sets Flag 98 and plays Movie 3 (Marcus). The join script (`0x02A3`) runs from whichever of these comes first: T05 (Marcus, enemy #0, is dead), T06 (Rebecca on the stairs, zone 4, with Flag 98 = 1) or T10 (her HP fell to 1..40 since T04). It sets **Flag 99** (the join flag; `FromFlags` uses 99, not 98), plays Movie 4, `SubMove 0`, `ChPosSet`, Flag 48, `TraceOn`, Flag 64 (the rooms become `tr21`/`tr1f`), Demo 26, `item_get 32,30`. The rows match tr0f with any trigger.
 * **`SubMove` runs in co-op** whenever a partner unit exists. At the join it brings Billy's unit into the room for the first time (skipping it left no partner), and the network moves the puppet from the next frame on. PullOther still pulls the other player if it isn't in the room.
-* In game: split 1 (the new-game spectate) and split 2 (the join) ran. ~~Splits 3–11 haven't run yet.~~ (done: every split ran in game by [Co-op M9](Co-op#m9-splits-5-6-7-and-11-timer-edge-cases-saving): 3 and 8 in M8, 4 in M7, 5–7 and 11 in M9, 9 and 10 in M6b/M6c; the Queen Leech and the valves in [M10](Co-op#m10-the-queen-leech-the-pl18-valves-and-the-ending-spectator-hand-off); all again with the roles swapped in [M11](Co-op#m11-role-swap-the-results-screen-and-the-clear-save-three-risks); 5, 6 and 11 again in both roles with a guest resync and rejoin in each, and a game over and Continue at split 5, in [Splits night 2](Co-op#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026))
+* In game: split 1 (the new-game spectate) and split 2 (the join) ran. ~~Splits 3–11 haven't run yet.~~ (done: every split ran in game by [Co-op M9](Co-op.md#m9-splits-5-6-7-and-11-timer-edge-cases-saving): 3 and 8 in M8, 4 in M7, 5–7 and 11 in M9, 9 and 10 in M6b/M6c; the Queen Leech and the valves in [M10](Co-op.md#m10-the-queen-leech-the-pl18-valves-and-the-ending-spectator-hand-off); all again with the roles swapped in [M11](Co-op.md#m11-role-swap-the-results-screen-and-the-clear-save-three-risks); 5, 6 and 11 again in both roles with a guest resync and rejoin in each, and a game over and Continue at split 5, in [Splits night 2](Co-op.md#splits-night-2-game-over-and-continue-at-the-splits-splits-5-6-and-11-in-both-roles-the-save-made-apart-15-dec-2026))
 
 | Split | Room | Trigger | Op | Co-op action | Rebecca | Billy | Until | What |
 |---|---|---|---|---|---|---|---|---|
@@ -316,7 +316,7 @@ Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC
 | 7 BasementTrapdoor | `dm0b` | T5 | `CharChange2` | KeepOwn |  |  |  | Only Rebecca enters the vent: the door runs on the Rebecca PC; on the Billy PC the script ends here (forces Rebecca) |
 | 7 BasementTrapdoor | `dm0b` | T5 | `TraceOff` | Skip |  |  |  | No AI partner to leave behind |
 | 7 BasementTrapdoor | `dm02` | T5 | `TraceOff` | Skip |  |  |  | No AI partner |
-| 7 BasementTrapdoor | `dm02` | T5 | `CharChange2` | KeepOwn | Spectate | Play | 8 BasementRescue | Rebecca falls into dm05: her player spectates Billy's 5:00 run until dm05 T5 (forces Billy). On the Billy PC her unit stays parked below the floor with no AI; on hers the pauses T5 left are undone where its script ends ([Co-op, Splits night](Co-op#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026)) |
+| 7 BasementTrapdoor | `dm02` | T5 | `CharChange2` | KeepOwn | Spectate | Play | 8 BasementRescue | Rebecca falls into dm05: her player spectates Billy's 5:00 run until dm05 T5 (forces Billy). On the Billy PC her unit stays parked below the floor with no AI; on hers the pauses T5 left are undone where its script ends ([Co-op, Splits night](Co-op.md#splits-night-the-basement-fall-the-cable-car-resync-with-the-players-apart-15-dec-2026)) |
 | 8 BasementRescue | `dm05` | T5 | `TimeAttackEnd` | HostTimer |  |  |  | Stop the 5:00 timer |
 | 8 BasementRescue | `dm05` | T5 | `TraceOn` | SpectateEnd | Play | Play |  | Rebecca is rescued |
 | 9 CableCar | `ch03` | T2 | `SubAreaCheck` | BothPresent |  |  |  | Both players on the cable car |
@@ -367,8 +367,8 @@ Online co-op ([#139](https://github.com/biorand/re0/issues/139), M6) runs one PC
 | Basement fall | Rebecca | `dm02` T5 (`CharChange2`, `Flag 192`) | `dm05` T5 (`Flag 197`) | Billy's 5:00 run. Rebecca's character waits in `dm05`. |
 | **Cable car** | **Billy** | **`ch03` T2 (`SubDelete`, `Flag 217`)** | **`pl0f` T4 (`Flag 258`)** | **The design problem:** Billy and his bag are gone from `ch03` through `ch05`, `ch0c`, `bt00`..`bt04` and `pl00`..`pl0f`, the longest stretch of the game. The Billy player spectates the whole way: the Billy PC follows Rebecca room by room (`SpectatorWarp`) and plays again at the reunion. On the Billy PC, `SubDelete` must not run, because there it would delete Rebecca's puppet. On the Rebecca PC it runs and deletes Billy's puppet. Alternatives, none of them built: let the Billy player control Rebecca's partner camera or the inventory screens, or move the stretch's puzzles to two players (that changes the story). |
 
-While it spectates, a PC holds its own characters still whenever the playing player's are (a menu, a message, a door, the pause menu, a load), and it can't open the inventory or the map; the pause menu stays ([Co-op, Test session fixes](Co-op#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).
+While it spectates, a PC holds its own characters still whenever the playing player's are (a menu, a message, a door, the pause menu, a load), and it can't open the inventory or the map; the pause menu stays ([Co-op, Test session fixes](Co-op.md#the-spectator-it-stops-with-the-other-player-gets-no-character-keys-the-switch-character-button-branch-t3coop-spectator)).
 
 The train brake (`tr00` T3 → `tr0a` T4/T5) is a **wait**, not a spectate. Flag 109 picks the runner (0: Rebecca), and the other player's character stays at the brake in `tr00` until the card is used. `pl18` T2 keeps both players in play: Billy fights, and the Rebecca player turns the 4 valves that the AI turns in single-player.
 
-A spectating player sees "Spectating *name*" at the top of the screen. Holding the switch-character button to swap characters with the other player is refused during every stretch above, the brake's wait included: both characters must have the role Play. The swap is allowed again once the split ends ([Co-op, Swap and spectating label](Co-op#swap-and-spectating-label-16-dec-2026)).
+A spectating player sees "Spectating *name*" at the top of the screen. Holding the switch-character button to swap characters with the other player is refused during every stretch above, the brake's wait included: both characters must have the role Play. The swap is allowed again once the split ends ([Co-op, Swap and spectating label](Co-op.md#swap-and-spectating-label-16-dec-2026)).

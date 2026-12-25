@@ -2,25 +2,25 @@
 
 A box shared by Billy and Rebecca, opened from any typewriter or from a box in each save room ([#129](https://github.com/biorand/re0/issues/129), [#132](https://github.com/biorand/re0/issues/132)). It is a feature of the loader (Resident Evil 0: Enhanced) alone; BioRand has nothing to do with it. It does what descawed's [re0box](https://github.com/descawed/re0box) does, and reads and writes re0box's save layout, but it is our own code in the loader (`src/loader/src/enhanced/itembox.cpp`, `itembox_logic.h`, `x86emit.h`). re0box has no license file, so none of its code is used: it was only read for the approach and the addresses, and every address below was checked against the Jan 28 2025 `re0hd.exe` (unpacked with Steamless).
 
-Later work: a box placed in rooms ([#132](https://github.com/biorand/re0/issues/132), in progress: [[Item Box Model]]), and key-item logic for the box ([#131](https://github.com/biorand/re0/issues/131), see [Key-item logic](#key-item-logic)).
+Later work: a box placed in rooms ([#132](https://github.com/biorand/re0/issues/132), in progress: [Item Box Model](Item-Box-Model.md)), and key-item logic for the box ([#131](https://github.com/biorand/re0/issues/131), see [Key-item logic](#key-item-logic)).
 
 ## Settings
 
-**Options → Enhanced** ([[Options Menu#enhanced-settings-the-loader]]), kept in `config.ini [ENHANCED]`, read when the game starts (the hooks depend on them):
+**Options → Enhanced** ([Options Menu#enhanced-settings-the-loader](Options-Menu.md#enhanced-settings-the-loader)), kept in `config.ini [ENHANCED]`, read when the game starts (the hooks depend on them):
 
 | Row | Key | Values | Default | What |
 |-----|-----|--------|---------|------|
-| Item box | `ItemBox` | `NONE`, `TYPEWRITER`, `BOX` (None / Typewriters / Boxes) | `NONE` | Typewriters: every typewriter offers the box, with or without an ink ribbon. Boxes: RE1HD's item box stands in 10 save rooms and opens when examined; typewriters only save ([[Item Box Model]]). |
-| Item box UI | `ItemBoxUI` | `OFF`, `ON` | `ON` | RE1HD's list of the whole box ([[Item Box Screen]]), a page of 8. Off: the box shows in the game's own partner bag window, six slots at a time ([The box screen](#the-box-screen)). |
+| Item box | `ItemBox` | `NONE`, `TYPEWRITER`, `BOX` (None / Typewriters / Boxes) | `NONE` | Typewriters: every typewriter offers the box, with or without an ink ribbon. Boxes: RE1HD's item box stands in 10 save rooms and opens when examined; typewriters only save ([Item Box Model](Item-Box-Model.md)). |
+| Item box UI | `ItemBoxUI` | `OFF`, `ON` | `ON` | RE1HD's list of the whole box ([Item Box Screen](Item-Box-Screen.md)), a page of 8. Off: the box shows in the game's own partner bag window, six slots at a time ([The box screen](#the-box-screen)). |
 | Place items on floor | `PlaceItems` | `OFF`, `ON` | `ON` | Leave drops the item. Off: Leave is refused (fail sound, the item stays), with or without a box. |
 
-Everything the feature needs is in `dinput8.dll`: the box's archive and the list's GUI file and textures, served as a built-in mod (a mod's own copy of a file wins; [[Item Box Model#the-box-archive]]). `enhanced-debug.ini` `item_box=none|typewriter|box` forces the mode for tests (`Set-Re0Debug -ItemBox`); `tools/itembox-layout/session.ps1` uses `-ItemBox Typewriter`.
+Everything the feature needs is in `dinput8.dll`: the box's archive and the list's GUI file and textures, served as a built-in mod (a mod's own copy of a file wins; [Item Box Model#the-box-archive](Item-Box-Model.md#the-box-archive)). `enhanced-debug.ini` `item_box=none|typewriter|box` forces the mode for tests (`Set-Re0Debug -ItemBox`); `tools/itembox-layout/session.ps1` uses `-ItemBox Typewriter`.
 
 ## How it works
 
 ### Typewriter
 
-The typewriter code (`0x57AD03` checks for an ink ribbon, item `0x37`) shows `commonmsg` message 12 with a ribbon and message 13 without one. Then, with a ribbon, a Yes answer asks `sRoomControl` for room phase 6 (save screen). Before any of this, `save_point` runs the typewriter's own checks (game state, controlled character, partner; see [[Item Box Model#before-the-prompt-the-typewriters-own-checks]]); when one fails, the typewriter shows message `0x1C` or `0x1D` and the box is not offered.
+The typewriter code (`0x57AD03` checks for an ink ribbon, item `0x37`) shows `commonmsg` message 12 with a ribbon and message 13 without one. Then, with a ribbon, a Yes answer asks `sRoomControl` for room phase 6 (save screen). Before any of this, `save_point` runs the typewriter's own checks (game state, controlled character, partner; see [Item Box Model#before-the-prompt-the-typewriters-own-checks](Item-Box-Model.md#before-the-prompt-the-typewriters-own-checks)); when one fails, the typewriter shows message `0x1C` or `0x1D` and the box is not offered.
 
 | Site | Original | Patch |
 |------|----------|-------|
@@ -82,11 +82,11 @@ The box uses the inventory's partner bag view (the exchange screen). While the b
 | `0x5E39A4` Leave: sound | `00 08 00 00` (imm of `push 0x800`) | Only with `allow_leave=0`: `0x805` (the fail sound). |
 | `0x5E39AD` Leave: state | `C7 87 94 02 00 00 09 00 00 00` `mov [edi+0x294],9` | Only with `allow_leave=0`: `EB 08` (skip to `0x5E39B7`), so Leave does nothing. |
 
-**With the inventory screen's C++ port** ([[Inventory Size#the-port]], the default since 17 Dec 2026), none of the sites inside `0x5E1D10`–`0x5E5854` above are written: the port calls the extension `uGUISubMenu::ItemBox` (`spItemBox`, implemented by `PortItemBox` in `itembox.cpp`) at the same places, and each method runs the handler the patch ran: `opening` (`0x5E1EBF`), `started` (`0x5E1EF6`), `playerChanged` (`0x5E2F3A`), `canDrop` (`0x5E39A4`/`0x5E39AD`, asked whenever there is a box), `partnerKeys` (`0x5E3BC5`, the list's key remap), `scrollUp`/`scrollDown`/`scrollLeft`/`scrollRight`/`scrollRightTwo` (`0x5E3BDA`, `0x5E3CA5`, `0x5E3D61`, `0x5E3E6D`, `0x5E3ECA`), `clicks` (`0x5E3EE5`), `makeRoom` (`0x5E4204`); the shaft key check (`0x5E40E3`) is skipped in the port itself. The others only run while the box is open. Install order: inventory, `*.asi` plugins, the port (its hash check sees the untouched original, so an ASI that patched it keeps the original), then the item box, which asks whether the port is installed: log `installed 16 patches (item box and save data; the box screen through the inventory screen's C++ port)`. Without the port (`enhanced-debug.ini submenu_port=0`, or a changed original) it patches the original as before (`installed 28 patches (...; the box screen patched into the original inventory screen)`), and the bags stay at 6. With the box open, the partner's bag is the box's six-slot view, and the bag (8 slots, [[Inventory Size]]) reaches it from every slot.
+**With the inventory screen's C++ port** ([Inventory Size#the-port](Inventory-Size.md#the-port), the default since 17 Dec 2026), none of the sites inside `0x5E1D10`–`0x5E5854` above are written: the port calls the extension `uGUISubMenu::ItemBox` (`spItemBox`, implemented by `PortItemBox` in `itembox.cpp`) at the same places, and each method runs the handler the patch ran: `opening` (`0x5E1EBF`), `started` (`0x5E1EF6`), `playerChanged` (`0x5E2F3A`), `canDrop` (`0x5E39A4`/`0x5E39AD`, asked whenever there is a box), `partnerKeys` (`0x5E3BC5`, the list's key remap), `scrollUp`/`scrollDown`/`scrollLeft`/`scrollRight`/`scrollRightTwo` (`0x5E3BDA`, `0x5E3CA5`, `0x5E3D61`, `0x5E3E6D`, `0x5E3ECA`), `clicks` (`0x5E3EE5`), `makeRoom` (`0x5E4204`); the shaft key check (`0x5E40E3`) is skipped in the port itself. The others only run while the box is open. Install order: inventory, `*.asi` plugins, the port (its hash check sees the untouched original, so an ASI that patched it keeps the original), then the item box, which asks whether the port is installed: log `installed 16 patches (item box and save data; the box screen through the inventory screen's C++ port)`. Without the port (`enhanced-debug.ini submenu_port=0`, or a changed original) it patches the original as before (`installed 28 patches (...; the box screen patched into the original inventory screen)`), and the bags stay at 6. With the box open, the partner's bag is the box's six-slot view, and the bag (8 slots, [Inventory Size](Inventory-Size.md)) reaches it from every slot.
 
-Useful functions and fields: `sPlayer` `*(0xDCBF3C)`, partner at `+0x3C`; `sItem` `*(0xDCBF44)`, Rebecca's bag at `+0x20`, Billy's at `+0x60` ([[Item IDs]] § Inventory layout); bag count free `0x4DB480` (`thiscall(bag)`), bag add `0x4DB4C0` (`thiscall(bag, id, count)`, returns the slot or −1); inventory menu (`edi`): `+0x28B` exchange state, `+0x294` state, `+0x2BC` partner cursor, `+0x2CA` partner panel shown.
+Useful functions and fields: `sPlayer` `*(0xDCBF3C)`, partner at `+0x3C`; `sItem` `*(0xDCBF44)`, Rebecca's bag at `+0x20`, Billy's at `+0x60` ([Item IDs](Item-IDs.md) § Inventory layout); bag count free `0x4DB480` (`thiscall(bag)`), bag add `0x4DB4C0` (`thiscall(bag, id, count)`, returns the slot or −1); inventory menu (`edi`): `+0x28B` exchange state, `+0x294` state, `+0x2BC` partner cursor, `+0x2CA` partner panel shown.
 
-**Personal items** (Mixing Set, Lighter, chemicals in the personal slot) are not in `items[6]`, and their menu has no Exchange (Use, Combine, Examine, Switch), so they can't go in the box by construction. **Two-slot items** are `5, 6, 7, 8, 9, 11, 12, 23, 104`; the filler `180` follows them in the next slot ([[Item IDs]]).
+**Personal items** (Mixing Set, Lighter, chemicals in the personal slot) are not in `items[6]`, and their menu has no Exchange (Use, Combine, Examine, Switch), so they can't go in the box by construction. **Two-slot items** are `5, 6, 7, 8, 9, 11, 12, 23, 104`; the filler `180` follows them in the next slot ([Item IDs](Item-IDs.md)).
 
 ### Box layout
 
@@ -144,7 +144,7 @@ Not in #129. BioRand's key-item logic doesn't know about the box: items are plac
 
 ## Debug options
 
-In `enhanced-debug.ini` ([[Loader]] § Debug options):
+In `enhanced-debug.ini` ([Loader](Loader.md) § Debug options):
 
 * `box_items=<id>[:<count>],...` fills the box in the first room (before a `warp`), e.g. `box_items=32:15,43,44,45,53,5,38,6,63:1`. Fillers are added after two-slot items. Logged as `itembox: filled from enhanced-debug.ini (11 slots) [...]`. Ignored with the item box off. The harness writes it with `Set-Re0Debug -BoxItems 32:15,43`.
 * `give=<id>[:<count>]` now also takes two-slot items (it uses the game's bag add, `0x4DB4C0`).
@@ -192,10 +192,10 @@ Jan 28 2025 exe with gbe_fork, branch `inventory-size-poc`, no seed (so the box 
 * **Typewriter, Item box = Typewriters**, tr04 (F at (2627, 0, 100), facing π): without a ribbon "There is a typewriter." / "If you have an ink ribbon…" / "Open the item box? ▶Yes No", Yes opens the box (`typewriter choice 1 (without ink ribbon): open the box`). With a ribbon "Record data? (Use: open the item box) ▶Yes No Use": Use opens the box (choice 3), Yes opens the save screen.
 * **8 slots, box open:** slot 8 ↔ the box's Handgun Ammo exchanged; slot 9's herb into an empty box slot (the box packs); a box herb into the empty slot 9; the amount division from the box into an empty slot 9 (its preview shows the ammo icon and 15 there, 0 in the box) and from slot 9 into an empty box slot, confirmed; the two-slot Hunting Gun from the box for slot 8's bottle with slot 9 full: "You cannot carry this item now."; with slot 9 empty it goes in and the bag is organized (two-slot items first, as the game does). Leave Off: Leave on slot 8 does nothing.
 * **Billy in the party** (a mod's `start=tr04:0`): V puts Billy's 8-slot bag in the main window, the box stays, a box herb goes into his bag; Q toggles Rebecca's commands and the box. After closing, a normal exchange: Left from Rebecca's slot 0 wraps to her slot 9 (the box hooks are off with the box closed).
-* **Save and load:** a save (slot 4 in the list) with items in the box and slot 9, restart, Load Game: the box (10 slots) and both bags are back; the file ends with the IBOX block and then the IBAG block ([[Inventory Size#save-data]]).
+* **Save and load:** a save (slot 4 in the list) with items in the box and slot 9, restart, Load Game: the box (10 slots) and both bags are back; the file ends with the IBOX block and then the IBAG block ([Inventory Size#save-data](Inventory-Size.md#save-data)).
 * **6 slots, Leave On:** the window with the Equipped box, as before; Leave on slot 5: "Leave the Green Herb? Yes" drops it; a box herb into the empty slot.
 * **`submenu_port=0`:** log `the box screen patched into the original inventory screen`, 28 patches, bags at 6; an exchange with the box works.
-* Found and fixed on the way: an exchange between slot 8 or 9 and the box asserted in `sItem::trade` (`0x4DDFC0`, three of its bounds checks were past the inventory's scan; [[Inventory Size#code-that-loops-over-the-slots]]), and the division's icon didn't show in an empty slot 8 or 9.
+* Found and fixed on the way: an exchange between slot 8 or 9 and the box asserted in `sItem::trade` (`0x4DDFC0`, three of its bounds checks were past the inventory's scan; [Inventory Size#code-that-loops-over-the-slots](Inventory-Size.md#code-that-loops-over-the-slots)), and the division's icon didn't show in an empty slot 8 or 9.
 
 | Box open, 8 slots | Division from the box into the empty slot 9 | Billy's bag (V), the box stays |
 |---|---|---|
@@ -209,7 +209,7 @@ Jan 28 2025 exe with gbe_fork, branch `inventory-size-poc`, no seed (so the box 
 
 Same build, the box's files built into `dinput8.dll`, no mod:
 
-* Item box = Boxes, 8 slots: all 10 box rooms open and close ([[Item Box Model#in-the-loader-full-size-17-dec-2026]]).
+* Item box = Boxes, 8 slots: all 10 box rooms open and close ([Item Box Model#in-the-loader-full-size-17-dec-2026](Item-Box-Model.md#in-the-loader-full-size-17-dec-2026)).
 * The list (Item box UI on) with 8 slots: the cursor band on the middle line, the first item with two blank lines above; the box's Handgun Ammo divided into the empty slot 9 (its icon and 15 show there during the division); scrolled to the end and slot 9's ammo deposited on the empty line after the last item.
 * Boxes at 6 slots with Billy: the list, V shows Billy's bag.
 * Typewriters, Item box UI off, 6 slots: the box in the partner window, opened from the typewriter's "Open the item box? Yes".

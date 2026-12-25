@@ -162,7 +162,7 @@ Names without an extension are `.cpp` files. What it shows:
 * MT Framework isn't under `Game\`, and none of its paths are left. Its class names are (`MtDTI`, above): the `nDraw::`, `nNetwork::`, `nPhysics::`, `nCollision::`, `nZone::` and `nGUI::` namespaces show it's MT Framework 2.x.
 * The game code uses a `game` namespace: one class name is `game::rPrefetchListPS3::cPrefetchData`, which also shows the code is shared with the PS3 HD version.
 
-The [[Loader Code Layout]] follows this tree.
+The [Loader Code Layout](Loader-Code-Layout.md) follows this tree.
 
 ## File I/O (Jan 28 2025)
 
@@ -223,7 +223,7 @@ Other path templates in the exe: `arc\game\%s` (items, see below), `arc\game\em\
 
 ### MtFile file system hook (Jan 28 2025, #178)
 
-`MtFile` (DTI `0xDD475C`, name `"MtFile"`, vtable `0xCF8680`, size `0x138`) asks a table of 8 `__cdecl` callbacks at **`0xDD4718..0xDD4734`** before it calls `CreateFileA`. The table belongs to **`sDLC`** (a `cSystem`, DTI `0xE32DD8`, vtable `0xD3A71C`, ctor `0xC05D20`, dtor `0xC05DD0` clears the slots, singleton `0xE32DD4`). Nothing creates `sDLC` (only `MtDTI::newInstance` `0xC060B0` could; nothing writes `0xE32DD4`), and nothing else writes the table, so it is null: checked statically and in two memory dumps (main menu, first room of a new game). Don't confuse it with `sDlcManager` (`0xCD2B14`), the real DLC handler. The [[Loader]] fills the table to serve zip mods in place (`overlay.cpp`, `InstallZipFileSystem`). Verified in game.
+`MtFile` (DTI `0xDD475C`, name `"MtFile"`, vtable `0xCF8680`, size `0x138`) asks a table of 8 `__cdecl` callbacks at **`0xDD4718..0xDD4734`** before it calls `CreateFileA`. The table belongs to **`sDLC`** (a `cSystem`, DTI `0xE32DD8`, vtable `0xD3A71C`, ctor `0xC05D20`, dtor `0xC05DD0` clears the slots, singleton `0xE32DD4`). Nothing creates `sDLC` (only `MtDTI::newInstance` `0xC060B0` could; nothing writes `0xE32DD4`), and nothing else writes the table, so it is null: checked statically and in two memory dumps (main menu, first room of a new game). Don't confuse it with `sDlcManager` (`0xCD2B14`), the real DLC handler. The [Loader](Loader.md) fills the table to serve zip mods in place (`overlay.cpp`, `InstallZipFileSystem`). Verified in game.
 
 ```c
 // Jan 28 2025 build. Names are ours. A handle is any value except -1; MtFile keeps it at +0x134 (-1 = not hooked).
@@ -250,7 +250,7 @@ typedef int      (__cdecl *MtFsWaitFn)     (int h);                             
 | `0x67EC2B` (`open`, after a claim) | `83 FD 11 74 09 83 FD 12 0F 85 94 01 00 00` (`cmp ebp,0x11; je; cmp ebp,0x12; jne fail`) | `83 FD 13 0F 83 99 01 00 00 6A 12 5D 90 90` (`cmp ebp,0x13; jae fail; push 0x12; pop ebp; nop; nop`) | `read`, `seek` and `tell` look at the hook only in their mode-`0x12` branch. A claimed mode-`0x11` open would `ReadFile(INVALID_HANDLE_VALUE)`. Mode `0x11` is used by synchronous resource loads (`sResource::loadSync`), movies (`rMovieOnDisk` plays through a COM `IStream` over its own `MtFile`, opened at `0x8A6BE0`), `.sngw` streams (`rSoundSourceOggVorbis`, `0xAAC180`) and DLC `KEY.DAT`. Write modes still fail. Side effects: `isAsync()` is true for those files and each gets the unused 2 KB buffer |
 | `0x67F653` (`seek`, after the callback) | `83 C4 0C` (`add esp,0xC`) | `89 46 10` (`mov [esi+0x10],eax`) | `seek` returns the callback's position but doesn't store it, so `tell` and the next `read`'s clamp use a stale `+0x10`. `rArchive::load` and the movie `IStream` seek. With the patch the seek callback must be `__stdcall` (it pops its own 12 bytes) |
 
-Verified in game: arcs (async loader thread), `.gui`/`.tex` (the item box screen), the intro movie `mt10_us.wmv` and its `SyukyakuDemo.sngw` (mode `0x11`, the movie seeks) all load and play through the hook, stored and inflated ([[Loader]] § Zip mods).
+Verified in game: arcs (async loader thread), `.gui`/`.tex` (the item box screen), the intro movie `mt10_us.wmv` and its `SyukyakuDemo.sngw` (mode `0x11`, the movie seeks) all load and play through the hook, stored and inflated ([Loader](Loader.md) § Zip mods).
 
 **Existence checks never ask the table.** `MtFile::exists` (`0x67E920`, `GetFileAttributesA`) is used by `sResource::exists` (`0x74ED10`, which `sGameResource::createIfExists` `0x604440`/`0x604480` call: the game checks most resources before loading them), `sa\%s\%s` and `sc\%s\%s` shader archives (`0x719160`, `0x75F790`), costumes (`0x54F9C0`) and DLC. `MtFile::FileInfo::find` (`0x67E560`, `FindFirstFileA`/`FindNextFileA`) is used by `cResource::getFileTime` (`0x71C160`), the dev folder scan (`0x74D090`) and DLC scans. A hooked file that isn't also on disk must be reported by `GetFileAttributesA` (and `FindFirstFileA`), or the game treats it as missing.
 
@@ -345,7 +345,7 @@ So for randomisation: edit `arrange\loctbl0M00` inside an overlay copy of `arc\a
 |---------|------|--------|
 | `0xCD57D8` | `.bes2` script opcode table (312 entries) | Tether RE0_NOTES |
 | `0x579010` | Door opcode handler → `sDoorLoad::request` | Tether RE0_NOTES |
-| `0x552300` | `sDoorLoad` update (vtable `0xCD3120` slot 6, `0xCD3138`): the door transition's states 0–5, see [[Door Skip]] | #138 |
+| `0x552300` | `sDoorLoad` update (vtable `0xCD3120` slot 6, `0xCD3138`): the door transition's states 0–5, see [Door Skip](Door-Skip.md) | #138 |
 | `0x610C60` | `changeRoom(room, entry, flags)` | Tether RE0_NOTES |
 | `0x410BB0` | Spawns an actor from the arrange registry (0x5C-byte entries, 1000), filled from `rArrange` `.loc2` | Tether RE0_NOTES, extended |
 | `0x4DFA00` | Builds an item's model/arc paths from its id (see [Stage items and enemy spawns](#stage-items-and-enemy-spawns-jan-28-2025-static-analysis)) | Tether RE0_NOTES, corrected |
@@ -401,20 +401,20 @@ Statically verified in the unpacked Jan 28 2025 Steam `re0hd.exe` (image base `0
 | `0x00DCC018` | `sSaveManager*` | `+0x20 cSaveManager*` (`+0x04 op`, `+0x08 busy`, `+0x0C result`, `+0x10 slot`, `+0x14 arg`, `+0xC8 + n*0x1C850` slot records ×20: `+0x04` savePoint, `0x0C` = clear save; `+0x08` = `sGameState+0x60`), `+0x24 i32` current slot (set by a successful save or load), `+0x28 u8 savePoint`. `getResult = 0x00613C10`, `isBusy = 0x00613C30`, **`requestLoad(slot) = 0x00613C40`** (op 5, `ret 4`, one argument; handler `0x00612E30`), `update = 0x00613C50` (op dispatch `0x006133D0`: 1 `0x00612AD0`, 2 `0x00612C40`, 3/4 `0x00613080`, 5 `0x00612E30`, 6 `0x00612D20`), `applySlot([+0x24]) = 0x00613C90`, `requestSave(slot, 0) = 0x00613CB0` (op 3, `ret 8`), `requestCopySave(dst, 0) = 0x00613CC0` (op 4, `ret 8`: copies slot `[+0x24]` over `dst` and **writes** the file; used by the save screen when `sGameState+0x5C == 1`; it does not load). Slot `0x15` = whole file. |
 | `0x00DCBE9C` | `sGameState*` | `+0x74` start mode: `setMode = 0x00A891F0` (`ret 4`). `aInGameStart` (`0x00405140`) runs 0 new game (`0x004057A0`), 1 load (`0x00405460`), 2 New Game from a clear save (`0x00406430`), 3 Leech Hunter (`0x00406180`). The title sets 1 for Load Game (`0x005ECAFA`) after `0x0059D530(record[+0x08] != 0)`, which restores the `+0x60` flag, then `sArea::changeArea(0x00DCBFE4)`. `+0x5C` = save screen copy mode. |
 
-Options save (Jan 28 2025): `uGUIOptionTop::move` (`0x005C7C30`, states at `0x005C805C`) state 4 shows "Saving" (`0x005A77F0(0x11, 5, …)`) and calls `requestSave(0x15, 0)` at `0x005C7E42`; state 5 shows message `0x11/0x0E` (saved) or `0x11/0x11` (failed) and nothing is rolled back. `data0.bin` is written with `ISteamRemoteStorage012::FileWrite` at `0x008B3AA1`; on failure `0x008B3AAE` sets the result to 9 when `IsCloudEnabledForApp` (`+0x4C`) else 2. Steam's limits for app 339340 (SteamDB UFS): 3,000,000 bytes, 1 file; the vanilla file is 2,337,008 bytes. See [[Options Menu#where-the-game-keeps-its-options-dec-2026-issue-options-not-kept--failed-to-save]].
+Options save (Jan 28 2025): `uGUIOptionTop::move` (`0x005C7C30`, states at `0x005C805C`) state 4 shows "Saving" (`0x005A77F0(0x11, 5, …)`) and calls `requestSave(0x15, 0)` at `0x005C7E42`; state 5 shows message `0x11/0x0E` (saved) or `0x11/0x11` (failed) and nothing is rolled back. `data0.bin` is written with `ISteamRemoteStorage012::FileWrite` at `0x008B3AA1`; on failure `0x008B3AAE` sets the result to 9 when `IsCloudEnabledForApp` (`+0x4C`) else 2. Steam's limits for app 339340 (SteamDB UFS): 3,000,000 bytes, 1 file; the vanilla file is 2,337,008 bytes. See [Options Menu#where-the-game-keeps-its-options-dec-2026-issue-options-not-kept--failed-to-save](Options-Menu.md#where-the-game-keeps-its-options-dec-2026-issue-options-not-kept--failed-to-save).
 
 Save/load screen (Jan 28 2025): dispatch `0x005D2A70`, load page `0x005D3520`, load worker `0x005D18F0` (calls `0x00613C40`), save worker `0x005D1D00` (calls `0x00613CB0`, or `0x00613CC0` when `sGameState+0x5C == 1`), confirm menu `0x005D36F0` (result `+0x3C8`: 3 load, 4 clear-save New Game, 5 Leech Hunter), read by the title in `0x005ECA90`. Until [#127](https://github.com/biorand/re0/pull/127) the bot channel's `LoadSlot` called `0x00613CC0` and mode 2, which is why it started a new game (#95).
 
-See [[Bot Channel]] for pipe protocol and client details, and [[References]] for links.
+See [Bot Channel](Bot-Channel.md) for pipe protocol and client details, and [References](References.md) for links.
 
 ### Pause menu, keyboard and game over (Jan 28 2025, 16 Dec 2026)
 
-See [[Pause Menu]].
+See [Pause Menu](Pause-Menu.md).
 
 | Address | What |
 |---|---|
 | `0xDCBEA8` | `sGamePause*` (vtable `0xCE5DBC`, move `0x601610` at slot `0xCE5DD4`): `+0x20 uGUIPause*`, `+0x24` state (0 closed, 1 open, 2 waits for the Steam overlay to close), `+0x28` pause grace (`0x6016F0` sets, `0x601600` reads), `+0x29` its key is read. `disableGamePause 0x600F10`, `enableGamePause 0x600FF0` (asks `isPossibleGamePause 0x6014D0`), `forceDisableGamePause 0x601130`, `initGamePause 0x601420`, `isGamePause 0x6014B0`, `updateGamePause 0x601700` |
-| `0x601807` | The keyboard's pause key: trigger bit `0x40000` = `VK_MENU` (Alt); the pad's is Start (`sPad +0x1A0` bit 8). Since `t3/enhanced-c1-esc` Alt never reaches the game's keyboard ([[Loader#alt-only-for-altenter-esc-does-what-alt-did-17-dec-2026]]); the loader's Esc opens the menu in play. `0x6017E1`: the Steam overlay opening (`sMain +0x28310`) opens it too |
+| `0x601807` | The keyboard's pause key: trigger bit `0x40000` = `VK_MENU` (Alt); the pad's is Start (`sPad +0x1A0` bit 8). Since `t3/enhanced-c1-esc` Alt never reaches the game's keyboard ([Loader#alt-only-for-altenter-esc-does-what-alt-did-17-dec-2026](Loader.md#alt-only-for-altenter-esc-does-what-alt-did-17-dec-2026)); the loader's Esc opens the menu in play. `0x6017E1`: the Steam overlay opening (`sMain +0x28310`) opens it too |
 | `0xE2E148` | `sKeyboard*` (a `sGameKeyboard`): VK-indexed bit arrays `+0x120` on, `+0x140` old, `+0x160` trigger, `+0x180` release; DIK→VK table at `+0x20` (`updateState 0x807E10`) |
 | Alt (`VK_MENU`, word 0 bit `0x40000`) | **Every reader of the keyboard's Alt** (a scan of the unpacked exe for `sKeyboard +0x120…+0x1C0` with that bit, and for `+0x134` bits `0x30`, `VK_LMENU`/`VK_RMENU`; 17 Dec 2026): the pause key `0x601807` (trigger); `uGUIPause::phasePauseMenu` `0x5CCC8F` (trigger: Cancel, besides `getPadTrigger`'s Esc); the movie and cutscene skips, trigger `0x8050000` = Esc \| Alt \| Shift: `uEventDemoScheduler::execute` `0x54B4E4`, `cEventCmd::evCmd_wait_movie` `0x576452`, `cEventMoviePlayer::execute` `0x5FAC47`/`0x5FAC93`; "is the keyboard in use" (bound keys plus Esc \| Alt \| Shift \| Enter `0x8052000`, the arrows, the mouse buttons; functions `0x5FE630` on and `0x5FF4E0` trigger in the table at `0xCE54C0`, after the default bindings; also `0x6013D6`); **the game's own Alt+Enter** in the frame loop, `0x755DB2`: `test byte [kb+0x134], 0x30` with Enter's trigger → `0x724840(!fullscreen, &resolution, 0)`. No accessor is called with an Alt VK constant; the keyboard device has no buffer (no `DIPROP_BUFFERSIZE`); `GetAsyncKeyState` reads only the mouse buttons. The key config can name `KB_MENU`/`KB_LMENU`/`KB_RMENU`, but no default binding uses Alt |
 | `0xCDFE68` | `uGUIPause` vtable: move `0x5CC820` (slot `+0x20`), `isEndGUI 0x5CC810` (`+0xD8`), `onLoadEnd 0x5CC8F0` (`+0xDC`); `end 0x5CC7D0`, `getResult 0x5CC800`, start `0x5CCF80`, states 1 `0x5CCB40`, 3 `0x5CCC60`, 4 `0x5CCA30`, 5 `0x5CC9B0`; fields `+0x260` state, `+0x268` cursor, `+0x26C` result, `+0x278`…`+0x294` rows, arrow, help, texts, areas |
@@ -439,7 +439,7 @@ See [[Pause Menu]].
 
 ### The switch-character button held (Jan 28 2025, 16 Dec 2026)
 
-Used by co-op's hold to swap ([[Co-op#swap-and-spectating-label-16-dec-2026]]). The `cPlayerPad` slots (`+0x4C` change character: `0x5FF9D0` for the keyboard, `0x5FDE50` for the pad) only answer "pressed this frame"; the held state is read from the data they read.
+Used by co-op's hold to swap ([Co-op#swap-and-spectating-label-16-dec-2026](Co-op.md#swap-and-spectating-label-16-dec-2026)). The `cPlayerPad` slots (`+0x4C` change character: `0x5FF9D0` for the keyboard, `0x5FDE50` for the pad) only answer "pressed this frame"; the held state is read from the data they read.
 
 | Address | What |
 |---|---|
@@ -455,7 +455,7 @@ Used by co-op's hold to swap ([[Co-op#swap-and-spectating-label-16-dec-2026]]). 
 |---|---|
 | `0x007559E0` | `sApp::run` (from `WinMain` `0x00401F32`): the message loop (`PeekMessage`, `SteamAPI_RunCallbacks` `0x00755A51`, `0x00757420`) until `WM_QUIT`; then writes `config.ini` (`0x00756A40` at `0x00755A6C`) and later `SteamAPI_Shutdown` (`0x00755B05`) |
 | `0x00755D40` | The game thread (created at `0x00756356`): `sApp::loadItem(0xFFFF)` (`0x00756850`), writes `config.ini` once (`0x00756A40` at `0x00755D76`), then the frame loop; with `sApp+0x20 == 0 && +0x2551 == 0` it only sleeps (`0x00755DA3`) |
-| `0x00756A40` | Writes every `sApp` item to `config.ini` by section (table `0x00D1DEE8`: `{char* name, u32 mask}` ×8: GAME 1, GRAPHICS 2, DISPLAY 8, ETC 0x10, DEVELOP 0x20, SOUNDS 4, CPU 0x40, JOYPAD 0x80). `sApp::saveItem` (our name; `ret`, no arguments): `__thiscall(sApp*)`. Items `sApp +0x144` (`Item*[256]`), count `+0x544`; `sApp::Item` (vtable `0x00D1E198`): `+0x04` u16 sections, `+0x06` u8 type (1 enum, 2 flags, 3 real `%f`, 4 int `%d`, 5 bool `ON`/`OFF`), `+0x08` `MtProperty`, `+0x40` enum names `{char*, u32}`. After `WM_QUIT` the main thread calls it **without waiting for the game thread**, then deletes the items (`0x00755A87`). The loader writes with it when the Options close ([[Options Menu#configini-written-when-the-options-close-loader-16-dec-2026]]) |
+| `0x00756A40` | Writes every `sApp` item to `config.ini` by section (table `0x00D1DEE8`: `{char* name, u32 mask}` ×8: GAME 1, GRAPHICS 2, DISPLAY 8, ETC 0x10, DEVELOP 0x20, SOUNDS 4, CPU 0x40, JOYPAD 0x80). `sApp::saveItem` (our name; `ret`, no arguments): `__thiscall(sApp*)`. Items `sApp +0x144` (`Item*[256]`), count `+0x544`; `sApp::Item` (vtable `0x00D1E198`): `+0x04` u16 sections, `+0x06` u8 type (1 enum, 2 flags, 3 real `%f`, 4 int `%d`, 5 bool `ON`/`OFF`), `+0x08` `MtProperty`, `+0x40` enum names `{char*, u32}`. After `WM_QUIT` the main thread calls it **without waiting for the game thread**, then deletes the items (`0x00755A87`). The loader writes with it when the Options close ([Options Menu#configini-written-when-the-options-close-loader-16-dec-2026](Options-Menu.md#configini-written-when-the-options-close-loader-16-dec-2026)) |
 | `0x00DC1FA0` | The `config.ini` `MtRegistry` (path at `+4` = `0x00DC1FA4`, `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini`): `getString` `0x00681F40`, read with fallback `0x00681D00` (`GetPrivateProfileStringA` IAT `0x00CB11D4`), `setString` `0x006821B0` / `0x00682210` (`WritePrivateProfileStringA` IAT `0x00CB11D8`), skipping the keys listed at `+0x10C` |
 | `0x00759460` | `sMain::exit`: `SendMessageA(hwnd, WM_DESTROY)` (Quit Game): a clean exit |
 | `0x006FBD60` / `0x006FD2C0` / `0x006FD420` | `MtProperty` value getters `saveItem` uses (our names `getBool`, `getF64` (x87), `getS32`) |
@@ -463,14 +463,14 @@ Used by co-op's hold to swap ([[Co-op#swap-and-spectating-label-16-dec-2026]]). 
 | `0x005CB240` | `uOptionManager::isChangedSaveData`: `sPad +0xBB8`, the 21 keyboard bindings (`0x006005C0(i)`), the Video page's 8 values (`0x005C6E90`), `sGameConfig` (`0x005451A0`): true saves `data0.bin` when the list closes |
 | `0x0067CD00` | `sGameMain::move` (vtable `0x00CF8278 + 0x18`, called by the game thread at `0x00755E07`): first `call sMain::move` (`0x00759C70`) at `0x0067CD09` |
 | `0x00755F96` | `CreateMutexA("sGameMain")`; with `ERROR_ALREADY_EXISTS` it finds the other window (`FindWindowW`), `ShowWindow(SW_RESTORE)` and quits: a second instance without the co-op hooks restores the first one's window |
-| `0x007E5F50` | `sSound::NativeSystemXAudio2` engine start: XAudio2 **2.7** through `CoCreateInstance` (IAT `0x00CB1424`), mastering voice on device 0. See [[Audio]] |
+| `0x007E5F50` | `sSound::NativeSystemXAudio2` engine start: XAudio2 **2.7** through `CoCreateInstance` (IAT `0x00CB1424`), mastering voice on device 0. See [Audio](Audio.md) |
 | `0x007E5D80` | Its submix voices (reverb, stages 1 and 2) |
 
 Test PCs: with the display off (no vblank) `VSYNC=ON` held a windowed, unfocused game at about 8 frames per second, and movies decode at about 6; `VSYNC=OFF` in `config.ini` gave 60 again (put the file back afterwards). Suspending the game's threads to sample them can deadlock the render handshake (`sRender` events `+0xD0` / `+0xD4`, `0x00723060` and `0x007202EA`): don't.
 
 ### Window, device and full screen (Jan 28 2025, static, 17 Dec 2026)
 
-Found for the [[Loader#full-screen-and-alt-1617-dec-2026]] (borderless full screen, Alt+Enter). Static analysis of the unpacked exe; the loader's hooks on them were checked in game.
+Found for the [Loader#full-screen-and-alt-1617-dec-2026](Loader.md#full-screen-and-alt-1617-dec-2026) (borderless full screen, Alt+Enter). Static analysis of the unpacked exe; the loader's hooks on them were checked in game.
 
 | Address | What |
 |---|---|
@@ -488,7 +488,7 @@ Found for the [[Loader#full-screen-and-alt-1617-dec-2026]] (borderless full scre
 | `sMain` (`*0xE2D904`) `+0x28310` | **The Steam overlay is open**: set by the `GameOverlayActivated_t` callback (`SteamAPI_RegisterCallback(…, 331)` at `0x67AF68`, handler `0x67BD50`). `sGamePause` opens the pause menu when it is set (`0x6017E1`) and its state 2 waits for it to clear; the title (`0x5ED490`) holds too. Not the window's focus (that is `sApp +0x2551`) |
 ## Co-op addresses by loader class (Jan 28 2025)
 
-Since 15 Dec 2026 (branch `t3/coop-layout`) the co-op code reaches the exe through these `game/` and `mt/` classes (`src/loader/src/`), not raw addresses. The field offsets are in each header's `///< +0x...` comments; the rules are on [[Loader Code Layout]]. The hook sites, vtable slots and patch bytes are still in `enhanced/coop/` (see [[Loader Code Layout#co-op-notes]]).
+Since 15 Dec 2026 (branch `t3/coop-layout`) the co-op code reaches the exe through these `game/` and `mt/` classes (`src/loader/src/`), not raw addresses. The field offsets are in each header's `///< +0x...` comments; the rules are on [Loader Code Layout](Loader-Code-Layout.md). The hook sites, vtable slots and patch bytes are still in `enhanced/coop/` (see [Loader Code Layout#co-op-notes](Loader-Code-Layout.md#co-op-notes)).
 
 | Header | `@address` tags |
 |---|---|
@@ -537,7 +537,7 @@ Since 15 Dec 2026 (branch `t3/coop-layout`) the co-op code reaches the exe throu
 
 ## Co-op research addresses (Jan 28 2025 static analysis)
 
-Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, tables and what is inferred: [[Co-op]].
+Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, tables and what is inferred: [Co-op](Co-op.md).
 
 | Address / Offset | What |
 |---|---|
@@ -558,7 +558,7 @@ Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, ta
 | `0x521AC0`, `0x521B00` | `uCharaBase` motion setters *(inferred)* |
 | `0x571890`, `0x56E180`, `0x5714C0`, `0x56F180` | Opcodes `Demo_Start`, `PlayMovie`, `EventExec`, `GameOver` |
 | `0xCE5100` / `0xD1E7B8` | `sGameNetwork` / `sNetwork` vtables (MT network layer, no P2P transport in this exe) |
-| `0xCCFDB4` / `0xCCF644` | Rebecca / Billy vtable slot `+0xA4` (per-type update `0x513190` / `0x51B680`), reached from `jmp [eax+0xA4]` at `0x526D4E`; the puppet hook site ([[Co-op#puppeting-the-player-static]]) |
+| `0xCCFDB4` / `0xCCF644` | Rebecca / Billy vtable slot `+0xA4` (per-type update `0x513190` / `0x51B680`), reached from `jmp [eax+0xA4]` at `0x526D4E`; the puppet hook site ([Co-op#puppeting-the-player-static](Co-op.md#puppeting-the-player-static)) |
 | `0x513190` | `uPlayerBase::update`: think `+0x14` at `0x513541`, `+0x18` at `0x51356D`, then move, collision `0x526DB0`, think `+0x40`; early-out path (motion and model only) when game-state flags bit 1 is set |
 | `0x509730` | `uPlayerBase::setMotion(u32 motion, u32 flags, float interp, float startFrame)`, `ret 0x10`; bank search `0x509CD0` over `+0xEF4[16]`; `0x500 \| n` forces bank 5 |
 | `0x521AC0` / `0x521B00` | Play packed motion on layer 0 `(packed, flags, interp, start)` `ret 0x10` / on layer n `(layer, packed, flags, interp, start)` `ret 0x14`; both `this += 0xFF8` → `0x4144D0` → model vtable `+0x6C` → `uModel::setMotion` `0x73EC00` |
@@ -581,13 +581,13 @@ Static only, from [#139](https://github.com/biorand/re0/issues/139). Details, ta
 | `0x517340` | `setGrabPhase` (`+0x69CC`), called by enemy code during grabs; attacker `+0x68FC` (`0x5176F0`) |
 | `0x4F82C7` / `0x4FD010` | `think->die()` thunk (damage subs 17..19) / instant kill (life 0, state 3 sub 4) |
 | `0x5ADCA0` | `startGameOver(uUnit*, reason)` `ret 8`, `this = *0xDCE11C` → phase `0xE` |
-| `0x4F4E80` | `cPlayerSubThink::getSubThinkParam`: with no target given it takes the unit's (`0x50E400`, unit `+0x68FC`, the last attacker; `0x512570` onHit stores it, null too) and asserts `target != nullptr` (`cPlayerSubThink.cpp:1867`, line `0x74B`). Read unchecked by the escape (routine 4, `0x4EEB50`) and fight (routine 5, `0x4EF350`) of the 21-routine SubThinkTable at `0xD89988` (think `+0xD0` routine, `+0xD4` step, `+0xFC` counter) ([[Co-op#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust]]) |
+| `0x4F4E80` | `cPlayerSubThink::getSubThinkParam`: with no target given it takes the unit's (`0x50E400`, unit `+0x68FC`, the last attacker; `0x512570` onHit stores it, null too) and asserts `target != nullptr` (`cPlayerSubThink.cpp:1867`, line `0x74B`). Read unchecked by the escape (routine 4, `0x4EEB50`) and fight (routine 5, `0x4EF350`) of the 21-routine SubThinkTable at `0xD89988` (think `+0xD0` routine, `+0xD4` step, `+0xFC` counter) ([Co-op#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust](Co-op.md#robustness-two-game-asserts-the-resync-leftovers-a-resync-audit-branch-t3coop-robust)) |
 | `0x4FADD0` | `cPlayerThink` owner check: asserts `(mOwner) && (mOwner->getThink()==this)` (`cPlayerThink.cpp:1022`); a second Billy (pl0f T4's respawn without `SubDelete`) trips it |
 | `0x4ECC30` / `0x4ECCF0` | `sPlayer::playerChange(mode)` (1 Rebecca, 2 Billy; swaps the units' thinks through `0x5177E0`, no repositioning) / `resetAfterChg` (each unit's vtable `+0x104`: Billy `0x51B940`, Rebecca `0x516400`, the think's `+0x2C`) |
 
 ### Co-op shared state, enemies and story (Jan 28 2025 static analysis)
 
-Static only (#139 M2, M5, M6). Details: [[Co-op#shared-state-static]], [[Co-op#enemies-static]], [[Co-op#story-hooks-static]].
+Static only (#139 M2, M5, M6). Details: [Co-op#shared-state-static](Co-op.md#shared-state-static), [Co-op#enemies-static](Co-op.md#enemies-static), [Co-op#story-hooks-static](Co-op.md#story-hooks-static).
 
 | Address / Offset | What |
 |---|---|
@@ -627,7 +627,7 @@ Static only (#139 M2, M5, M6). Details: [[Co-op#shared-state-static]], [[Co-op#e
 
 ### Co-op, checked in game (Jan 28 2025)
 
-Used by the co-op loader spike (`src/loader/src/enhanced/coop/coop.cpp`). Results: [[Co-op#in-game-results-jan-28-2025]].
+Used by the co-op loader spike (`src/loader/src/enhanced/coop/coop.cpp`). Results: [Co-op#in-game-results-jan-28-2025](Co-op.md#in-game-results-jan-28-2025).
 
 | Address / Offset | What |
 |---|---|
@@ -638,7 +638,7 @@ Used by the co-op loader spike (`src/loader/src/enhanced/coop/coop.cpp`). Result
 | `0x526490` | `uCharaBase::getScene` (`__thiscall`, returns unit `+0xFF4`) |
 | `0x610E00` | `sRoomControl::requestPhase(phase)` `__thiscall` `ret 4`. `push 9` (Change) callers: `0x4FED48`, `0x50395E`, `0x57FCA8`, `0x5696F7` (`CharChange`), `0x56977C`; the V key uses `0x60A340(9)` at `0x6093DA` instead |
 | `0x4ECDF0` | `setTeamMode` call sites: `0x512BFB`, `0x569EAB`, `0x569F2B`, `0x5737DA`, `0x59D084`, `0x5E1BB3` (inventory Team button, seen in game), `0x5E9255`, `0x60FCCB`, `0x61E43B` |
-| `0x60935F`, `0x609527`, `0x5E6000` | Zap patches checked in game: V does nothing, E does nothing (see [[Co-op]]) |
+| `0x60935F`, `0x609527`, `0x5E6000` | Zap patches checked in game: V does nothing, E does nothing (see [Co-op](Co-op.md)) |
 | `0xCC99CC` → `0x4F7E30` | `cPlayerSubThink` vtable (`0xCC99B8`) slot `+0x14`, the partner AI think, `__thiscall(think, unit)` `ret 4`. Called from `0x513190`. Skipping it leaves the partner inert, still drawn and animated |
 | `0x521AC0` | Play packed motion on layer 0 `__thiscall(unit, packed, flags, float interp, float start)` `ret 0x10`. In game, Rebecca's packed ids played on Billy give the same action |
 | unit `+0x4A4` / `+0x4EC` | Layer 0 packed motion (u16) / frame (float), read every frame for the state log |
@@ -651,7 +651,7 @@ Used by the co-op loader spike (`src/loader/src/enhanced/coop/coop.cpp`). Result
 
 ### Co-op M1, checked in game (Jan 28 2025)
 
-Used by the networked puppet (`src/loader/src/enhanced/coop/coop.cpp`, `partner=network`). Results: [[Co-op#m1-networked-puppets]].
+Used by the networked puppet (`src/loader/src/enhanced/coop/coop.cpp`, `partner=network`). Results: [Co-op#m1-networked-puppets](Co-op.md#m1-networked-puppets).
 
 | Address / Offset | What |
 |---|---|
@@ -667,7 +667,7 @@ Used by the networked puppet (`src/loader/src/enhanced/coop/coop.cpp`, `partner=
 
 ### Co-op M2, checked in game (Jan 28 2025)
 
-Used by the shared-state glue (`src/loader/src/enhanced/coop/sync_glue.cpp`). Results: [[Co-op#m2-shared-state]].
+Used by the shared-state glue (`src/loader/src/enhanced/coop/sync_glue.cpp`). Results: [Co-op#m2-shared-state](Co-op.md#m2-shared-state).
 
 | Address / Offset | What |
 |---|---|
@@ -694,12 +694,12 @@ Used by the shared-state glue (`src/loader/src/enhanced/coop/sync_glue.cpp`). Re
 
 ### Co-op M5, checked in game (Jan 28 2025)
 
-Used by the enemy glue (`src/loader/src/enhanced/coop/enemy_glue.cpp`). Results: [[Co-op#m5-enemies]].
+Used by the enemy glue (`src/loader/src/enhanced/coop/enemy_glue.cpp`). Results: [Co-op#m5-enemies](Co-op.md#m5-enemies).
 
 | Address / Offset | What |
 |---|---|
 | `0x4A01CD`, `0x4449A9`, `0x4CCC28`, `0x4BFFAD`, `0x4A01D5` | The five AI routine thunks (routines 0..4), 8 bytes each: `8B 01 FF A0 <0x104 + r*4>` (`mov eax,[ecx]; jmp [eax+disp]`). Routines take no stack argument (`ecx` = unit; the zombie update `0x420F70` calls `table[+0x67A4]()`). Patched with a `jmp` to a trampoline: skipping the routine leaves every other step of the update running |
-| enemy vtable `+0x8C` | Damage entry `u32 __thiscall(unit, attacker, vec4* hitPos, HitInfo*)` `ret 0xC`, hooked in 35 class vtables (zombie `0x4200C0` in `0xCBDCD8`, `0xCC4F28..0xCC5970`, `0xCC5DD8..0xCC6530` step `0x178`; the others per [[Enemy IDs]]). `HitInfo +0x14` (skip) set → nothing happens |
+| enemy vtable `+0x8C` | Damage entry `u32 __thiscall(unit, attacker, vec4* hitPos, HitInfo*)` `ret 0xC`, hooked in 35 class vtables (zombie `0x4200C0` in `0xCBDCD8`, `0xCC4F28..0xCC5970`, `0xCC5DD8..0xCC6530` step `0x178`; the others per [Enemy IDs](Enemy-IDs.md)). `HitInfo +0x14` (skip) set → nothing happens |
 | enemy vtable `+0xFC` | `setAction(routine, sub, step, arg)` `ret 0x10`: step 0 re-inits the sub; used for a takeover |
 | `0x512570` | `uPlayerBase::damage(attacker, vec4* hitPos, group, index, extra)` `ret 0x14`, returns a bool in `al` (the upper bytes of `eax` are garbage). The zombie bite: `group 0, index 0`; Marcus: `group 21, index 1/3`. A grab only proceeds when it returns true |
 | `0x4FB2A0` | `changeState(think, state, sub, step)` `__thiscall` `ret 0xC`: leaves the old state (`0x4FA7F0`), enters the new (`0x4FA5B0`), writes think `+0x08/+0x0C/+0x10`. Used to fire/reload on the puppet `(1, 5|6, 0)` and to put its think state back after a forwarded hit |
@@ -714,7 +714,7 @@ Used by the enemy glue (`src/loader/src/enhanced/coop/enemy_glue.cpp`). Results:
 
 ### Co-op M6, checked in game (Jan 28 2025)
 
-Used by the story glue (`src/loader/src/enhanced/coop/story_glue.cpp`). Results: [[Co-op#m6-story]].
+Used by the story glue (`src/loader/src/enhanced/coop/story_glue.cpp`). Results: [Co-op#m6-story](Co-op.md#m6-story).
 
 | Address / Offset | What |
 |---|---|
@@ -735,7 +735,7 @@ Used by the story glue (`src/loader/src/enhanced/coop/story_glue.cpp`). Results:
 
 ### Co-op M6b, checked in game (Jan 28 2025)
 
-Results: [[Co-op#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip]].
+Results: [Co-op#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip](Co-op.md#m6b-desync-after-the-join-direct-playback-splits-trades-pad-skip).
 
 | Address / Offset | What |
 |---|---|
@@ -749,7 +749,7 @@ Results: [[Co-op#m6b-desync-after-the-join-direct-playback-splits-trades-pad-ski
 
 ### Puppet weapons, collision and enemy puppets (static)
 
-Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-static]].
+Static only. Details: [Co-op#puppet-weapons-static](Co-op.md#puppet-weapons-static), [Co-op#enemy-puppets-static](Co-op.md#enemy-puppets-static).
 
 | Address / Offset | What |
 |---|---|
@@ -803,13 +803,13 @@ Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-sta
 | `0x51FED0` | Live unit with an arrange slot, or 0 |
 | `0x5295C0` | `setArrangeSlot` (`+0xFF0`) |
 | `0x4A6E80`, `0x4A7110` | Marcus: create a `0x45` piece / a `0x41` leech |
-| `0x4B0C40` | Marcus (`0x43`, leech form) update: creates missing `0x45` pieces, routine, advances its own and the body child's (`+0x6B0C`, type `0x44`) motion, `0x4AED90`, `0x4AE760` ([[Co-op#m6d-plain-user-run-spectator-esc-leech-puppet]]) |
+| `0x4B0C40` | Marcus (`0x43`, leech form) update: creates missing `0x45` pieces, routine, advances its own and the body child's (`+0x6B0C`, type `0x44`) motion, `0x4AED90`, `0x4AE760` ([Co-op#m6d-plain-user-run-spectator-esc-leech-puppet](Co-op.md#m6d-plain-user-run-spectator-esc-leech-puppet)) |
 | `0x4AED90` → `0x4A8CC0` | Marcus physics, then the leech pieces: one state machine per piece (`+0x6F90 + i*4`, 18 × u32), flags `+0x6AB8 + i*4`, matrices `+0x6B10 + i*0x40`. The states 5/6/7 are set by routine code (`0x4AA318`, `0x4AB820`, `0x4ABCD1`, `0x4ABD57`) |
 | `0x4AE760` | Marcus visibility: hide reason 1 from `attrA` `0x8`/`0x2000`/`0x1000`, the body child's mesh bits from `attrA`, and each shown piece's rotation and position from its matrix |
-| `0x73EED0` | `setMotionBank` `__thiscall(unit, rMotionList*, bank)`, `ret 8`: releases the old `+0xEF4[bank]` (`0x71C1E0`), takes a reference to the new one (`0x71BE40`), and marks the layers that use that bank. The leech-form Marcus's body has bank 0 on the owner and none on a puppet's PC ([[Co-op#m6e-leech-form-marcus-pieces-not-visible-yet]]) |
+| `0x73EED0` | `setMotionBank` `__thiscall(unit, rMotionList*, bank)`, `ret 8`: releases the old `+0xEF4[bank]` (`0x71C1E0`), takes a reference to the new one (`0x71BE40`), and marks the layers that use that bank. The leech-form Marcus's body has bank 0 on the owner and none on a puppet's PC ([Co-op#m6e-leech-form-marcus-pieces-not-visible-yet](Co-op.md#m6e-leech-form-marcus-pieces-not-visible-yet)) |
 | `0x653560` → `0x73E650`, `0x73EC00` | Unit setMotion (vtable `+0x6C`, reached by `0x521AC0` → `0x4144D0` through `unit+0xFF8`): on layer 0 it refuses a motion whose bank `+0xEF4[(m >> 8) & 0xF]` is null (`0x73E650`). `0x73EC00` sets the layer at `+0x4A0 + layer*0x140` and refuses (motion `0xFFFF`) when the unit has no model (`+0xF0`) |
 | `0x4CC280` / `0x4CC370` | Enemy `setMotion(packed, flags, interp, start)` (motion speed 1 or 0, then `0x521AC0`); `0x4CC370` is a variant with the same arguments *(inferred)*. Marcus calls both on the body child `+0x6B0C` too |
-| `0x51F570` | `sGameChara::bindResource(chara, 0, key*)` (`this` = `*0xDCC0D0`), from `create` `0x51FA40`: the map entry's resource (`+0x5C0`, key `(type, id)` → node `+0x18`), else the first dependency (`+0x5C8`..`+0x5CC`) whose vtable `+0x18` type and `+0x1AE0` id match the unit's type and `+0xFE8` id → unit vtable `+0xB0(res)`. Then `0x645790(type)` / `0x647E60` for enemy types ([[Co-op#m7-leech-form-marcus-visible-game-over-split-4]]) |
+| `0x51F570` | `sGameChara::bindResource(chara, 0, key*)` (`this` = `*0xDCC0D0`), from `create` `0x51FA40`: the map entry's resource (`+0x5C0`, key `(type, id)` → node `+0x18`), else the first dependency (`+0x5C8`..`+0x5CC`) whose vtable `+0x18` type and `+0x1AE0` id match the unit's type and `+0xFE8` id → unit vtable `+0xB0(res)`. Then `0x645790(type)` / `0x647E60` for enemy types ([Co-op#m7-leech-form-marcus-visible-game-over-split-4](Co-op.md#m7-leech-form-marcus-visible-game-over-split-4)) |
 | `0x5203D0` | `sGameChara::requestSet(type, id, arg)` `ret 0xC`: creates the resource (DTI `0x81000000 \| type`, `+0x14(id, arg)`), and on its first creation each dependency (`res +0x1AD4` begin/end, `(type, id)` pairs) through `0x5206B0`, which pushes it into the dependency vector (`0x520510`) |
 | `0x520850` / `0x51F7F0` | Release one resource set `(type, id)` and the dependencies no other set holds / release the sets the room's arrange doesn't need (from `sSceneInfo::transition`) |
 | `0x5291A0` | Unit vtable `+0xB0` `applyResource(res)` (Marcus's body `0x44` and pieces `0x45`): model `res+0x630` → vtable `+0x54` (`0x739260`, `setModel`), motion lists `res+0xC60 + i*0x108` (6) → `0x73EED0`, `res+0x1290` → `+0x6790`; each only when loaded (`+0x50` bit 0). Called once at creation: a chara made before its resource is loaded keeps `+0xF0` null |
@@ -827,7 +827,7 @@ Static only. Details: [[Co-op#puppet-weapons-static]], [[Co-op#enemy-puppets-sta
 
 ### Co-op trigger audit: EventProc and scene display (static)
 
-Static only. Decisions: [[Co-op#unsure-triggers-decoded-static]].
+Static only. Decisions: [Co-op#unsure-triggers-decoded-static](Co-op.md#unsure-triggers-decoded-static).
 
 | Address / Offset | What |
 |---|---|
@@ -851,7 +851,7 @@ Static only. Decisions: [[Co-op#unsure-triggers-decoded-static]].
 
 ### Co-op M8, checked in game (Jan 28 2025)
 
-Countdown timer, room phases and the script ops of [[Co-op#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8]].
+Countdown timer, room phases and the script ops of [Co-op#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8](Co-op.md#m8-shared-countdown-timer-split-4s-skipped-ops-either-character-zones-split-8).
 
 | Address / Offset | What |
 |---|---|
@@ -871,7 +871,7 @@ Countdown timer, room phases and the script ops of [[Co-op#m8-shared-countdown-t
 
 ### Co-op M9, checked in game (Jan 28 2025)
 
-Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-11-timer-edge-cases-saving]].
+Splits 5–7 and 11, the timer in menus and saving: [Co-op#m9-splits-5-6-7-and-11-timer-edge-cases-saving](Co-op.md#m9-splits-5-6-7-and-11-timer-edge-cases-saving).
 
 | Address / Offset | What |
 |---|---|
@@ -975,7 +975,7 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 | `0x5731A0` | Op `0xF6 PlayerDamage(U4 subject, F4, S4)` |
 | `0x56B6E0` | Op `0x99 PlayerClimb(U4 subject, S4, F4)` (tr11 T3 after Movie 10: `PlayerClimb 0x20000, 8, 90`) |
 | `0x57A9D0` | Op `0x51 save_point` |
-| `0x601610` | `sGamePause` update: pause mode 3 (bit 3 of the mask at `[0xE2D434]+0x33D8D0`) follows game-state flags (`0xA885B0`) bit 15 (0x8000). Mode 3 is the system-error freeze (every move line but 30), not the pause menu, which is mode 6 (static analysis: [Co-op Steam Invites](Co-op-Steam-Invites#2-freezing-the-game)) |
+| `0x601610` | `sGamePause` update: pause mode 3 (bit 3 of the mask at `[0xE2D434]+0x33D8D0`) follows game-state flags (`0xA885B0`) bit 15 (0x8000). Mode 3 is the system-error freeze (every move line but 30), not the pause menu, which is mode 6 (static analysis: [Co-op Steam Invites](Co-op-Steam-Invites.md#2-freezing-the-game)) |
 | `0x4021E0` | State machine on `+0x2C`, called from `0x402585`: case 1 sets flags bit 0x8000, `0x661090`, `0x5A77F0(0xC, 3, 3, 0, 10, 1)`; case 2 waits for `0x5A74D0`; case 3 clears 0x8000, `0x5A9FB0` (fade), `sArea` vtable `+0x28` |
 | `0x57F61F` | Crash in `EventProc 13` (both games) when tr0f T6 ran with flag 98 set by hand before Demo 2 (tr08 T11, flag 85) |
 | `0x618C94` | `array.h:50` assert (stack `0x61DB59` `0x53F900` `0x60859B`) on the guest at the end of Demo 26. M15 blamed the warp (T6 starting before the guest followed); the real cause is the guest's unparked Billy outside every camera zone, see [Co-op demo 26 crash](#co-op-demo-26-crash-guest-tr0f-join-checked-in-game-jan-28-2025) |
@@ -1003,7 +1003,7 @@ Splits 5–7 and 11, the timer in menus and saving: [[Co-op#m9-splits-5-6-7-and-
 
 ### Co-op #176 (Steam invites), checked in game (Jan 28 2025)
 
-Details: [Co-op Steam Invites](Co-op-Steam-Invites#implementation-176).
+Details: [Co-op Steam Invites](Co-op-Steam-Invites.md#implementation-176).
 
 | Address | What |
 |---|---|
@@ -1022,7 +1022,7 @@ Details: [Co-op Steam Invites](Co-op-Steam-Invites#implementation-176).
 
 ### Co-op #176 M19 (closing, the session's end, Load Game in step, the start caption), checked in game (Jan 28 2025)
 
-Details: [Co-op Steam Invites, M19](Co-op-Steam-Invites#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption).
+Details: [Co-op Steam Invites, M19](Co-op-Steam-Invites.md#m19-closing-the-game-the-sessions-end-load-game-in-step-the-start-caption).
 
 | Address | What |
 |---|---|
@@ -1039,7 +1039,7 @@ Details: [Co-op Steam Invites, M19](Co-op-Steam-Invites#m19-closing-the-game-the
 
 ### Co-op Demo 26 crash (guest, tr0f join), checked in game (Jan 28 2025)
 
-The guest asserted at `tsl/array.h:50` from `0x618C94` at the end of Demo 26 (tr0f T6, Billy's join), after a skip and at the demo's natural end alike. Details: [Co-op, Demo 26 crash](Co-op#demo-26-crash-on-the-guest-tr0f-join).
+The guest asserted at `tsl/array.h:50` from `0x618C94` at the end of Demo 26 (tr0f T6, Billy's join), after a skip and at the demo's natural end alike. Details: [Co-op, Demo 26 crash](Co-op.md#demo-26-crash-on-the-guest-tr0f-join).
 
 | Address / Offset | What |
 |---|---|

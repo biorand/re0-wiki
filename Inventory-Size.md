@@ -1,6 +1,6 @@
 **Prototype.** Bags of 8 slots per character instead of 6, from Options → Enhanced → **Inventory size** (6 / 8, `InventorySize=` in `[ENHANCED]` of `config.ini`, applied when the game starts). Code: `src/loader/src/enhanced/inventory.cpp`, `inventory_logic.h` (tested in `src/loader/test/inventory_test.cpp`). Addresses are for the Jan 28 2025 build.
 
-The bag is really bigger: picking up, adding, stacking, reloading, finding an item, organizing and the save all see every slot, for Rebecca and Billy. Both bag windows (the controlled character's and the partner's) show **four rows**, the fourth where the Equipped box was (now hidden; an "E" marks the equipped slot), and the cursors, combine, exchange and the amount division reach all of them. The size belongs to the game: the setting is for new games, a save keeps its own (6 for a save without our block), and the debug menu can switch it. The screen runs as a C++ port of its main function ([[#the-inventory-screen]]). A 10-slot version (five rows at 0.8 scale, slots 12 and 13 too) was tried and dropped (17 Dec 2026): 8 fit without shrinking anything.
+The bag is really bigger: picking up, adding, stacking, reloading, finding an item, organizing and the save all see every slot, for Rebecca and Billy. Both bag windows (the controlled character's and the partner's) show **four rows**, the fourth where the Equipped box was (now hidden; an "E" marks the equipped slot), and the cursors, combine, exchange and the amount division reach all of them. The size belongs to the game: the setting is for new games, a save keeps its own (6 for a save without our block), and the debug menu can switch it. The screen runs as a C++ port of its main function ([The inventory screen](#the-inventory-screen)). A 10-slot version (five rows at 0.8 scale, slots 12 and 13 too) was tried and dropped (17 Dec 2026): 8 fit without shrinking anything.
 
 | Rebecca's 8 slots | Billy in control, Rebecca's bag in the partner's window | Combined across rows (slots 9 and 2) |
 |---|---|---|
@@ -8,7 +8,7 @@ The bag is really bigger: picking up, adding, stacking, reloading, finding an it
 
 ## The bag in memory
 
-`sItem` (`*0xDCBF44`, allocated with 0xA4 bytes at `0x59D842` `push 0xA4`, constructor `0x4DC600`) holds both bags back to back: Rebecca's at `+0x20`, Billy's at `+0x60`, 0x40 bytes each ([[Item IDs]] § Inventory layout), then two flags at `+0xA0`/`+0xA1`. They can't grow where they are.
+`sItem` (`*0xDCBF44`, allocated with 0xA4 bytes at `0x59D842` `push 0xA4`, constructor `0x4DC600`) holds both bags back to back: Rebecca's at `+0x20`, Billy's at `+0x60`, 0x40 bytes each ([Item IDs](Item-IDs.md) § Inventory layout), then two flags at `+0xA0`/`+0xA1`. They can't grow where they are.
 
 The game's bag code addresses a slot by index, `bag + 4 + index * 8`, through `tsl::array` accessors whose bounds checks are asserts that crash (`cmp x,6; jb` before `push 0xCB57AC; push 0x32; push 0xCB57D0 "...\tsl/array.h"; call 0x401F50`, which writes to address 0). Several indices mean something else:
 
@@ -63,7 +63,7 @@ Add item `0x4DB4C0` refuses a slot ≥ 6 from "can add" (`cmp esi,6; jae` at `0x
 
 ## Save data
 
-`data0.bin`'s slot struct keeps the vanilla 2 × 0x3C bytes of bags (`slot + 0x1C78C`; the slot load and save are `0x6127D0` / `0x6136D0`, `call 0x4DDCE0` at `0x612861`, `call 0x4DDDD0` at `0x6138D6`). It gets slots 0–5, the personal item and the equipped index, with -1 when the weapon is in an extra slot, so a save still loads without the loader (the extra slots are then gone). The extra slots go in a block at the very end of the file, after re0box's `IBOX` block ([[Item Box]] § Save data) or whatever else is there:
+`data0.bin`'s slot struct keeps the vanilla 2 × 0x3C bytes of bags (`slot + 0x1C78C`; the slot load and save are `0x6127D0` / `0x6136D0`, `call 0x4DDCE0` at `0x612861`, `call 0x4DDDD0` at `0x6138D6`). It gets slots 0–5, the personal item and the equipped index, with -1 when the weapon is in an extra slot, so a save still loads without the loader (the extra slots are then gone). The extra slots go in a block at the very end of the file, after re0box's `IBOX` block ([Item Box](Item-Box.md) § Save data) or whatever else is there:
 
 ```
 "IBAG" u32 version (3) u32 slots (20)
@@ -96,7 +96,7 @@ The inventory screen (`ui\20_sub\sub`, `game::gui::uGUISubMenu`, its update `mov
 
 ### The port
 
-`moveSubMenuMain` (`0x5E1D10`–`0x5E5778`, jump tables to `0x5E5854`) runs as a C++ port (`game/gui/sub/uGUISubMenu.cpp`, loader `enhanced/submenu.cpp`: a jmp at its entry after an FNV-1a check of the whole function and its tables), checked against the asm and the Switch build's decompile (same source, symbols: `uGUISubMenu::moveSubMenuMain` at Switch `0x288E30`). At 6 slots it gives pixel-identical screens to the original in scripted key sequences (cursor, commands, combine, examine, leave, use, tabs). It runs whenever its hash check passes; the [[Item Box]] goes through it (`uGUISubMenu::ItemBox`, [[Item Box#the-box-screen]]) instead of patching it. `enhanced-debug.ini` `submenu_port=0` keeps the original (the bags then stay at 6, and the item box patches the original).
+`moveSubMenuMain` (`0x5E1D10`–`0x5E5778`, jump tables to `0x5E5854`) runs as a C++ port (`game/gui/sub/uGUISubMenu.cpp`, loader `enhanced/submenu.cpp`: a jmp at its entry after an FNV-1a check of the whole function and its tables), checked against the asm and the Switch build's decompile (same source, symbols: `uGUISubMenu::moveSubMenuMain` at Switch `0x288E30`). At 6 slots it gives pixel-identical screens to the original in scripted key sequences (cursor, commands, combine, examine, leave, use, tabs). It runs whenever its hash check passes; the [Item Box](Item-Box.md) goes through it (`uGUISubMenu::ItemBox`, [Item Box#the-box-screen](Item-Box.md#the-box-screen)) instead of patching it. `enhanced-debug.ini` `submenu_port=0` keeps the original (the bags then stay at 6, and the item box patches the original).
 
 Its cursors hold a slot's real index (0..5, then 8 and 9). Every move goes by position (`slotCount`, `slotAt`, `positionOf`: position *p* is slot *p* for the game's six, then 8 and 9), and every cell past the window's six comes from `uGUISubMenu::SlotCells`, an extension the loader implements (`enhanced/inventory.cpp`): the slot count of a bag (6 for a bag the game made, such as the item box's view), the index of a position, and the fourth row's icons, two-slot icon, counts and mouse areas. `setupItemBagOnDivide` (`0x5E7370`, the amount division's preview) is ported too: the original asserts on a cursor past 5 and indexes the window arrays by it.
 
@@ -140,8 +140,8 @@ Later the same day:
 * **Languages:** the bag window background (`text00`) has the same tile layout and label position in all eight languages (compared on the textures; only the text differs).
 * **16:10** (1280×800): the GUI is scaled by the width and top-aligned, not letterboxed; the "E" markers sit on the slots. 4:3 windowed was put back to 1280×720 by the game (not tested).
 * **Wesker mode** (the flag `sGameInfo+0x60` set): Rebecca and Wesker have 8 slots; exchange and division from Rebecca's slot 8 into Wesker's slot 8.
-* **The item box** (Options → Enhanced → Item box: typewriters, and boxes in the save rooms), 6 and 8 slots, with and without the list: [[Item Box#with-the-port-8-slots-and-the-enhanced-option-17-dec-2026]], [[Item Box#the-loader-alone-three-options-17-dec-2026]].
-* **The bot snapshot** carries the bags' extra slots ([[Bot Channel]], `bagExtras` at 3584): an 8-slot game reported `SlotCount=8` and Rebecca's slots 8 and 9.
+* **The item box** (Options → Enhanced → Item box: typewriters, and boxes in the save rooms), 6 and 8 slots, with and without the list: [Item Box#with-the-port-8-slots-and-the-enhanced-option-17-dec-2026](Item-Box.md#with-the-port-8-slots-and-the-enhanced-option-17-dec-2026), [Item Box#the-loader-alone-three-options-17-dec-2026](Item-Box.md#the-loader-alone-three-options-17-dec-2026).
+* **The bot snapshot** carries the bags' extra slots ([Bot Channel](Bot-Channel.md), `bagExtras` at 3584): an 8-slot game reported `SlotCount=8` and Rebecca's slots 8 and 9.
 
 Not tested: Leech Hunter (locked in the test profile).
 

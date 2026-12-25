@@ -25,11 +25,11 @@ Third-party work used as **reference only**. Do not copy code from these into ou
 * RE1 HD: [BhdTool](https://github.com/eleval/BhdTool) (GPL-3), [ResidentEvilHD-Archipelago](https://github.com/TessarionAM/ResidentEvilHD-Archipelago), [REmakeAP client](https://github.com/lucasknook/REmakeAP-Client)
 
 ## Engines
-* [arklay-engine/arklay](https://github.com/arklay-engine/arklay) (MIT): RE 1 / RE 2 engine and BioRand port. Design reference for the test bot and the target of the room data export; see [[Arklay Export]].
+* [arklay-engine/arklay](https://github.com/arklay-engine/arklay) (MIT): RE 1 / RE 2 engine and BioRand port. Design reference for the test bot and the target of the room data export; see [Arklay Export](Arklay-Export.md).
 
 ## Running on Linux
 * [ProtonDB 339340](https://www.protondb.com/app/339340): Gold.
-* [gbe_fork](https://github.com/Detanup01/gbe_fork): Steam emulator used to run the game without Steam under Wine. See [[Linux and Wine]] (no `wmp11` needed; the WMV movies need GStreamer good/ugly/libav).
+* [gbe_fork](https://github.com/Detanup01/gbe_fork): Steam emulator used to run the game without Steam under Wine. See [Linux and Wine](Linux-and-Wine.md) (no `wmp11` needed; the WMV movies need GStreamer good/ugly/libav).
 
 ## BioRand internals
 * `biorand/classic` branch `staging`: RE1 cloud port (`ClassicRandomizer`, `meta/re1/rdt.json`, `biorand-classic/Commands/AgentCommand.cs`)

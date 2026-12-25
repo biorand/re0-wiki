@@ -34,8 +34,8 @@ biorand/re0 (standalone, public)
 
 * **Modelled on biorand/classic `staging` branch** (RE1 cloud port): Inventory → Door → Lock → Key+Item → Enemy pipeline, the config keys `items/distribution/*`, `enemies/*`, `doors/segments`, and the tags `save`, `box`, `safe`, `segment-end`. Classic's classes are copied and adapted, not referenced.
 * **Key-item logic**: the map JSON is converted to a graph with `GraphBuilder` and solved with `GenerateRoute(seed)` from BioRand.Common.
-* **Billy / Rebecca**: new `character(rebecca|billy)` requirement kind, plus "together" flags for split and rejoin story beats. See [[Graph Design]].
-* **Output**: `biorand-re0-<seed>.zip` (`dinput8.dll` plus the mod `mods/biorand.zip`, whose `nativePC/` mirrors the game's; originally a `biorand/` overlay, changed in [#109](https://github.com/biorand/re0/issues/109), see [Loader § Mods](Loader#mods)) and `log.html`.
+* **Billy / Rebecca**: new `character(rebecca|billy)` requirement kind, plus "together" flags for split and rejoin story beats. See [Graph Design](Graph-Design.md).
+* **Output**: `biorand-re0-<seed>.zip` (`dinput8.dll` plus the mod `mods/biorand.zip`, whose `nativePC/` mirrors the game's; originally a `biorand/` overlay, changed in [#109](https://github.com/biorand/re0/issues/109), see [Loader § Mods](Loader.md#mods)) and `log.html`.
 
 ## Loader (`dinput8.dll`)
 
@@ -43,7 +43,7 @@ biorand/re0 (standalone, public)
 * Checks for the `MasterRelease Jan 28 2025` build string. On a mismatch it shows a message box and disables itself.
 * **Overlay redirection**: when `biorand/<path>` exists, it is loaded instead of `nativePC/<path>` (whole-arc replacement). It hooks `CreateFileA/W`, or the engine's arc loader if needed.
 * Memory patches only for things that live in the exe.
-* Linux: `WINEDLLOVERRIDES="dinput8=n,b"` (tested under Wine 11.20, see [[Linux and Wine]]).
+* Linux: `WINEDLLOVERRIDES="dinput8=n,b"` (tested under Wine 11.20, see [Linux and Wine](Linux-and-Wine.md)).
 * Does not reference or copy third-party code. Third-party projects are linked from issues and the wiki as reference only.
 
 ## Strategy for editing game data
@@ -67,4 +67,4 @@ Edit files and ship them as overlay files first. Use memory patches only when th
 * **IntelOrca**: ARC/MT formats, loader, generator, graph, cloud.
 * **Namsku**: research tracks: item placement format, enemy spawn format, door links, item/room/enemy tables, character split points.
 
-The split is expressed through GitHub assignees. See [[Workflow]].
+The split is expressed through GitHub assignees. See [Workflow](Workflow.md).

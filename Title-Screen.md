@@ -1,12 +1,12 @@
 # Title Screen
 
-How the title plays its movies, and the loader's **Skip intro video** and **Disable demos** settings (Options → Enhanced, see [[Options Menu#enhanced-settings-the-loader]]). All addresses are for the **Jan 28 2025** `re0hd.exe` (image base `0x400000`). Static analysis of the exe unpacked with Steamless 3.1.0.5 (capstone), then checked in game (below).
+How the title plays its movies, and the loader's **Skip intro video** and **Disable demos** settings (Options → Enhanced, see [Options Menu#enhanced-settings-the-loader](Options-Menu.md#enhanced-settings-the-loader)). All addresses are for the **Jan 28 2025** `re0hd.exe` (image base `0x400000`). Static analysis of the exe unpacked with Steamless 3.1.0.5 (capstone), then checked in game (below).
 
 ## The title's states
 
 The title object: vtable `0xCE2A08`, update `0x5EBAD0` (slot `0xCE2A28`). The update runs the GUI unit's `0x5EFB50`, then, while `+0x254` is set, switches on the state `+0x27C` (0..0x3A) through the jump table `0x5EBD18`. Each entry is a small stub (`mov ecx, esi; pop esi; jmp <state>`).
 
-The constructor (`0x5EA530`) starts in **state 4**. Coming back from a game it starts in 6 instead (`0xDCC130` = 1, set by the save screen's "to the title", [[Executable]]) or 0x1F (`0xDCC131` = 1).
+The constructor (`0x5EA530`) starts in **state 4**. Coming back from a game it starts in 6 instead (`0xDCC130` = 1, set by the save screen's "to the title", [Executable](Executable.md)) or 0x1F (`0xDCC131` = 1).
 
 | State | Function | What it does |
 |---|---|---|

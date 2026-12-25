@@ -58,7 +58,7 @@ All 14 entries have resource type `rArrange` (`0x059BC928`, `.loc2`), loaded by 
 | `arrange\locfix02` | 3,010 B | 37 | 0 | 89 | 0 | Unreferenced in `re0hd.exe` |
 | `arrange\locfix03` | 3,010 B | 37 | 0 | 89 | 0 | Unreferenced in `re0hd.exe` |
 
-The three story tables have the same enemy records but different pickups (Easy 278, Normal 220, Hard 199). Only 176 of the 220 Normal item records have the same item, amount and position on Easy and Hard. The randomizer writes enemy edits to all three tables but item placements only to Normal. See [Enemy Spawn Format § Difficulty tables](Enemy-Spawn-Format#difficulty-tables-easy-normal-hard-119) ([#119](https://github.com/biorand/re0/issues/119)).
+The three story tables have the same enemy records but different pickups (Easy 278, Normal 220, Hard 199). Only 176 of the 220 Normal item records have the same item, amount and position on Easy and Hard. The randomizer writes enemy edits to all three tables but item placements only to Normal. See [Enemy Spawn Format § Difficulty tables](Enemy-Spawn-Format.md#difficulty-tables-easy-normal-hard-119) ([#119](https://github.com/biorand/re0/issues/119)).
 
 ---
 
@@ -200,7 +200,7 @@ A static scan of all 218 `.bes2` scripts in `nativePC/arc/scene/*.arc` (using th
 
 ### `0x78` script item markers
 
-All three campaign tables have **18** `0x78` records (Leech Hunter has none). Each one has `subType` = an item id, `amount` = 1, `param5` = `0xFF`, and every other byte zero. Every one of them sits at a pickup that a room script hands out (opcode `116`), such as the Train Key on the corpse in `tr02`. `sArrange::spawnUnit` skips type `0x78` ([[Enemy Spawn Format]]). So changing one of these records does **not** change what the player gets; the `.bes2` script has to change. Normal (`loctbl0100`):
+All three campaign tables have **18** `0x78` records (Leech Hunter has none). Each one has `subType` = an item id, `amount` = 1, `param5` = `0xFF`, and every other byte zero. Every one of them sits at a pickup that a room script hands out (opcode `116`), such as the Train Key on the corpse in `tr02`. `sArrange::spawnUnit` skips type `0x78` ([Enemy Spawn Format](Enemy-Spawn-Format.md)). So changing one of these records does **not** change what the player gets; the `.bes2` script has to change. Normal (`loctbl0100`):
 
 | Room ID | Room | Item ID | Item | Position |
 |---:|---|---:|---|---|
@@ -242,7 +242,7 @@ All three campaign tables have **18** `0x78` records (Leech Hunter has none). Ea
 
 ### Start room and the nearest pickups
 
-A new game starts in `tr07` ([[Workflow]], [[Game Data Layout]]). In all three campaign tables, `tr07` holds only enemies (`0x10`, `0x14` Edward, `0x50`, `0x51`) and the Rebecca/Billy records; it has **no** `0x71` pickups. The route to the first floor pickups comes from the `.bes2` door opcodes, with door zone positions from each room's `*b.evc2`:
+A new game starts in `tr07` ([Workflow](Workflow.md), [Game Data Layout](Game-Data-Layout.md)). In all three campaign tables, `tr07` holds only enemies (`0x10`, `0x14` Edward, `0x50`, `0x51`) and the Rebecca/Billy records; it has **no** `0x71` pickups. The route to the first floor pickups comes from the `.bes2` door opcodes, with door zone positions from each room's `*b.evc2`:
 
 - `tr07`: door to `tr06` at x ≈ 0; the door to `tr08` at x ≈ 1500 needs the Dining Car Key.
 - `tr06`: no pickups. You enter at x ≈ 1500. The stairs to `tr0c` are at x ≈ 1335 and have no lock in the script. The door to `tr02` is at x ≈ 0.
@@ -313,7 +313,7 @@ Each record keeps its raw 32 bytes (`ArrangeEntry.Data`). The typed properties (
 
 ## In-game verification
 
-Run on Windows with the `dinput8.dll` loader and its overlay ([[Loader]]): a patched `loctbl.arc` at `biorand\arc\arrange\loctbl.arc`, built from the vanilla archive with `ArrangeFile.Builder` and `ArcFile.Builder` (biohazard-utils `re0` branch). The loader log shows `redirect <game>\nativePC\arc\arrange\loctbl.arc -> <game>\biorand\arc\arrange\loctbl.arc` at the start of each new game. Only `arrange\loctbl0100` (Normal) was changed; the other 13 entries kept their zlib streams. New game on Normal each time.
+Run on Windows with the `dinput8.dll` loader and its overlay ([Loader](Loader.md)): a patched `loctbl.arc` at `biorand\arc\arrange\loctbl.arc`, built from the vanilla archive with `ArrangeFile.Builder` and `ArcFile.Builder` (biohazard-utils `re0` branch). The loader log shows `redirect <game>\nativePC\arc\arrange\loctbl.arc -> <game>\biorand\arc\arrange\loctbl.arc` at the start of each new game. Only `arrange\loctbl0100` (Normal) was changed; the other 13 entries kept their zlib streams. New game on Normal each time.
 
 ### Changing an existing record (`tr05` Handgun Ammo ×15 → Hunting Gun ×2)
 
@@ -331,7 +331,7 @@ A new 32-byte record appended to the end of `tr07`'s block (room entry count 9 �
 
 Result: the gun model lies in the aisle near the Restaurant Car door, the prompt reads "Take the Hunting Gun?", and the inventory shows Hunting Gun 2. **So the randomizer can add pickups, not only change existing ones.** Things to keep in mind:
 
-* Every record gets its `sArrange` slot from its position in the whole table, so adding a record shifts the slot of every record in later rooms. **Rule since [#102](https://github.com/biorand/re0/issues/102) (option A):** records may only be appended at the *end* of a room's block, so every record already in a room keeps its room index (`EnemyDeath(slot)`, `ObjPosSetOff`, spoiler and spawn-log addresses). Saves stay safe for a seed because `sArrange::loadFromSave` (`0x4103E0`) restores every record from the save; only spawn-pose resets (`0x411E20`) read the installed table, which matters only when a save is loaded with another seed's or the vanilla table installed. See [[Enemy Count#what-shifting-save-slots-actually-breaks]]. Items still never add records; only the enemy count option does. The runtime table and the per-room floor item list (28) have fixed sizes; see the `ArrangeFile.Builder` remarks and [Room indexing and runtime `sArrange` table](#room-indexing-and-runtime-sarrange-table).
+* Every record gets its `sArrange` slot from its position in the whole table, so adding a record shifts the slot of every record in later rooms. **Rule since [#102](https://github.com/biorand/re0/issues/102) (option A):** records may only be appended at the *end* of a room's block, so every record already in a room keeps its room index (`EnemyDeath(slot)`, `ObjPosSetOff`, spoiler and spawn-log addresses). Saves stay safe for a seed because `sArrange::loadFromSave` (`0x4103E0`) restores every record from the save; only spawn-pose resets (`0x411E20`) read the installed table, which matters only when a save is loaded with another seed's or the vanilla table installed. See [Enemy Count#what-shifting-save-slots-actually-breaks](Enemy-Count.md#what-shifting-save-slots-actually-breaks). Items still never add records; only the enemy count option does. The runtime table and the per-room floor item list (28) have fixed sizes; see the `ArrangeFile.Builder` remarks and [Room indexing and runtime `sArrange` table](#room-indexing-and-runtime-sarrange-table).
 * Position is in world units of the room: in `tr07` the aisle is at z ≈ 210, the Restaurant Car door at x ≈ 1500. An item placed inside seat geometry (z = 260–300 here) rendered but we could not reach it to pick it up. The pickup needs Rebecca to stand next to it and roughly face it.
 * The Rebecca (`0x02`) record of `tr07`, (770, 0, 300), is **not** where a new game puts her: an item placed exactly there was hidden in the seats and could not be picked up from the start position, and items at x = 850 showed up between the camera and Rebecca. Do not use the player records as anchors for new pickups.
 * Fields copied from a vanilla floor item (`flag 0`, `param3 0`, `param4 0`, `param5 0xFF`) are enough; `ArrangeBuilderEntry.CreateItem` writes the same values.

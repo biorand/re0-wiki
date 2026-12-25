@@ -3,7 +3,7 @@
 Verified against **RE0 HD Remaster (`MasterRelease Jan 28 2025 16:45:59`)**, `re0hd.exe` (image base `0x400000`, no ASLR), and the shipped `nativePC/` archives.
 
 > [!NOTE]
-> **Verification status**: All stage codes, base indices, canonical codes, archive paths, floor IDs, `bgchange.bct2` variants, and typewriter locations below are extracted and cross-verified statically across `re0hd.exe`, `maploc.arc` (175 `.mloc`), `resident.arc` (`bgchange.bct2`), `ingame.arc` (`room_cut_list.rclp`), all 220 `arc/scene/*.arc` (`.bscn` / `.bes2`), all 1,428 archives under `arc/room/`, `ui/map_eng.arc`, `message/msg_eng.arc`, and `sa/DX9/`. In-game runtime testing: the loader's debug warp ([Loader § Debug options](Loader#debug-options-debugini)) has loaded `tr02`, `tr04`, `tr05` and `ch0d` by index and logged their codes from these tables (`room=tr05`). Other rooms have not been warped to yet.
+> **Verification status**: All stage codes, base indices, canonical codes, archive paths, floor IDs, `bgchange.bct2` variants, and typewriter locations below are extracted and cross-verified statically across `re0hd.exe`, `maploc.arc` (175 `.mloc`), `resident.arc` (`bgchange.bct2`), `ingame.arc` (`room_cut_list.rclp`), all 220 `arc/scene/*.arc` (`.bscn` / `.bes2`), all 1,428 archives under `arc/room/`, `ui/map_eng.arc`, `message/msg_eng.arc`, and `sa/DX9/`. In-game runtime testing: the loader's debug warp ([Loader § Debug options](Loader.md#debug-options-debugini)) has loaded `tr02`, `tr04`, `tr05` and `ch0d` by index and logged their codes from these tables (`room=tr05`). Other rooms have not been warped to yet.
 
 ## Known executable tables and format strings (`re0hd.exe`, Jan 28 2025, base `0x400000`)
 

@@ -36,7 +36,7 @@ struct ArcEntry {             // 0x50 (80) bytes each, starts at 0x08
 
 * **Every entry is compressed**, and every stream starts with the zlib header `78 9C`. No game file has an uncompressed (stored) entry. Six entries happen to have `compressedSize == decompressedSize`, but they are zlib streams as well. We don't know yet whether the game accepts uncompressed entries. Don't rely on it.
 * Each stream is a full zlib stream (RFC 1950): header, deflate data and an Adler-32 trailer. `compressedSize` covers the whole stream. Our reader checks the Adler-32.
-* Stock zlib can't reproduce most of the original compressed bytes. In samples, levels 1–9 with memLevel 8 or 9 matched only a few streams. The original packer must have used other settings or another deflate implementation. That doesn't matter, because the game only needs a valid zlib stream. Our writer keeps the original stream for unchanged entries and recompresses changed ones with .NET's `DeflateStream`. **A repacked arc loads in game**: `arc/room/tr/tr07.arc` (the room a new game starts in) with all 23 entries recompressed by our writer (1,154,289 → 1,162,082 bytes) loads through the [[Loader]] overlay, and the room renders and plays normally (biorand/re0#16).
+* Stock zlib can't reproduce most of the original compressed bytes. In samples, levels 1–9 with memLevel 8 or 9 matched only a few streams. The original packer must have used other settings or another deflate implementation. That doesn't matter, because the game only needs a valid zlib stream. Our writer keeps the original stream for unchanged entries and recompresses changed ones with .NET's `DeflateStream`. **A repacked arc loads in game**: `arc/room/tr/tr07.arc` (the room a new game starts in) with all 23 entries recompressed by our writer (1,154,289 → 1,162,082 bytes) loads through the [Loader](Loader.md) overlay, and the room renders and plays normally (biorand/re0#16).
 
 ## Type hashes
 
@@ -121,4 +121,4 @@ Most common: `.tex` (10289), `.xsew` (2380, MS-ADPCM sound, `RIFF` data), `.mrl`
 * Whether the game accepts uncompressed entries, or any stream that doesn't start with `78 9C`.
 * Whether the game requires data to start at 0x8000 exactly (our writer always does this for 409 entries or fewer).
 
-See [[References]] for other tools (ARCtool, Gibbed.MT, RE_InventoryMod arc reader). The implementation in biohazard-utils was written from the observations above.
+See [References](References.md) for other tools (ARCtool, Gibbed.MT, RE_InventoryMod arc reader). The implementation in biohazard-utils was written from the observations above.

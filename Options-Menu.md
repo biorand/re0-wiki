@@ -20,7 +20,7 @@ How the game's Options menu is built, and what it takes to add a setting to it (
 
 * **Most labels are pictures.** `op_wd00`…`op_wd06` (`<lang>` = jpn, eng, fre, spa, ger, ita, chT, chS) are 512-wide DXT5 textures with the words drawn in the menu's engraved serif. `op_wd00` holds, in 44-pixel bands, Display, Audio, Controls, Brightness, Language, Video, Auto Upload, Bonus, Quit Game, Back, Options. `op_wd06` holds Video, Auto Upload, Bonus, Auto Upload, Infinite Ammo, On, Off. Only the PC-only Video page draws its labels and values as text, with the font.
 * Help lines and the Video page's text are messages in `message\message_option_<lang>` (`rGUIMessage`, in `arc\message\msg_<lang>.arc`; message file 5 for `0x5F2070` / `0x5F2CF0`). 141 messages: 9–18 the top list's help lines, 86–119 the Video rows and values (91 On, 92 Off), 120 "Turn infinite ammo on/off.".
-* Loose files don't override arc entries ([[Game Data Layout]]), so new label art means a whole-arc replacement, or a texture of our own (a path in no arc, like the item box's sheet) swapped into the GUI with `0x885D40(rGUI, id, rTexture)` ([[Item Box Screen]]).
+* Loose files don't override arc entries ([Game Data Layout](Game-Data-Layout.md)), so new label art means a whole-arc replacement, or a texture of our own (a path in no arc, like the item box's sheet) swapped into the GUI with `0x885D40(rGUI, id, rTexture)` ([Item Box Screen](Item-Box-Screen.md)).
 
 ## Top list (`uGUIOptionTop`, vtable `0xCDF788`)
 
@@ -47,7 +47,7 @@ State at `+0x54`, dispatch `0x5CBA3A` (table `0x5CC08C`, 22 states). In state 3 
 
 ## Video page (`uGUIOptionPcSetup`)
 
-The one page with text labels, but its 8 rows are fixed in code: cursor `+0x26C` wraps at 8 (`0x5C6693`, `0x5C66C8`), left and right each switch on the row with an 8-entry jump table (left at `0x5C6C5C`), and the per-row arrays of 8 (values `+0x270`…`+0x28C`, row instances `+0x2A8`, value texts `+0x308`, mouse hit areas `+0x330`) sit back to back in the object. `option_pc.gui` has exactly 8 row instances (`i_menu_00_pc`…`07`, `i_choice_00_pc`…`07`). Update `0x5C6390` (state `+0x264`: 1 open, 2 fade in, 3 input `0x5C6540`, 4 apply on close, 5 closed); values are applied through `[0xE2D40C]` (`0x602D90`, `0x602D10`, `0x602DB0`); the PC settings live in `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini` ([[Loader]]). A ninth row would need all of those patched and the GUI file extended.
+The one page with text labels, but its 8 rows are fixed in code: cursor `+0x26C` wraps at 8 (`0x5C6693`, `0x5C66C8`), left and right each switch on the row with an 8-entry jump table (left at `0x5C6C5C`), and the per-row arrays of 8 (values `+0x270`…`+0x28C`, row instances `+0x2A8`, value texts `+0x308`, mouse hit areas `+0x330`) sit back to back in the object. `option_pc.gui` has exactly 8 row instances (`i_menu_00_pc`…`07`, `i_choice_00_pc`…`07`). Update `0x5C6390` (state `+0x264`: 1 open, 2 fade in, 3 input `0x5C6540`, 4 apply on close, 5 closed); values are applied through `[0xE2D40C]` (`0x602D90`, `0x602D10`, `0x602DB0`); the PC settings live in `%LOCALAPPDATA%\CAPCOM\RESIDENT EVIL 0 HD REMASTER\config.ini` ([Loader](Loader.md)). A ninth row would need all of those patched and the GUI file extended.
 
 ## Bonus page (`uGUIOptionSpecialSetup`)
 
@@ -66,14 +66,14 @@ The loader's own settings ([#138](https://github.com/biorand/re0/issues/138), [#
 
 | Row | `config.ini` key | Page |
 |---|---|---|
-| Door skip | `DoorSkip` | [[Door Skip]] |
-| Skip intro video | `SkipIntro` | [[Title Screen]] |
-| Disable demos | `DisableDemos` | [[Title Screen]] |
-| Inventory size | `InventorySize` (`6`, `8`; new games, a save keeps its own) | [[Inventory Size]] |
-| Item box | `ItemBox` (`NONE`, `TYPEWRITER`, `BOX`; when the game starts) | [[Item Box]] § Settings |
-| Item box UI | `ItemBoxUI` (`ON` default, `OFF`; when the game starts) | [[Item Box]] § Settings, [[Item Box Screen]] |
-| Place items on floor | `PlaceItems` (`ON` default, `OFF`; when the game starts) | [[Item Box]] § Settings |
-| Full screen mode (Borderless / Exclusive) | `Fullscreen` (`BORDERLESS` default, `EXCLUSIVE`) | [[Loader#full-screen-and-alt-1617-dec-2026]]: what Display → Full screen does; takes effect at once, also while full screen |
+| Door skip | `DoorSkip` | [Door Skip](Door-Skip.md) |
+| Skip intro video | `SkipIntro` | [Title Screen](Title-Screen.md) |
+| Disable demos | `DisableDemos` | [Title Screen](Title-Screen.md) |
+| Inventory size | `InventorySize` (`6`, `8`; new games, a save keeps its own) | [Inventory Size](Inventory-Size.md) |
+| Item box | `ItemBox` (`NONE`, `TYPEWRITER`, `BOX`; when the game starts) | [Item Box](Item-Box.md) § Settings |
+| Item box UI | `ItemBoxUI` (`ON` default, `OFF`; when the game starts) | [Item Box](Item-Box.md) § Settings, [Item Box Screen](Item-Box-Screen.md) |
+| Place items on floor | `PlaceItems` (`ON` default, `OFF`; when the game starts) | [Item Box](Item-Box.md) § Settings |
+| Full screen mode (Borderless / Exclusive) | `Fullscreen` (`BORDERLESS` default, `EXCLUSIVE`) | [Loader#full-screen-and-alt-1617-dec-2026](Loader.md#full-screen-and-alt-1617-dec-2026): what Display → Full screen does; takes effect at once, also while full screen |
 
 Each setting has an `available` check (its hooks are in); the page shows only those, in this order, and the entry is only added when there is at least one.
 
@@ -126,7 +126,7 @@ Two places, written at different times:
 
 Checked with the loader (`staging`, 15 Dec 2026) from the title: Video → resolution 1280×720 → 1280×768, confirm, close: `config.ini` had `Resolution=1280x768` after closing the window. Audio page change, close: op 3 on slot `0x15` ran and message `0x11/0x0E` showed (saved). The loader's `[ENHANCED]` writes (`WritePrivateProfileStringW`, only the `[ENHANCED]` keys) and its file hooks (reads only; writes are never redirected, and `ISteamRemoteStorage` doesn't go through them) don't touch either.
 
-**The cause found: the co-op guest.** On the co-op branch the guest refused every write of the save file, the options save too ([[Co-op]], save guard), so the guest got "Failed to save" (`0x11/0x11`) and lost its `data0.bin` options at every restart. Reproduced with a guest instance (`--join 127.0.0.1`): `coop: sync: save op 3 (slot 21) refused`. Fixed on `t3/enhanced-options-audio-coop`: the options save (op 3, slot `0x15`) goes through on the guest (`--join <this PC's LAN address>`: `coop: sync: the options are saved on the guest`, message `0x11/0x0E`, `data0.bin` written), except when both instances share one `data0.bin` (UDP to the loopback) or a join load borrows a slot. Resolution and key bindings (`config.ini`) were not affected by the guard; they need a clean exit, as without the loader. Since `t3/enhanced-config-save` the loader writes them when the Options close ([below](#configini-written-when-the-options-close-loader-16-dec-2026)).
+**The cause found: the co-op guest.** On the co-op branch the guest refused every write of the save file, the options save too ([Co-op](Co-op.md), save guard), so the guest got "Failed to save" (`0x11/0x11`) and lost its `data0.bin` options at every restart. Reproduced with a guest instance (`--join 127.0.0.1`): `coop: sync: save op 3 (slot 21) refused`. Fixed on `t3/enhanced-options-audio-coop`: the options save (op 3, slot `0x15`) goes through on the guest (`--join <this PC's LAN address>`: `coop: sync: the options are saved on the guest`, message `0x11/0x0E`, `data0.bin` written), except when both instances share one `data0.bin` (UDP to the loopback) or a join load borrows a slot. Resolution and key bindings (`config.ini`) were not affected by the guard; they need a clean exit, as without the loader. Since `t3/enhanced-config-save` the loader writes them when the Options close ([below](#configini-written-when-the-options-close-loader-16-dec-2026)).
 
 ### config.ini written when the Options close (loader, 16 Dec 2026)
 
@@ -155,7 +155,7 @@ The properties are getter/setter pairs on the owning object, e.g. `Resolution`: 
 
 **The `data0.bin` options save is separate.** `uOptionManager::isChangedSaveData` (`0x5CB240`) compares, against the copies `start()` made: `sPad +0xBB8` (`KeyboardType`), the 21 keyboard bindings (`0x6005C0(i)`), the Video page's 8 values (`0x5C6E90` on the page `+0x174`, against `+0x130`), and `sGameConfig`'s save data (`0x5451A0`, against `+0x58`). So a Video or Controls change also saves `data0.bin` when the list closes ("Saving", "Saved"), as before; `config.ini` now follows at the next frame.
 
-**Debug: `config_ini=<path>`** in `enhanced-debug.ini` ([[Loader#debug-options-enhanced-debugini]]) hooks the exe's `GetPrivateProfileStringA` and `WritePrivateProfileStringA` imports and sends every call whose file is the game's path (the string at `0xDC1FA4`) to that file instead; the loader's `[ENHANCED]` settings follow it (`enhanced::GameConfigPath`). It is read in the deferred init, before the game builds its path and reads the file. **The test instances share the player's `config.ini`**: `%LOCALAPPDATA%` is the same for every instance, and each launch rewrites it at startup (`0x755D76`), so a test that changes a setting without this option changes the player's.
+**Debug: `config_ini=<path>`** in `enhanced-debug.ini` ([Loader#debug-options-enhanced-debugini](Loader.md#debug-options-enhanced-debugini)) hooks the exe's `GetPrivateProfileStringA` and `WritePrivateProfileStringA` imports and sends every call whose file is the game's path (the string at `0xDC1FA4`) to that file instead; the loader's `[ENHANCED]` settings follow it (`enhanced::GameConfigPath`). It is read in the deferred init, before the game builds its path and reads the file. **The test instances share the player's `config.ini`**: `%LOCALAPPDATA%` is the same for every instance, and each launch rewrites it at startup (`0x755D76`), so a test that changes a setting without this option changes the player's.
 
 **Tested** (16 Dec 2026, Windows, instance `F:\re0-coop\p3\A`, `config_ini=` a copy of the player's file with `VSYNC=OFF`; bot keys and memory reads only, no screenshots). A setting was changed in memory (the field the getter reads: `sPad +0xBD0 + 4*10` for `KC_action`, the renderer's width and height for `Resolution`) **before** the Options opened, so the game's own `data0.bin` save didn't run (it compares against the values at `start()`); then the Options were opened and closed with Esc.
 
@@ -176,11 +176,11 @@ One mistake on the way: in a first in-game run the binding was changed while the
 
 ### From the pause menu (16 Dec 2026)
 
-The loader adds an **Options** row to the in-game pause menu, between Back and Quit Game. It opens the status screen's own manager (`sSubMenu +0x68`, the in-game list: Enhanced, Display, Audio, Controls, Brightness, Video, Quit Game, Back), with the two things the status screen does for it: the manager's cUnit flags `0x400 | 0x800` (the inventory turns them on at `0x5D8315`), and move line 22, which the pause (mode 6) stops, let run while it is open. Closing it comes back to the pause menu; the options save to `data0.bin` as from the status screen ("Saving", "Saved"), and its Quit Game goes to the title. Details: [[Pause Menu#options-in-the-pause-menu-loader]].
+The loader adds an **Options** row to the in-game pause menu, between Back and Quit Game. It opens the status screen's own manager (`sSubMenu +0x68`, the in-game list: Enhanced, Display, Audio, Controls, Brightness, Video, Quit Game, Back), with the two things the status screen does for it: the manager's cUnit flags `0x400 | 0x800` (the inventory turns them on at `0x5D8315`), and move line 22, which the pause (mode 6) stops, let run while it is open. Closing it comes back to the pause menu; the options save to `data0.bin` as from the status screen ("Saving", "Saved"), and its Quit Game goes to the title. Details: [Pause Menu#options-in-the-pause-menu-loader](Pause-Menu.md#options-in-the-pause-menu-loader).
 
 ### The Controls page and the players' controls (17 Dec 2026)
 
-Found for the co-op guest's crash and its lost controller type ([[Co-op#the-guests-crash-in-the-controls-page-the-guests-options-at-every-start-the-guests-quit-game-branch-t3coop-b1-settings-quit]]). Read from a memory dump of the running game.
+Found for the co-op guest's crash and its lost controller type ([Co-op#the-guests-crash-in-the-controls-page-the-guests-options-at-every-start-the-guests-quit-game-branch-t3coop-b1-settings-quit](Co-op.md#the-guests-crash-in-the-controls-page-the-guests-options-at-every-start-the-guests-quit-game-branch-t3coop-b1-settings-quit)). Read from a memory dump of the running game.
 
 * **The page** `uGUIOptionKeyConfigPC` (vtable `0xCDEE18`, the manager's `+0x168`): state `+0x268` (3 the gamepad view, `moveMain` `0x5C2900`; 4 the keyboard view, `0x5C1F90`; `+0x270` picks which one it goes back to, 1 when the last input was the keyboard), row `+0x26C` (0 control type, 1 the next setting, 2 vibration), values `+0x274` (control type 0..4), `+0x278`, `+0x27C`, `+0x280` (keyboard type), `+0x288` the type it opened with. Left/Right on row 0 call `sGameConfig::setControlType` at once (`0x5C2CA8`, `0x5C2E28`); Confirm runs `applyParam` (`0x5C18D0`: the control type, `sGameConfig +0x38`, vibration, the keyboard type through `0x600C50`) and closes; Cancel sets the opening type back (`0x5C2F45`) and closes.
 * **Where it is kept**: the control type is `sGameConfig +0x34` (`*0xDCC06C`), part of `sGameConfig::SaveData` (16 dwords, `outputSaveData` `0x545360`, `inputSaveData` `0x544FC0`), the start of `data0.bin`'s system data, saved with the options when the list closes; not in `config.ini`. The keyboard bindings and `KeyboardType` are `config.ini` items (above).
@@ -193,4 +193,4 @@ Found for the co-op guest's crash and its lost controller type ([[Co-op#the-gues
 
 From the title and in game: the entry, its help line, the page with its title, Door skip changed with left/right and kept by Confirm or Cancel, the setting read back after a restart, and the real Video page (labels, values, help, title) unchanged afterwards.
 
-15 Dec 2026: a fourth row, Follow default audio device, was tested and then removed on 16 Dec 2026 (the sound always follows the default device, see [[Audio]]).
+15 Dec 2026: a fourth row, Follow default audio device, was tested and then removed on 16 Dec 2026 (the sound always follows the default device, see [Audio](Audio.md)).

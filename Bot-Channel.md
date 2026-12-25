@@ -1,20 +1,20 @@
 # Bot Channel
 
-The loader provides an opt-in named-pipe automation channel (`\\.\pipe\re0-enhanced-bot`) implemented in `src/loader/src/enhanced/bot.cpp` and `src/loader/src/enhanced/bot_format.h` with a typed .NET client in `tools/bot/Channel/` (`BioRand.RE0.BotChannel`) and PowerShell helpers in `tools/Re0Harness.psm1` (#95, Step 3 of [[Room Data and Bot Plan]]).
+The loader provides an opt-in named-pipe automation channel (`\\.\pipe\re0-enhanced-bot`) implemented in `src/loader/src/enhanced/bot.cpp` and `src/loader/src/enhanced/bot_format.h` with a typed .NET client in `tools/bot/Channel/` (`BioRand.RE0.BotChannel`) and PowerShell helpers in `tools/Re0Harness.psm1` (#95, Step 3 of [Room Data and Bot Plan](Room-Data-and-Bot-Plan.md)).
 
 ## Security Gating (`enhanced-debug.ini`)
 
 Everything in the bot channel is strictly **off by default**:
 
-- `<game>\enhanced-debug.ini` (or the file the `RE0_ENHANCED_DEBUG_INI` environment variable names) must explicitly contain `bot=1`. The loader never reads this file from a mod (`mods\`, see [Loader § Mods](Loader#mods)), so no seed or other mod can enable the channel. Accepted values: case-insensitive `1`, `true`, `yes`.
+- `<game>\enhanced-debug.ini` (or the file the `RE0_ENHANCED_DEBUG_INI` environment variable names) must explicitly contain `bot=1`. The loader never reads this file from a mod (`mods\`, see [Loader § Mods](Loader.md#mods)), so no seed or other mod can enable the channel. Accepted values: case-insensitive `1`, `true`, `yes`.
 - When `bot=1`, the loader claims `\\.\pipe\re0-enhanced-bot` exclusively (`FILE_FLAG_FIRST_PIPE_INSTANCE`), rejects remote SMB clients (`PIPE_REJECT_REMOTE_CLIENTS`), and applies an explicit `SECURITY_ATTRIBUTES` DACL granting access only to the current process token user's SID (`D:P(A;;GA;;;<user SID>)`). If creating the restricted pipe or first instance fails, the server logs an error and refuses to start.
 - When `enhanced-debug.ini` is missing or `bot=0`:
   - `InstallBotChannel()` is never called.
   - `\\.\pipe\re0-enhanced-bot` is never created.
   - No extra runtime hooks (`0x610C99` room transition entry capture, `0xCE4600` `sGameKeyboard::move`, DirectInput `Acquire`/`Poll`) or background keep-alive writes (`sApp+0x20`) are installed.
-  - Normal loader features and the `F5` [[Debug Menu]] continue working unchanged.
+  - Normal loader features and the `F5` [Debug Menu](Debug-Menu.md) continue working unchanged.
 - `ModBuilder` (`AddFile`, `BuildFiles`, `ModBuilder.IsDebugIni`) refuses any file named `enhanced-debug.ini` (any folder, any case, trailing dots or spaces), so seed zips never carry it either.
-- `bot_pipe=<name>` (co-op branches only; `staging` logs `unknown option 'bot_pipe'` and keeps the default) (1–63 characters from `A-Z a-z 0-9 . _ -`) changes the pipe name from `re0-enhanced-bot` to `\\.\pipe\<name>`, so several game instances on one PC each have a channel ([[Workflow#two-instances-co-op]]). An invalid name keeps the default. The harness reads it with `Use-Re0Instance`.
+- `bot_pipe=<name>` (co-op branches only; `staging` logs `unknown option 'bot_pipe'` and keeps the default) (1–63 characters from `A-Z a-z 0-9 . _ -`) changes the pipe name from `re0-enhanced-bot` to `\\.\pipe\<name>`, so several game instances on one PC each have a channel ([Workflow#two-instances-co-op](Workflow.md#two-instances-co-op)). An invalid name keeps the default. The harness reads it with `Use-Re0Instance`.
 - Optional game-speed multiplier (`bot_speed=1` or floating-point `0.25`–`8.0`) also defaults to **off** (`1.0x`), and `SetSpeedMultiplier` requests are rejected unless `bot_speed` is enabled in `enhanced-debug.ini`.
 
 ## Wire Protocol (`RBOT` v1)
@@ -59,23 +59,23 @@ Every message on `\\.\pipe\re0-enhanced-bot` starts with a 16-byte `MessageHeade
 | `CharaUnit` | `36` | Live `sGameChara` slot (`slotIndex`, `valid`, `isPlayer`, `charId`/`arrangeType`, `state`, `hp`, `posX/Y/Z`, `yaw`, `flags`) |
 | `PickupItem` | `36` | Active `sItemPut` slot (`slotIndex`, `valid`, `hasWorldPos`, `itemId`, `amount`, `roomId`, `cameraCut`, `putFlags`, `posX/Y/Z`) |
 | `TitleInfo` | `20` | `screen` (`0`), `state` (`4`), `cursor` (`8`), `difficulty` (`12`), `newGameResult` (`16`, u8), `reserved[3]`. See [Title Screen, NewGame and SkipMovie](#title-screen-newgame-and-skipmovie-171) |
-| `BagExtra` | `20` | An 8-slot bag's rest ([[Inventory Size]]): `slotCount` (`0`, 6 or 8: the game's bag size), `slots[2]` (`4`: slot indices 8 and 9, empty with 6 slots) |
+| `BagExtra` | `20` | An 8-slot bag's rest ([Inventory Size](Inventory-Size.md)): `slotCount` (`0`, 6 or 8: the game's bag size), `slots[2]` (`4`: slot indices 8 and 9, empty with 6 slots) |
 | `Snapshot` | `3584` | Full frame snapshot: scalar header (`0..79`), `sceneCode[8]` (`80`), `units[2]` (`88`), `bags[2]` (`200`), `ui` (`336`), `flagWords[71]` (`400`, `0x11C` bytes = 2,272 flags), `charas[48]` (`684`), `pickups[32]` (`2412`), `title` (`3564`), `bagExtras[2]` (`3584`: Rebecca's, Billy's; 3624 bytes with them, from the `inventory-size-poc` branch) |
 
 Snapshot fields are only appended; the protocol version stays `1`. Clients accept any `SnapshotReply` of at least 3564 bytes: a shorter (older) payload reads as zeros past its end (the C# client zero-pads; the PowerShell harness sets `Title.Present = $false`), a longer one is read up to the size the client knows.
 
 ## Snapshot Capture & Phases
 
-Snapshots are captured under POD-only SEH guards (`enhanced::Guarded` in `src/loader/src/enhanced/guard.h`: `__try / __except` under MSVC, a hand-registered x86 SEH frame under MinGW; see [Loader § Building](Loader#building)) from **both**:
+Snapshots are captured under POD-only SEH guards (`enhanced::Guarded` in `src/loader/src/enhanced/guard.h`: `__try / __except` under MSVC, a hand-registered x86 SEH frame under MinGW; see [Loader § Building](Loader.md#building)) from **both**:
 
 1. `cRoomPhaseMain::update` (`0xCE6BAC` / `0x608AD0`): drains room-playable queued debug setup actions, refreshes invincibility, and publishes the room snapshot.
 2. `sGameTool::move` (`0xCB4CB4 + 0x24 = 0xCB4CD8`, called late every frame at `0x67CF09`): runs across **every** game area and phase (startup, logos, title, menus, doors, loading, events, movies, pause, game over). When `cRoomPhaseMain` did not already publish in the current frame, `BotOnLateFrame()` advances `frameNumber` and wakes any `WaitNextFrame` caller; when `cRoomPhaseMain` already ran, `BotOnLateFrame()` refreshes UI/phase fields without double-incrementing `frameNumber`.
 
 ### Reliability of the UI fields (measured, Jan 28 2025 exe)
 
-Measured live by Bot v0's frame traces ([#96](https://github.com/biorand/re0/issues/96), [[Bot]]):
+Measured live by Bot v0's frame traces ([#96](https://github.com/biorand/re0/issues/96), [Bot](Bot.md)):
 
-* **Not usable to detect a message:** the in-game message fields read from `cGUIMessage` (`uiMsg + 0x278..0x2AC`, `msgObj + 0x184/0x188`) read the same with or without a message on screen: `messageVisible = 1`, `requestChoice = 1` (except a live yes/no choice, below), `choiceType = -1` or `0`, and `messageGroup` reads like a float (`0x41000000`, `0x40000000`, `0x3F2AAAAB`). `messagePhase` is `7` in normal play. Bot v0 tells a message by the snapshot flags (a paused room loop, [[Bot]]) and control by whether a held turn key changes the yaw.
+* **Not usable to detect a message:** the in-game message fields read from `cGUIMessage` (`uiMsg + 0x278..0x2AC`, `msgObj + 0x184/0x188`) read the same with or without a message on screen: `messageVisible = 1`, `requestChoice = 1` (except a live yes/no choice, below), `choiceType = -1` or `0`, and `messageGroup` reads like a float (`0x41000000`, `0x40000000`, `0x3F2AAAAB`). `messagePhase` is `7` in normal play. Bot v0 tells a message by the snapshot flags (a paused room loop, [Bot](Bot.md)) and control by whether a held turn key changes the yaw.
 * **`messagePhase` while a plain message is up:** it does change. Live trace of "It is locked" at the sealed door `sh04/2`, seed 21249 ([#141](https://github.com/biorand/re0/issues/141); flags `0x10D` = paused room loop, `0x10B` = the room ran a frame):
 
   ```
@@ -107,22 +107,22 @@ When `bot=1`:
 
 ### Tank Controls Configuration for Bots
 
-Pick **Control Type: Original** in Game Setup (`boot-new-game.ps1 -TankControls`, [#124](https://github.com/biorand/re0/pull/124)). The `NewGame` action ([below](#title-screen-newgame-and-skipmovie-171)) never shows Game Setup, so a pipe boot keeps whatever control type the profile already has; whether Game Setup's choice is kept in the profile across launches is not checked yet. The default, Alternate, moves relative to the camera. With Original, measured in game ([#96](https://github.com/biorand/re0/issues/96), see [[Room Data Format]] § 8):
+Pick **Control Type: Original** in Game Setup (`boot-new-game.ps1 -TankControls`, [#124](https://github.com/biorand/re0/pull/124)). The `NewGame` action ([below](#title-screen-newgame-and-skipmovie-171)) never shows Game Setup, so a pipe boot keeps whatever control type the profile already has; whether Game Setup's choice is kept in the profile across launches is not checked yet. The default, Alternate, moves relative to the camera. With Original, measured in game ([#96](https://github.com/biorand/re0/issues/96), see [Room Data Format](Room-Data-Format.md) § 8):
 
 - **W** (`0x11`) walks along the facing `(sin yaw, cos yaw)`, **S** (`0x1F`) backs up, **A** (`0x1E`) turns left (yaw rises) and **D** (`0x20`) turns right, at 2.25° per frame. Walking reaches about 1.6 units per frame.
-- **F** (`0x21`) is interact (doors, examine) and closes messages; it answers a Yes/No prompt with the default (Yes). **Esc** (`0x01`) skips movies and skippable events and closes menus; it does not close an in-game message. **Space** (`0x39`) is run: held with W it runs (4.443 units/frame against 1.567 walking), and S + Space from a standstill is the 180° quick turn (46 frames, a 4-frame tap is enough; not while running). **Shift** is aim; **Enter** confirms in menus. Measured with `bot measure`; see [[Bot#movement-model]].
-- The DirectInput arrow codes (`Up = 0xC8`, `Left = 0xCB`, `Right = 0xCD`, `Down = 0xD0`) did **not** move Rebecca: with the default bindings the arrow keys move the partner (see [[Workflow]]). `BotDikKeys.Up/Left/Right/Down` are still the right codes for the menu cursor.
-- On XInput gamepad (`InputFlags.Pad`), the D-pad is `BotXInputButtons.DPadUp / DPadDown / DPadLeft / DPadRight` (`0x0001..0x0008`), interact `A` (`0x1000`), cancel/run `B` (`0x2000`) / `X` (`0x4000`), `Start` (`0x0010`) opens the pause menu (measured, unfocused). `Back` (`0x0020`) is the debug menu's button and doesn't reach the game while the menu is installed; with `menu=0` it did nothing in play ([[Debug Menu#controller]]). The other buttons' game actions are not measured. To use the pad, first send a neutral `Send-Re0Input -UsePad -TtlFrames 90` so the game attaches it.
+- **F** (`0x21`) is interact (doors, examine) and closes messages; it answers a Yes/No prompt with the default (Yes). **Esc** (`0x01`) skips movies and skippable events and closes menus; it does not close an in-game message. **Space** (`0x39`) is run: held with W it runs (4.443 units/frame against 1.567 walking), and S + Space from a standstill is the 180° quick turn (46 frames, a 4-frame tap is enough; not while running). **Shift** is aim; **Enter** confirms in menus. Measured with `bot measure`; see [Bot#movement-model](Bot.md#movement-model).
+- The DirectInput arrow codes (`Up = 0xC8`, `Left = 0xCB`, `Right = 0xCD`, `Down = 0xD0`) did **not** move Rebecca: with the default bindings the arrow keys move the partner (see [Workflow](Workflow.md)). `BotDikKeys.Up/Left/Right/Down` are still the right codes for the menu cursor.
+- On XInput gamepad (`InputFlags.Pad`), the D-pad is `BotXInputButtons.DPadUp / DPadDown / DPadLeft / DPadRight` (`0x0001..0x0008`), interact `A` (`0x1000`), cancel/run `B` (`0x2000`) / `X` (`0x4000`), `Start` (`0x0010`) opens the pause menu (measured, unfocused). `Back` (`0x0020`) is the debug menu's button and doesn't reach the game while the menu is installed; with `menu=0` it did nothing in play ([Debug Menu#controller](Debug-Menu.md#controller)). The other buttons' game actions are not measured. To use the pad, first send a neutral `Send-Re0Input -UsePad -TtlFrames 90` so the game attaches it.
 - Positions in the snapshot and in `Teleport` are stage coordinates (room-local `pos + translation`), and `yaw` equals `data/rooms` `headingDeg` after a warp.
 
-[[Bot]] (Bot v0, `tools/bot/Bot`) drives the game this way.
+[Bot](Bot.md) (Bot v0, `tools/bot/Bot`) drives the game this way.
 
 ## Input-Only Gameplay vs Debug Test Setup
 
-`tools/bot/Channel/` enforces the same boundary described in [[Room Data and Bot Plan]]:
+`tools/bot/Channel/` enforces the same boundary described in [Room Data and Bot Plan](Room-Data-and-Bot-Plan.md):
 
 - **`IBotGameplayContext` / `BotGameplayClient`**: exposes `PingAsync`, `GetSnapshotAsync`, `WaitNextFrameAsync`, `SendInputAsync`, `ClearInputAsync`, and disposal only. Unit test `BotGameplayClient_HasNoStateChangingMethodExceptInput` verifies via reflection that no debug/state-mutation method can leak onto the gameplay API.
-- **`BotDebugSetupClient`**: separate test-setup client for automated scenario fixtures (`WarpRoomAsync`, `TeleportAsync`, `GiveItemAsync`, `SetBagSlotAsync`, `EquipSlotAsync`, `ClearBagAsync`, `SetFlagAsync`, `SaveSlotAsync`, `LoadSlotAsync`, `SwitchCharacterAsync`, `SetHpAsync`, `SetInvincibleAsync`, `SetTeamModeAsync`, `SetSpeedMultiplierAsync`, `NewGameAsync`, `SkipMovieAsync`). Debug action kind **16 `OpenItemBox`** (no arguments) opens the item box screen in a seed with an item box, room playable ([[Item Box Screen]] § Testing; `Send-Re0DebugAction OpenItemBox`, `BotDebugSetupClient.OpenItemBoxAsync`). Debug action kind **15 `CoopTest`** (co-op test, also outside a room): `i0 = 1` drops the other player's story trigger replays for `i1` ms (0–60000), so this PC plays the next synced event directly (`Send-Re0DebugAction -Action CoopTest -I0 1 -I1 20000`). `i0 = 15` sets the door skip mode from the next door on, as `door_skip=` would (`i1`: 0 off, 1 always, 2 press, −1 back to the start-up mode; `Set-DoorSkip` in `tools/coop-test.ps1`). `i0 = 48` sends this game to the title screen, as Quit Game (`SyncGoToTitle`): the guest's Quit to title and rejoin on the same connection (`Quit-Rejoin` in `tools/coop-test.ps1`; [[Co-op#restart-markers-a-session-made-anew-on-one-pc-on-the-same-connection-branch-t3coop-restart-markers]]). `i0 = 61` starts (`i1 = 1`) or stops (`i1 = 0`) spectating the other player from code, as `coop::SpectateStart` / `SpectateStop` (`i2 = 1`: the label "Waiting for %s to reunite", else "Spectating"; `Spectate` in `tools/coop-test.ps1`; [[Co-op#spectating-across-rooms-the-swaps-camera-a-swap-that-waits-the-changes-veil-branch-t3coop-a1-spectate-swap]]). `i0 = 49` makes the host's record capture count as busy for `i1` ms (0–300000), as when its save manager is busy: it tests the retry of the guest's ask (since 16 Dec 2026, [[Co-op#review-fixes-a-the-f5-test-rows-a-barrier-stuck-in-playing-a-direct-playback-after-the-drop-the-asked-record-the-death-after-a-hand-back-the-join-hold-and-a-late-leave-branch-t3coop-review-fixes-a]]).
+- **`BotDebugSetupClient`**: separate test-setup client for automated scenario fixtures (`WarpRoomAsync`, `TeleportAsync`, `GiveItemAsync`, `SetBagSlotAsync`, `EquipSlotAsync`, `ClearBagAsync`, `SetFlagAsync`, `SaveSlotAsync`, `LoadSlotAsync`, `SwitchCharacterAsync`, `SetHpAsync`, `SetInvincibleAsync`, `SetTeamModeAsync`, `SetSpeedMultiplierAsync`, `NewGameAsync`, `SkipMovieAsync`). Debug action kind **16 `OpenItemBox`** (no arguments) opens the item box screen in a seed with an item box, room playable ([Item Box Screen](Item-Box-Screen.md) § Testing; `Send-Re0DebugAction OpenItemBox`, `BotDebugSetupClient.OpenItemBoxAsync`). Debug action kind **15 `CoopTest`** (co-op test, also outside a room): `i0 = 1` drops the other player's story trigger replays for `i1` ms (0–60000), so this PC plays the next synced event directly (`Send-Re0DebugAction -Action CoopTest -I0 1 -I1 20000`). `i0 = 15` sets the door skip mode from the next door on, as `door_skip=` would (`i1`: 0 off, 1 always, 2 press, −1 back to the start-up mode; `Set-DoorSkip` in `tools/coop-test.ps1`). `i0 = 48` sends this game to the title screen, as Quit Game (`SyncGoToTitle`): the guest's Quit to title and rejoin on the same connection (`Quit-Rejoin` in `tools/coop-test.ps1`; [Co-op#restart-markers-a-session-made-anew-on-one-pc-on-the-same-connection-branch-t3coop-restart-markers](Co-op.md#restart-markers-a-session-made-anew-on-one-pc-on-the-same-connection-branch-t3coop-restart-markers)). `i0 = 61` starts (`i1 = 1`) or stops (`i1 = 0`) spectating the other player from code, as `coop::SpectateStart` / `SpectateStop` (`i2 = 1`: the label "Waiting for %s to reunite", else "Spectating"; `Spectate` in `tools/coop-test.ps1`; [Co-op#spectating-across-rooms-the-swaps-camera-a-swap-that-waits-the-changes-veil-branch-t3coop-a1-spectate-swap](Co-op.md#spectating-across-rooms-the-swaps-camera-a-swap-that-waits-the-changes-veil-branch-t3coop-a1-spectate-swap)). `i0 = 49` makes the host's record capture count as busy for `i1` ms (0–300000), as when its save manager is busy: it tests the retry of the guest's ask (since 16 Dec 2026, [Co-op#review-fixes-a-the-f5-test-rows-a-barrier-stuck-in-playing-a-direct-playback-after-the-drop-the-asked-record-the-death-after-a-hand-back-the-join-hold-and-a-late-leave-branch-t3coop-review-fixes-a](Co-op.md#review-fixes-a-the-f5-test-rows-a-barrier-stuck-in-playing-a-direct-playback-after-the-drop-the-asked-record-the-death-after-a-hand-back-the-join-hold-and-a-late-leave-branch-t3coop-review-fixes-a)).
   - **Teleport caveat**: `Teleport` writes raw world `(x, y, z)` coordinates directly to `cUnit + 0x40` with no collision or floor-height snapping; callers must pass a valid walkable floor position so the unit does not fall below room geometry.
 
 ### SaveSlot / LoadSlot (Jan 28 2025)
@@ -142,12 +142,12 @@ Before #127, `LoadSlot` called `0x00613CC0` (op 4, a copy-save that overwrites s
 
 Since 15 Dec 2026 (`t3/enhanced-options-audio`). Kinds 17 and 18 stay with NewGame and SkipMovie (#171).
 
-* **19 `AudioTest`**: answered on the pipe thread, the ack's message is the sound output's state. `i0 = 0` reports, `1` makes the output again on Windows' default device (as a device change would), `2` on XAudio2 device `i1` (0–63). Message: `on dev 0/1 rebinds 1 fail 0 src 1/1 cyc y`. See [[Audio]].
-* **20 `SaveGame`**: the debug menu's Save game (save screen, no Ink Ribbon). Checked on the pipe thread first: `Rejected` with the reason as the message (`not in a game`, `game over`, `during a door or room change`, `during an event`, ...), else queued and run at the next playable frame (checked again there). See [[Debug Menu#save-game-refusals]].
+* **19 `AudioTest`**: answered on the pipe thread, the ack's message is the sound output's state. `i0 = 0` reports, `1` makes the output again on Windows' default device (as a device change would), `2` on XAudio2 device `i1` (0–63). Message: `on dev 0/1 rebinds 1 fail 0 src 1/1 cyc y`. See [Audio](Audio.md).
+* **20 `SaveGame`**: the debug menu's Save game (save screen, no Ink Ribbon). Checked on the pipe thread first: `Rejected` with the reason as the message (`not in a game`, `game over`, `during a door or room change`, `during an event`, ...), else queued and run at the next playable frame (checked again there). See [Debug Menu#save-game-refusals](Debug-Menu.md#save-game-refusals).
 
 ## LoaderTest (21)
 
-Since 16 Dec 2026 (`t3/enhanced-pause-death`), for the [[Pause Menu]] features. `i0`:
+Since 16 Dec 2026 (`t3/enhanced-pause-death`), for the [Pause Menu](Pause-Menu.md) features. `i0`:
 
 * **0** report, answered on the pipe thread: `slot 1 step 0 pause 1 gui 3 row 1/3 opt 0 mgr 0 phase 1` (the tracked last slot counted from 1, the reload's step, `sGamePause` state, `uGUIPause` state, the cursor's row / rows, Options open, the Options manager's state, the room phase).
 * **1** starts the game over for the controlled player (`sGameOver::initGameOver(unit, 0)`, without the death's motion). Queued and run at a playable room frame; `Ok` means queued.
@@ -158,7 +158,7 @@ Note: `UiState.pauseOpen` is `sSubMenu` mode 9, which is the status screen's Opt
 
 ## DisplayTest (22)
 
-Since 17 Dec 2026 (`t3/enhanced-c1-fullscreen`), for [[Loader#full-screen-and-alt-1617-dec-2026]]. Answered on the pipe thread; `Rejected` with `not installed` / `no window`. Nothing here takes the focus or makes real key presses: it posts the messages the window would get. `i0`:
+Since 17 Dec 2026 (`t3/enhanced-c1-fullscreen`), for [Loader#full-screen-and-alt-1617-dec-2026](Loader.md#full-screen-and-alt-1617-dec-2026). Answered on the pipe thread; `Rejected` with `not installed` / `no window`. Nothing here takes the focus or makes real key presses: it posts the messages the window would get. `i0`:
 
 * **0** the window: `fs1 borderless st94000000 0,0 3840x2160 cl3840x2160 t1` (`sRender::mFullScreen`, the device's mode: `windowed`, `borderless` or `exclusive`, the window's style, rect and client size in real pixels, Alt+Enter toggles applied).
 * **1** posts Alt+Enter (`WM_SYSKEYDOWN VK_RETURN` with Alt, `WM_SYSCHAR`, `WM_SYSKEYUP`).

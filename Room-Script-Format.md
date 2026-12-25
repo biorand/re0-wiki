@@ -56,7 +56,7 @@ struct Bes2Trigger {          // 0x10 bytes each, big-endian
 
 ### Bytecode encoding and opcode table (`0xCD57D8`)
 
-Each instruction begins with a big-endian `u16 opcode` indexing the table at `0xCD57D8`. Although earlier public notes (`[[References]]`) listed 312 entries, `0xCD57D8` in the Jan 28 2025 binary has **314 entries** (`0x000..0x139`; `0x138 SetDeltaTimer` and `0x139 CheckDeltaTimer` are used by shipped `.bes2` scripts).
+Each instruction begins with a big-endian `u16 opcode` indexing the table at `0xCD57D8`. Although earlier public notes ([References](References.md)) listed 312 entries, `0xCD57D8` in the Jan 28 2025 binary has **314 entries** (`0x000..0x139`; `0x138 SetDeltaTimer` and `0x139 CheckDeltaTimer` are used by shipped `.bes2` scripts).
 
 ```c
 struct OpcodeTableEntry {     // 0x0C bytes each at 0xCD57D8 (314 entries)
@@ -102,7 +102,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 * `targetRoomId` is always a canonical base room ID (`0..174`); dynamic variants are resolved by `bgchange.bct2`.
 * `targetEntry` indexes `mEntry` in the target room's `.bscn`.
 * `doorModelId` and `doorDir` (`0` or `1`) select `door\scene\d%02x%d` inside `nativePC/arc/game/d/d%02x.arc`. `doorModelId == 0` is used for non-door transitions (fades, lifts, vents, gondolas, cutscenes).
-* See [[Door Target Patching]] for rewiring `.bes2` door targets, `bgchange` scene `.arc` duplication, `.bds2`/`mEntry` rules, and pre-door cutscene caveats.
+* See [Door Target Patching](Door-Target-Patching.md) for rewiring `.bes2` door targets, `bgchange` scene `.arc` duplication, `.bds2`/`mEntry` rules, and pre-door cutscene caveats.
 
 ### Control flow, items, flags, co-op, and saves
 
@@ -114,7 +114,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `0x006` | `0x576570` | `U2` | `je` | Jump if comparison equal (`CmpRegImm` / `CmpResult`) |
 | `0x00D` | `0x576850` | `U2` | `gosub` | Subroutine call to absolute file offset (`sh0e.bes2` `0x899` has an unused `gosub 0`) |
 | `0x00E` | `0x5768A0` | `""` | `ret` | Return from `gosub` |
-| `0x033` | `0x578580` | `U1U1` | `mes_common` | `(u8 message, u8 0)`: shows message `message` of `message_commonmsg` (`nativePC/arc/message/msg_<lang>.arc`). Vanilla only uses `16` (the key-discard prompt); `14` is "It is locked.", which the door randomizer uses to seal doors ([[Door Target Patching]] § 10) |
+| `0x033` | `0x578580` | `U1U1` | `mes_common` | `(u8 message, u8 0)`: shows message `message` of `message_commonmsg` (`nativePC/arc/message/msg_<lang>.arc`). Vanilla only uses `16` (the key-discard prompt); `14` is "It is locked.", which the door randomizer uses to seal doors ([Door Target Patching](Door-Target-Patching.md) § 10) |
 | `0x014` | `0x576B60` | `Fn` | `ResFlag` | Read story flag (`sFlagManager` bit `0x000 + flag`) |
 | `0x015` | `0x576BF0` | `FnU1` | `ResFlagMB` | Read `U1` multi-bit field starting at story flag `Fn` (e.g. `pl19` `[0x109, 4]`) |
 | `0x01F` | `0x577220` | `U2FnU1` | `ParamFlagMB` | Write `Param` slot `U2` into `U1` story flags starting at `Fn` |
@@ -180,7 +180,7 @@ Operand signature tokens are parsed two characters at a time (all big-endian):
 | `37` (`0x25`) | `0x566F70` | `0` | `0` | Room tick / event process wait |
 | `40` (`0x28`) | `0x5673F0` | Zone index (`*b.evc2`) | Object / param | Puzzle object leaves event zone (`PuzzleObjectLeaveZone`) |
 
-> Types 4, 6, 12 and 14 were corrected in Dec 2026 from the handlers (M6 co-op, [[Co-op#m6-story]]); type 11 is `flag[p1] == 1` and (`p2 < 0` or `flag[p2] == 0`); type 38 (`0x567150`) is "the room's p1-th enemy record has a live unit with HP < 1".
+> Types 4, 6, 12 and 14 were corrected in Dec 2026 from the handlers (M6 co-op, [Co-op#m6-story](Co-op.md#m6-story)); type 11 is `flag[p1] == 1` and (`p2 < 0` or `flag[p2] == 0`); type 38 (`0x567150`) is "the room's p1-th enemy record has a live unit with HP < 1".
 
 > Note: Player `*b.evc2` zone containment is cached per frame into `unit+0x16E0` / `unit+0x16E4` (`0x521D09` / `0x522D69`, read by `0x522D80` and trigger helper `0x568550`).
 
@@ -319,4 +319,4 @@ Verified across all 109 main-game `.bes2` scripts, `*a.sbc` floor meshes, `*b.ev
   * Parsed all `550` loose and `530` ARC `.evc2` files (`b`/`c`/`d`/`f` layers) via `IntelOrca.Biohazard.Mt.EventCollision` and verified trigger CFG + zone + `.bscn` `mEntry` joins via `RoomTriggerJoin` (`biorand/biohazard-utils#19`) across all `109` main-game rooms, `50` variant rooms, and `43` Leech Hunter scripts (`249` reachable main-game doors, `12` save points, `6` key-check doors, `9` fixed script pickups, `0` cross-check errors against `DoorTable`/`DoorRules`/`map.json`).
   * Parsed all `179` `.bds2` files, `175` `.mloc` files, `220` `.bscn` files, and `bgchange.bct2` (`376` bytes) cleanly to EOF.
   * Extracted all `109` main-game rooms, `245` logical doors (`249` opcode offsets), and `12` save points into `data/map.draft.json`, confirming every `targetEntry < target.entryCount`, every `doorModel` exists in `nativePC/arc/game/d/`, all non-vehicle bidirectional pairs have symmetric `target` IDs, and all `109` rooms form `1` weakly connected component.
-* **Runtime verification**: Modifying a `.bes2` door target or lock via an overlay `.arc` in-game is pending Windows verification (see [[Door Target Patching]]).
+* **Runtime verification**: Modifying a `.bes2` door target or lock via an overlay `.arc` in-game is pending Windows verification (see [Door Target Patching](Door-Target-Patching.md)).

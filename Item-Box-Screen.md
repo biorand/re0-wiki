@@ -1,4 +1,4 @@
-RE1HD's item box screen in RE0 ([#133](https://github.com/biorand/re0/issues/133), laid out as RE1HD's in [#160](https://github.com/biorand/re0/issues/160), polished in [#172](https://github.com/biorand/re0/issues/172)). RE0 loads RE1HD's own list GUI, `other_box`, after two changes to the file. The loader shows it with a GUI unit of its own and lays its objects out as RE1HD's item box screen, with a sheet texture the generator builds from RE1HD's art and pieces of RE0's sub menu background. It covers the inventory's left side while the item box is open ([[Item Box]]). Addresses are for the Jan 28 2025 build.
+RE1HD's item box screen in RE0 ([#133](https://github.com/biorand/re0/issues/133), laid out as RE1HD's in [#160](https://github.com/biorand/re0/issues/160), polished in [#172](https://github.com/biorand/re0/issues/172)). RE0 loads RE1HD's own list GUI, `other_box`, after two changes to the file. The loader shows it with a GUI unit of its own and lays its objects out as RE1HD's item box screen, with a sheet texture the generator builds from RE1HD's art and pieces of RE0's sub menu background. It covers the inventory's left side while the item box is open ([Item Box](Item-Box.md)). Addresses are for the Jan 28 2025 build.
 
 Code: `tools/itembox-data` (`ItemBoxList.cs`, the file conversion; `ItemBoxSheet.cs` and `Dxt5.cs`, the sheet texture), `src/loader/src/enhanced/itemboxscreen.cpp` (the unit and its layout), `src/loader/src/enhanced/itembox.cpp` (rows, keys), `src/loader/src/enhanced/itembox_list.h` (what each line shows).
 
@@ -21,7 +21,7 @@ Before #172 (the frame has changed since; the list works the same):
 | In the box window | Scrolled | The end of the list |
 |---|---|---|
 | ![](images/item-box-screen/re0-window.jpg) | ![](images/item-box-screen/re0-scrolled.jpg) | ![](images/item-box-screen/re0-end.jpg) |
-* The list's files, built from RE1HD's `map.arc`, `subscr_eng.arc` and `subscr.arc`, are committed in `src/loader/res/itembox/` and built into `dinput8.dll` (since 17 Dec 2026; before, BioRand's seeds carried them). Options → Enhanced → Item box UI turns the list on and off ([[Item Box]] § Settings); RE1HD isn't needed to play. `tools/itembox-data` rebuilds the files (see `tools/README.md`).
+* The list's files, built from RE1HD's `map.arc`, `subscr_eng.arc` and `subscr.arc`, are committed in `src/loader/res/itembox/` and built into `dinput8.dll` (since 17 Dec 2026; before, BioRand's seeds carried them). Options → Enhanced → Item box UI turns the list on and off ([Item Box](Item-Box.md) § Settings); RE1HD isn't needed to play. `tools/itembox-data` rebuilds the files (see `tools/README.md`).
 
 ## GUI files
 
@@ -251,7 +251,7 @@ Its mouse areas (`mouse\subscr`, XFS, int32 rects on the 1280×720 screen) give 
 
 ## Testing
 
-* **RE0:** the debug menu's **Open item box** ([[Debug Menu]]) and the bot's debug action 16 `OpenItemBox` ([[Bot Channel]]) open the item box screen anywhere, as a typewriter does, with the item box on. With the harness: `Set-Re0Debug -Bot -BoxItems '3:15','40:150',…` fills the box, then `Send-Re0DebugAction OpenItemBox`.
+* **RE0:** the debug menu's **Open item box** ([Debug Menu](Debug-Menu.md)) and the bot's debug action 16 `OpenItemBox` ([Bot Channel](Bot-Channel.md)) open the item box screen anywhere, as a typewriter does, with the item box on. With the harness: `Set-Re0Debug -Bot -BoxItems '3:15','40:150',…` fills the box, then `Send-Re0DebugAction OpenItemBox`.
 * **Layout:** `tools/itembox-layout` (see above).
 * **RE1HD:** `tools/re1hd-helper` is a DLL that gbe_fork injects (its `DllsToInjectFolder`), so the game folder is not changed. With `type=5` in `re1hd-helper.ini` next to it, a sub screen that opens (`+0x60A4` 0) gets `+0x60A0` = 5: start a new game and press N to see RE1HD's item box screen in the first room. It logs the sub screen's fields to `%TEMP%\re1hd-helper.log`, and F5–F9 write fields listed in the ini.
 

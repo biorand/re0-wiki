@@ -1,6 +1,6 @@
 # Enemy Count
 
-Research for [#102](https://github.com/biorand/re0/issues/102): randomizing how many enemies a room has, including adding enemies to rooms that have none in vanilla. Addresses are for the Steam **Jan 28 2025** `re0hd.exe` ([[Executable]]). Related: [[Enemy Spawn Format]], [[Item Placement Format]], [[Loader]].
+Research for [#102](https://github.com/biorand/re0/issues/102): randomizing how many enemies a room has, including adding enemies to rooms that have none in vanilla. Addresses are for the Steam **Jan 28 2025** `re0hd.exe` ([Executable](Executable.md)). Related: [Enemy Spawn Format](Enemy-Spawn-Format.md), [Item Placement Format](Item-Placement-Format.md), [Loader](Loader.md).
 
 **Status: decided, option A** ([comment](https://github.com/biorand/re0/issues/102#issuecomment-7569562670)). Added enemies are new records appended at the end of a room's block; removed enemies are set to type `0` in place. Implemented behind `enemies/count/enabled` (default off), see [Implementation](#implementation-phase-2).
 
@@ -41,7 +41,7 @@ So:
 
 | Option | How | Save behaviour | Cost |
 |---|---|---|---|
-| **A. Append records to a room's block in `loctbl0100`** (recommended) | `ArrangeBuilderEntry.CreateEnemy` at the end of the room's block, so records already in the room keep their room index (`EnemyDeath(slot)`, `ObjPosSetOff` index, spoiler and spawn-log addresses stay valid). | Same seed: fine (above). Another seed's or vanilla save: spawn-pose resets can use the wrong pose. | Breaks the current rule "records are never added" (`ArrangeEdit`, `EnemyEdit`, [[Graph Design]]). Room indices of added records are new, so the spoiler lists them as additions. |
+| **A. Append records to a room's block in `loctbl0100`** (recommended) | `ArrangeBuilderEntry.CreateEnemy` at the end of the room's block, so records already in the room keep their room index (`EnemyDeath(slot)`, `ObjPosSetOff` index, spoiler and spawn-log addresses stay valid). | Same seed: fine (above). Another seed's or vanilla save: spawn-pose resets can use the wrong pose. | Breaks the current rule "records are never added" (`ArrangeEdit`, `EnemyEdit`, [Graph Design](Graph-Design.md)). Room indices of added records are new, so the spoiler lists them as additions. |
 | B. Append records to `locfix00` (fixed pool, slots `1000..1255`, not saved) | Same, in the table that is always loaded. | Killed added enemies come back after every save load (the fixed pool is re-read from disk; only 20 overflow slots keep state, meant for moved objects). | 164 free fixed slots. Mixes enemies into the obstacle table. |
 | C. Loader-side spawn | The loader calls `sGameChara::create` on room entry. | Needs its own persistence (dead / alive per seed) in the save or a side file. | New loader feature, largest change. |
 | D. Repurpose empty pickup records | Turn an empty `0x71` location into an enemy in place. | Fine. | Only exists when the item randomizer leaves locations empty, which the default config never does. |
@@ -90,7 +90,7 @@ From the issue and earlier findings; these apply whichever option is chosen.
 * **Combat rooms** (`cond 25` / `EnemyDeathTypeAll`, [#63](https://github.com/biorand/re0/issues/63)): keep at least one record of the checked type, or leave the room out. Removing all of them makes the check fire at once; removing the `ObjPosSetOff` target in `dm0a` hangs the game.
 * **One enemy sound bank per room** ([#81](https://github.com/biorand/re0/issues/81)): added enemies use the room's family.
 * **No Lurker** added anywhere ([#80](https://github.com/biorand/re0/issues/80), [#84](https://github.com/biorand/re0/pull/84)); **no wide family** (Hunter, Plague Crawler) on a point below `EnemyTypes.WideClearance` or in a narrow room ([#88](https://github.com/biorand/re0/pull/88)).
-* **Spawn points**: walkable cells of the room's main floor level with enough `<room>a.sbc` clearance (`RoomCollision.MeasureClearance`, [[Collision Format]]), away from `.bscn` entry points and door zones, apart from each other. Save and safe rooms stay empty.
+* **Spawn points**: walkable cells of the room's main floor level with enough `<room>a.sbc` clearance (`RoomCollision.MeasureClearance`, [Collision Format](Collision-Format.md)), away from `.bscn` entry points and door zones, apart from each other. Save and safe rooms stay empty.
 * **Budgets**: stay well under the limits above, and keep `sEnemy` pooled families (Cerberus, Plague Crawler) at or below 20 per room.
 * **Spoiler**: list added (new room index) and removed records; `tools/verify-seed.ps1` checks them in the spawn log.
 

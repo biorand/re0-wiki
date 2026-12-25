@@ -211,7 +211,7 @@ Implemented in `RoomCollision.BuildWalkGrid(...)` (`WalkGrid` / `WalkGridLevel`)
 
 ### Static inspection (`re0hd.exe`, base `0x400000`, no ASLR)
 
-The shipped `re0hd.exe` `.text` section (`0x00401000..0x00CB088B`) is encrypted with SteamStub Variant 3.1 (see [[Executable]]); unencrypted `.rdata` metadata identifies the collision and player subsystems:
+The shipped `re0hd.exe` `.text` section (`0x00401000..0x00CB088B`) is encrypted with SteamStub Variant 3.1 (see [Executable](Executable.md)); unencrypted `.rdata` metadata identifies the collision and player subsystems:
 
 | Address (`.rdata`) | Symbol / String | Context |
 |---|---|---|
@@ -235,7 +235,7 @@ Because `playerRadius = 35.0` pinches off `75.0`-unit stairs like `tr08` on a `2
 
 ## 7. Enemy spawn clearance (`RoomCollision.MeasureClearance`)
 
-`IntelOrca.Biohazard.Mt.Collision.RoomCollision.MeasureClearance(position, wallMask = 0x5)` in `lib/biohazard-utils` (`src/IntelOrca.Biohazard/Mt/Collision/RoomCollision.cs`, biohazard-utils #18) measures the horizontal room around an enemy spawn on `<room>a.sbc`. `tools/enemies/generate-enemies.cs` stores it as `clearance` (cm) in `src/BioRand.RE0/data/enemies.json`, and the enemy randomizer compares it with `EnemyTypes.WideClearance = 50` (see [[Enemy Spawn Format]]). Until `biorand/re0#104` the randomizer had its own copy in `src/BioRand.RE0/Randomization/RoomCollision.cs`; that file is gone and callers use the library class (same `FromSceneArc` / `FromSbc` / `MeasureClearance` / `GetSceneArcRelativePath` / mask constants, namespace `IntelOrca.Biohazard.Mt.Collision`).
+`IntelOrca.Biohazard.Mt.Collision.RoomCollision.MeasureClearance(position, wallMask = 0x5)` in `lib/biohazard-utils` (`src/IntelOrca.Biohazard/Mt/Collision/RoomCollision.cs`, biohazard-utils #18) measures the horizontal room around an enemy spawn on `<room>a.sbc`. `tools/enemies/generate-enemies.cs` stores it as `clearance` (cm) in `src/BioRand.RE0/data/enemies.json`, and the enemy randomizer compares it with `EnemyTypes.WideClearance = 50` (see [Enemy Spawn Format](Enemy-Spawn-Format.md)). Until `biorand/re0#104` the randomizer had its own copy in `src/BioRand.RE0/Randomization/RoomCollision.cs`; that file is gone and callers use the library class (same `FromSceneArc` / `FromSbc` / `MeasureClearance` / `GetSceneArcRelativePath` / mask constants, namespace `IntelOrca.Biohazard.Mt.Collision`).
 
 1. **Wall segments at the spawn height `y`**: faces with `(layerMask & wallMask) != 0`, `|normal.y| <= 0.7`, `ymax >= y + 10` and `ymin <= y + 55`. Each face becomes its longest XZ edge (dropped if shorter than `1` unit) with the unit XZ normal, deduplicated on endpoints rounded to `0.1` and normal rounded to `0.01`.
 2. **No segments**: clearance is `150` (the cap).

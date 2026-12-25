@@ -1,6 +1,6 @@
 # Arklay export: schema research and RE0 mapping
 
-Research and the graph export for [#98](https://github.com/biorand/re0/issues/98) (step 6 of [[Room Data and Bot Plan]]): how
+Research and the graph export for [#98](https://github.com/biorand/re0/issues/98) (step 6 of [Room Data and Bot Plan](Room-Data-and-Bot-Plan.md)): how
 `data/rooms/*.json` and the randomizer's map (`src/BioRand.RE0/data/map.json`) would map onto Arklay's room,
 graph and room-fact files, and what `tools/rooms export-arklay` writes today.
 
@@ -90,8 +90,8 @@ Per-room bot facts: `<avoid>`, `<revisit>`, `<fight>`, `<leave>` with a door `sl
 | `map.json` rooms, doors (`target`, `kind`, `randomize`, `requires`) | `random.xml` `<room>`, `<door>` | Direct for `target`, `kind`, `randomize`; logical nodes (`tr0c-west`, 14 of 123) map to `<base>/<PART>` keys |
 | `requires` atoms (`item` 51, `flag` 53, `room` 4, `character` 46, `together` 1) | `requires` atoms | **Blocked** for `character(...)` and `together(...)` (decision 4) |
 | `map.json` `characters`, `splits`, room `character`/`split` | none | **Blocked** (decision 4) |
-| `pickups[]` + `map.json` items | `random.xml` `<item>` | `flag` (pickup flag) and `type` mean RE 1 script fields; RE0 placements live in `.loc2`/`.bes2` (see [[Item Placement Format]]) |
-| `enemies[]` | `<enemies>`, `<spot>`, `map.xml` `<enemies>` | Spots derivable; rules and catalogue need RE0 enemy kinds (see [[Enemy IDs]]) |
+| `pickups[]` + `map.json` items | `random.xml` `<item>` | `flag` (pickup flag) and `type` mean RE 1 script fields; RE0 placements live in `.loc2`/`.bes2` (see [Item Placement Format](Item-Placement-Format.md)) |
+| `enemies[]` | `<enemies>`, `<spot>`, `map.xml` `<enemies>` | Spots derivable; rules and catalogue need RE0 enemy kinds (see [Enemy IDs](Enemy-IDs.md)) |
 | Bot room facts (step 5) | `bot.xml` | **Not available**: step 5 ([#97](https://github.com/biorand/re0/issues/97)) has not produced room facts; `overrides.json` is empty |
 
 ## Schema differences
@@ -110,7 +110,7 @@ Per-room bot facts: `<avoid>`, `<revisit>`, `<fight>`, `<leave>` with a door `sl
    position, a look-at point and an integer projection `fov`, with mask sprites for depth. There is no settled
    conversion, and RE0 has no mask pages.
 6. **Scripts and zones.** Arklay rooms run SCD/`akscr` scripts that arm doors, items and action zones. RE0 runs
-   `.bes2` (see [[Room Script Format]]); the plan rules out an RE0 VM in Arklay. Without a script, an exported
+   `.bes2` (see [Room Script Format](Room-Script-Format.md)); the plan rules out an RE0 VM in Arklay. Without a script, an exported
    room has no doors or action zones in the engine; `<doors>` only overrides an AOT's target.
 7. **Strict reader.** `room.xml` refuses unknown elements and attributes, so RE0-only facts (floor levels,
    walk grid, `mTrans`, partner entries, variant flags) cannot ride along in the same file without an Arklay
@@ -222,5 +222,5 @@ harmless today. A future Arklay check that every door target exists would trip o
 
 * `<entrance>` (arrival points) and enemy `<spot>`s: need decision 2.
 * Item `flag` (pickup flag) and enemy rules: RE0 places items and enemies through `.loc2` and `sArrange`, not
-  RE 1 script fields (see [[Item Placement Format]] and [[Enemy IDs]]).
+  RE 1 script fields (see [Item Placement Format](Item-Placement-Format.md) and [Enemy IDs](Enemy-IDs.md)).
 * `room.xml`, cameras, collision, masks and scripts: decisions 2, 3 and 5 and #94.

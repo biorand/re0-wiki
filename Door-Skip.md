@@ -5,7 +5,7 @@ The door skip ([#138](https://github.com/biorand/re0/issues/138)) cuts the door 
 | What | When | What happens |
 |---|---|---|
 | Cut a door short | always | The door plays as usual. Pressing the action button cuts it short: the screen fades out as soon as the next room has loaded. |
-| Door skip: On | Options → **Enhanced** → Door skip ([[Options Menu]] § Enhanced settings) | No door animation and no door sound: the screen fades out and the next room fades in, the way the game goes through a vent (door model 0). |
+| Door skip: On | Options → **Enhanced** → Door skip ([Options Menu](Options-Menu.md) § Enhanced settings) | No door animation and no door sound: the screen fades out and the next room fades in, the way the game goes through a vent (door model 0). |
 
 All addresses are for the **Jan 28 2025** `re0hd.exe` (image base `0x400000`, no ASLR).
 
@@ -26,7 +26,7 @@ room=tr04
 
 ## The door transition (Jan 28 2025)
 
-A room script's `door` opcode (`0x579010`) calls `sDoorLoad::request` (`0x552AE0`) → **`sDoorLoad::start`** (`0x552B50`, `__thiscall(sDoorLoad*, room, entry, model, dir, noFade)`, `ret 0x14`), which asks `sRoomControl` for room phase 4 (see [[Door Target Patching]] § 2 for the opcodes). The loader's warps use the same call with model 0 ([[Loader]] § How the warp works).
+A room script's `door` opcode (`0x579010`) calls `sDoorLoad::request` (`0x552AE0`) → **`sDoorLoad::start`** (`0x552B50`, `__thiscall(sDoorLoad*, room, entry, model, dir, noFade)`, `ret 0x14`), which asks `sRoomControl` for room phase 4 (see [Door Target Patching](Door-Target-Patching.md) § 2 for the opcodes). The loader's warps use the same call with model 0 ([Loader](Loader.md) § How the warp works).
 
 * **`cRoomPhaseDoorLoad::update`** (`0x607900`, vtable slot at `0xCE6944`) calls `sDoorLoad`'s update every frame and, once `+0x43` is set, pops the phase (`0x60A330`) and calls `0x610FC0` and `0x610F30` on `sRoomControl` (the room's fade-in *(inferred)*).
 * **`sDoorLoad`** (`*0xDCBEB8`, vtable `0xCD3120`, constructor `0x551720`). Update: slot 6, **`0xCD3138` → `0x552300`**.
@@ -66,7 +66,7 @@ The update returns at once while `sMain+0x60 == 0 && sMain+0x64 != 0` (paused) o
 
 ### Action during a door
 
-The action button (F on the keyboard) is read through the game's input object for player 1, `*(sPad+0xC24)` (`sPad*` at `0xE2D7C8`): its vtable slot `0x44` is what a door trigger checks (cond 31, `0x566790`). The keyboard-and-mouse class (vtable `0xCE54C0`) answers it from the configured key's bit in `[0xE2E148]+0x120` or the left mouse button (`0x5FE8F0`). The usual way to that object, `0x600630(index)`, hands out a dummy (`sPad+0xC34`, vtable `0xCE58B8`) while the game-state flags have `0x2000` or `0x102` set, and a door load sets `0x300` ([[Co-op]] § results), so the loader reads `sPad+0xC24` directly.
+The action button (F on the keyboard) is read through the game's input object for player 1, `*(sPad+0xC24)` (`sPad*` at `0xE2D7C8`): its vtable slot `0x44` is what a door trigger checks (cond 31, `0x566790`). The keyboard-and-mouse class (vtable `0xCE54C0`) answers it from the configured key's bit in `[0xE2E148]+0x120` or the left mouse button (`0x5FE8F0`). The usual way to that object, `0x600630(index)`, hands out a dummy (`sPad+0xC34`, vtable `0xCE58B8`) while the game-state flags have `0x2000` or `0x102` set, and a door load sets `0x300` ([Co-op](Co-op.md) § results), so the loader reads `sPad+0xC24` directly.
 
 ## How the loader skips (`doorskip.cpp`)
 
@@ -80,7 +80,7 @@ Nothing in a room script changes: locked doors, key prompts and messages run bef
 
 ## Timings
 
-Measured on Windows with the loader's log lines (from `door: <from> -> <to>` to `room=<to>`, so from the first frame of the door to the first playable frame), on a new game on Normal with Billy in the party (`mod.ini` `start=tr02:0`), driven through the [[Bot Channel]] (warp to the door, teleport into its zone facing it, F). December 2026.
+Measured on Windows with the loader's log lines (from `door: <from> -> <to>` to `room=<to>`, so from the first frame of the door to the first playable frame), on a new game on Normal with Billy in the party (`mod.ini` `start=tr02:0`), driven through the [Bot Channel](Bot-Channel.md) (warp to the door, teleport into its zone facing it, F). December 2026.
 
 ### Vanilla against Always
 

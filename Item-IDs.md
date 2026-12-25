@@ -6,13 +6,13 @@ All executable addresses assume the **Jan 28 2025** Steam build (`MasterRelease 
 
 ## Verification
 
-* **Static game-data extraction only** (live in-game item replacement / overlay testing not yet performed per [[Workflow]]):
+* **Static game-data extraction only** (live in-game item replacement / overlay testing not yet performed per [Workflow](Workflow.md)):
   * `nativePC/arc/message/msg_eng.arc` (`message\message_item_name_eng`, `message\message_item_text_eng`, `message\message_status_msg_eng`, `message\message_blend_eng`, `message\message_omake_eng`, `message\win\message_file_text_eng`) and `msg_jpn.arc`.
   * `nativePC/arc/ui/item_tex.arc` (116 icon textures: `100×80` single-slot vs `200×80` two-slot).
   * `nativePC/arc/game/{we,cu,am,re,sa,ke,mp,fa}/` model/pickup archives (`b` examine, `s` pickup, `h` held).
   * `nativePC/arc/game_systems/ingame.arc` (`item\itemAngleData`), `arrange/loctbl.arc`, and all 218 `.bes2` scripts in `nativePC/arc/scene/*.arc`.
   * `re0hd.exe` `.rdata` item tables (`0x00CC6E40`–`0x00CC7B9F`, `0x00CE209C`–`0x00CE269B`).
-* Cross-checked against [[References]]: `RE_InventoryMod`, `RE0-Autosplitter`, and `SRTPluginProviderRE0`.
+* Cross-checked against [References](References.md): `RE_InventoryMod`, `RE0-Autosplitter`, and `SRTPluginProviderRE0`.
 
 ## Category layout and asset naming
 

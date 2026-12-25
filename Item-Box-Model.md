@@ -1,8 +1,8 @@
-The item box model from Resident Evil HD Remaster (RE1HD, Steam app 304240) in an RE0 room, for the `Box` item box mode ([#132](https://github.com/biorand/re0/issues/132)). The access through typewriters is on [[Item Box]].
+The item box model from Resident Evil HD Remaster (RE1HD, Steam app 304240) in an RE0 room, for the `Box` item box mode ([#132](https://github.com/biorand/re0/issues/132)). The access through typewriters is on [Item Box](Item-Box.md).
 
 ![The RE1HD item box in tr04, next to the typewriter](images/item-box-model/tr04.png)
 
-Status (17 Dec 2026, branch `inventory-size-poc`, [#190](https://github.com/biorand/re0/pull/190)): the box is a feature of the loader alone. With Options → Enhanced → Item box = Boxes ([[Item Box]] § Settings), the loader places RE1HD's box **at full size** in 10 save rooms at runtime, with no change to the game's files ([Placing the box](#placing-the-box-the-loader)): its archive is built into `dinput8.dll`, its collision is an entry in the game's obstacle table, and examining it opens the lid, then the item box, and the lid closes afterwards. `tr04` and `dm03` have no box (no spot fits, [Placements](#placements)). BioRand no longer has anything to do with the box. Before, BioRand's seeds placed a half-size box through `locfix00`, the rooms' event collision and their scripts; that is described where it still explains something.
+Status (17 Dec 2026, branch `inventory-size-poc`, [#190](https://github.com/biorand/re0/pull/190)): the box is a feature of the loader alone. With Options → Enhanced → Item box = Boxes ([Item Box](Item-Box.md) § Settings), the loader places RE1HD's box **at full size** in 10 save rooms at runtime, with no change to the game's files ([Placing the box](#placing-the-box-the-loader)): its archive is built into `dinput8.dll`, its collision is an entry in the game's obstacle table, and examining it opens the lid, then the item box, and the lid closes afterwards. `tr04` and `dm03` have no box (no spot fits, [Placements](#placements)). BioRand no longer has anything to do with the box. Before, BioRand's seeds placed a half-size box through `locfix00`, the rooms' event collision and their scripts; that is described where it still explains something.
 
 ## RE1HD's files in RE0
 
@@ -10,7 +10,7 @@ RE1HD (`bhd.exe`) and RE0 HD use the same MT Framework port, so most of its file
 
 | Format | RE1HD | RE0 | In RE0 |
 | --- | --- | --- | --- |
-| `.arc` ([[ARC Format]]) | version 7, zlib | version 7, zlib | All 3,809 archives read with `ArcFile` (biohazard-utils). |
+| `.arc` ([ARC Format](ARC-Format.md)) | version 7, zlib | version 7, zlib | All 3,809 archives read with `ArcFile` (biohazard-utils). |
 | `.mod` (`rModel`, `0x58A15856`) | version 210 (`0xD2`) | 210 | Loads unchanged. Same vertex format hashes (`0xB0983013`, `0xA8FAB018`). |
 | `.tex` (`rTexture`, `0x241F5DEB`) | `0x209D` | `0x209D` | Loads unchanged. Same format codes (`0x14`, `0x18`, `0x19`, `0x1F`; RE1HD also uses `0x13` and `0x2B`, not checked). |
 | `.mrl` (`rMaterial`, `0x2749C8A8`) | `0x22` | `0x22` | **Does not load.** See [Materials](#materials). |
@@ -31,7 +31,7 @@ The model is centred on its origin: x −70…70, y 0…85, z −50…41. Its ma
 
 ## Obstacle models in RE0
 
-RE0 places fixed objects (crates, the train's props) as `uObstacle` units: arrange records with entity type `0x70` in `arrange\locfix00` of `nativePC\arc\arrange\loctbl.arc` ([[Item Placement Format]]). `locfix00` is loaded with every story mode. The record's subtype is the model:
+RE0 places fixed objects (crates, the train's props) as `uObstacle` units: arrange records with entity type `0x70` in `arrange\locfix00` of `nativePC\arc\arrange\loctbl.arc` ([Item Placement Format](Item-Placement-Format.md)). `locfix00` is loaded with every story mode. The record's subtype is the model:
 
 | Address | What |
 | --- | --- |
@@ -81,7 +81,7 @@ The box then renders with RE0's standard shading. Without a material whose name 
 | `model\ia\ia7f\ia7f` | `.mod` | RE1HD `ido012.mod`, at full size |
 | `motion\ia\ia7f\ia7f` | `.lmt` | RE1HD `motion\ido\ido012`, its two motions swapped ([Lid animation](#lid-animation)) |
 
-The built archive is committed at `src/loader/res/itembox/nativePC/arc/game/ia/ia7f/ia7f.arc` (with the list screen's files, [[Item Box Screen]]) and built into `dinput8.dll` as an RCDATA resource (`res/embedded.rc.in`, `src/enhanced/embedded.h`). The loader serves those resources as a built-in mod of stored zip entries read from memory, listed before every mod in `mods\`, so a mod's own copy of a file wins (log `mods: 1. (built in) (4 files)`, `zip ...\ia7f.arc <- (built in)`). The tool `tools/itembox-data` builds the files again from RE1HD's `r100.arc` and RE0's `na02.arc`:
+The built archive is committed at `src/loader/res/itembox/nativePC/arc/game/ia/ia7f/ia7f.arc` (with the list screen's files, [Item Box Screen](Item-Box-Screen.md)) and built into `dinput8.dll` as an RCDATA resource (`res/embedded.rc.in`, `src/enhanced/embedded.h`). The loader serves those resources as a built-in mod of stored zip entries read from memory, listed before every mod in `mods\`, so a mod's own copy of a file wins (log `mods: 1. (built in) (4 files)`, `zip ...\ia7f.arc <- (built in)`). The tool `tools/itembox-data` builds the files again from RE1HD's `r100.arc` and RE0's `na02.arc`:
 
 ```
 dotnet run --project tools/itembox-data -- --re0 <RE0 folder> --re1hd <RE1HD folder>

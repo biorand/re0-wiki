@@ -314,7 +314,7 @@ Optional JSONC file (comments and trailing commas allowed) merged after extracti
 
 ### Live Verification (Jan 28 2025 build, bot snapshot, [#94](https://github.com/biorand/re0/issues/94) / [#96](https://github.com/biorand/re0/issues/96))
 
-Measured on Windows with the loader's [[Bot Channel]] (`bot=1`): a new game on Normal, Control Type Original, then the `WarpRoom` debug action to each entry and `GetSnapshot` once the room was playable (Rebecca controlled). `live` is the snapshot's `posX/Y/Z` (`cUnit + 0x40`) and `yaw` (`QuatToYaw`, in degrees).
+Measured on Windows with the loader's [Bot Channel](Bot-Channel.md) (`bot=1`): a new game on Normal, Control Type Original, then the `WarpRoom` debug action to each entry and `GetSnapshot` once the room was playable (Rebecca controlled). `live` is the snapshot's `posX/Y/Z` (`cUnit + 0x40`) and `yaw` (`QuatToYaw`, in degrees).
 
 | Room | Entry | `pos` (local) | `translation` | `pos + translation` | Live position | `headingDeg` | Live yaw |
 |---|---|---|---|---|---|---:|---:|
@@ -342,11 +342,11 @@ Every live position is within 0.6 units of `pos + translation` (the spawn is not
 
 1. **World vs room-local**: `cUnit + 0x40` is the stage position `pos + translation` in all three axes, also with zero `translation` (`ch00`). Room-local = live − `translation`.
 2. **Heading**: live yaw = `headingDeg` (`-rot0.y`), forward = `(sin yaw, cos yaw)`: `0° = +Z`, `+90° = +X`, `±180° = -Z`, `-90° = -X`. Measured by walking: W at yaw `0°` moved `+Z` (`tr05`, `Z` 185.7 → 205.0), at `-90°` moved `-X` (`X` 71.2 → 46.5), at `136.3°` moved `(+24.3, −26.4)`, a direction of `137.4°` (`pl01`).
-3. **Handedness**: A raises yaw, D lowers it, at 2.571° per frame from the fourth frame of the press (A for 20 frames: 90° → 136.3°; A for 78 frames: −180° → −2.2°; D for 40 frames: 0° → −90°; rate from `bot measure`, see [[Bot#movement-model]]). Seen from above (`+Y`, `X` right, `Z` down as in the SVGs), A turns counter-clockwise.
+3. **Handedness**: A raises yaw, D lowers it, at 2.571° per frame from the fourth frame of the press (A for 20 frames: 90° → 136.3°; A for 78 frames: −180° → −2.2°; D for 40 frames: 0° → −90°; rate from `bot measure`, see [Bot#movement-model](Bot.md#movement-model)). Seen from above (`+Y`, `X` right, `Z` down as in the SVGs), A turns counter-clockwise.
 4. **Camera eye/target**: not checked yet; `cameras[].target` stays `null`.
-5. **Player radius**: 30 units, measured in `tr05` (see [§ 3](#3-coordinate-conventions)). Walk speed is 1.567 units per frame and run (Space) 4.443 after a 3-frame onset ([[Bot#movement-model]]).
+5. **Player radius**: 30 units, measured in `tr05` (see [§ 3](#3-coordinate-conventions)). Walk speed is 1.567 units per frame and run (Space) 4.443 after a 3-frame onset ([Bot#movement-model](Bot.md#movement-model)).
 
-Controls for automation (default keyboard, Control Type Original): W/S walk, A/D turn, F interact. The bot channel's DirectInput arrow codes (`0xC8`…) do not move Rebecca; the arrow keys move the partner (see [[Workflow]]). F with Rebecca at local `Z ≈ 200` facing `+Z` opened the `tr05` door (zone `b[0]` from `Z = 225`) to `tr02:4`, matching `doors[0]`.
+Controls for automation (default keyboard, Control Type Original): W/S walk, A/D turn, F interact. The bot channel's DirectInput arrow codes (`0xC8`…) do not move Rebecca; the arrow keys move the partner (see [Workflow](Workflow.md)). F with Rebecca at local `Z ≈ 200` facing `+Z` opened the `tr05` door (zone `b[0]` from `Z = 225`) to `tr02:4`, matching `doors[0]`.
 
 ### Reference Checkpoints (8 Representative Rooms)
 

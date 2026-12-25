@@ -121,7 +121,7 @@ All 9 class hashes observed across the 220 `.bscn` files resolve directly to DTI
 | `0x0AE79691` | `SceneAnimSeqXml` | Scene animation sequence (`mSceneAnimSeq`) |
 
 > [!IMPORTANT]
-> **There is no `mCutTbl` and there are no camera switch volumes in `.bscn`.** Camera cuts live in `rSceneInfo.mCameraList` (plus `mUpcutCameraList` for close-up inspection cuts). Camera cut switching is driven by `.evc2` polygons (`*c.evc2` / `.bes2` condition `35`, see [[Room Script Format]] § 5 and § 7).
+> **There is no `mCutTbl` and there are no camera switch volumes in `.bscn`.** Camera cuts live in `rSceneInfo.mCameraList` (plus `mUpcutCameraList` for close-up inspection cuts). Camera cut switching is driven by `.evc2` polygons (`*c.evc2` / `.bes2` condition `35`, see [Room Script Format](Room-Script-Format.md) § 5 and § 7).
 
 ---
 
@@ -215,7 +215,7 @@ Each `SceneCameraXml` declares **42** properties:
 
 * **Camera Euler convention**: exact rotation order, handedness, and relationship between `SceneCameraXml.rot`, `fov_flag`/`dist`, and world eye/target vectors (to be settled in Step 2 / [#94](https://github.com/biorand/re0/issues/94)).
 * **Exact semantics** of `SceneCameraXml.dnear` / `dfar` / `dsize`, `ObjectNear`, `roomNo`, `se`, `mirror.pos` / `mirror.dir`, `bg[0..1].offset`, `SceneShadowXml` projection math, `NeckPointXml`, `SeTableXml` indices, `SceneAnimSeqXml.data` bytecode/keyframes, `mSceneChorus`, `mOtherArea`, and `mEventAnim`.
-* **`bt02` variant entry truncation**: `bt02` has `7` entries (`0..6`), while its `bgchange` variants have fewer (`bt06`: `2`, `bt07`: `3`, `bt08`: `4`); see [[Door Target Patching]] § 5.
+* **`bt02` variant entry truncation**: `bt02` has `7` entries (`0..6`), while its `bgchange` variants have fewer (`bt06`: `2`, `bt07`: `3`, `bt08`: `4`); see [Door Target Patching](Door-Target-Patching.md) § 5.
 
 ---
 

@@ -1,6 +1,6 @@
 # Enemy IDs
 
-All addresses, tables, and asset lists below apply to the **Jan 28 2025** Steam build (`MasterRelease Jan 28 2025 16:45:59`, 32-bit x86, image base `0x400000`, no ASLR; see [[Executable]]).
+All addresses, tables, and asset lists below apply to the **Jan 28 2025** Steam build (`MasterRelease Jan 28 2025 16:45:59`, 32-bit x86, image base `0x400000`, no ASLR; see [Executable](Executable.md)).
 
 ## Summary
 
@@ -51,7 +51,7 @@ All 15 zombie classes share identical vtable methods (`start 0x420ab0`, `damage 
 | `0x40` | `uEnemy40` | Leech | `game/em/em40/em40.arc` | `sound/se/enemy/em40.arc` | Regular (swarm) | 10×7×25 | 135 in 7 rooms (0) | Inherits `uLeechBase`. Always placed in swarms of 15 (`tr0c`, `sh04`, `sh16`, `sh17`, `ch05`) or 30 (`pl09`, `pl0e`). Tiny floor crawler. |
 | `0x43` | `uEnemy43` | Mimicry Marcus (Leech Zombie) | `game/em/em43/em43.arc` | `sound/se/enemy/em44.arc` (`SE[27]`) | **Mini-boss / semi-scripted** | 172×179×34 | 10 in 10 rooms (5 in 5) | Uses `motion\em\em44\em44` and `SE[27]`. Spawns companion units (`0x44`, `0x45`, `0x41`). Always 1 per room (`tr0f`, `sh04/05/16/17/1b`, `ch03/04/0b`, `pl04`). Five rooms (`sh05/16/17/1b`, `ch0b`) check `EnemyDeathTypeAll(0x43, 0)` for BGM/state. Partner targeting ignores partners >`200.0` vertical units away (`0x4b15f0`). |
 
-### Bosses (7 IDs — keep vanilla per [[Plan]])
+### Bosses (7 IDs — keep vanilla per [Plan](Plan.md))
 
 | ID | Class | Name | Asset arc (`nativePC/arc/...`) | SE arc | Boss / scripted | Model AABB (W×H×D cm) | Normal room | Notes |
 |----|-------|------|--------------------------------|--------|-----------------|------------------------|-------------|-------|
@@ -101,7 +101,7 @@ The `game/em/` directory also stores playable character, outfit, head, and hand 
 | `em95` | Billy outfit: Jacket (`em95`). |
 | `ema5` (`ema5.arc`, `ema5_common.arc`), `ema6`, `ema7`, `ema8` | Wesker Mode playable Albert Wesker (body + `ema5WkA` motions/effects, head `ema6`, hands `ema7`/`ema8`). |
 
-Non-enemy unit kinds also appearing in `loctbl.arc` / `locfix00..03`: `0x02` (Rebecca spawn), `0x05` (Billy spawn), `0x70` (fixed room props/typewriters in `locfix`), `0x71` (floor items), `0x78` (18 markers at script-given item pickups, never spawned; see [[Item Placement Format]]).
+Non-enemy unit kinds also appearing in `loctbl.arc` / `locfix00..03`: `0x02` (Rebecca spawn), `0x05` (Billy spawn), `0x70` (fixed room props/typewriters in `locfix`), `0x71` (floor items), `0x78` (18 markers at script-given item pickups, never spawned; see [Item Placement Format](Item-Placement-Format.md)).
 
 ---
 
@@ -280,11 +280,11 @@ struct Loc2Entry {       // 32 bytes (0x20)
 
 ---
 
-## Cross-check against [[References]] & verification status
+## Cross-check against [References](References.md) & verification status
 
 * **Cross-checked against** [Precyse/Tether `RE0_NOTES.md`](https://github.com/Precyse/Tether/blob/HEAD/docs/RE0_NOTES.md) (`enemy_policy.h`, `game.h`), Resident Evil Modding Boards **RE0HD ARC LIST**, [SpeedrunTooling/SRTPluginProviderRE0](https://github.com/SpeedrunTooling/SRTPluginProviderRE0), and direct inspection of the Jan 28 2025 `re0hd.exe` `.rdata`/`.data`, `loctbl.arc`, all 61 `game/em/` arcs, all 20 `sound/se/enemy/` arcs, all 220 `.bscn` scene files, all `room/` arcs, and all `.bes2` room scripts.
 * **Corrections vs Tether `RE0_NOTES.md`**: Tether's "Boss targets" table marked three identities as `(unverified)` with swapped labels (`0x31` as Proto-Tyrant, `0x37/0x38` as Stinger, and `0x34` as Cerberus). Direct inspection of `loctbl0100` rooms, `.mod` AABBs, and `.mrl`/`.tex` names confirms **`0x2a` = Cerberus**, **`0x31` = Stinger** (`tr0b`), **`0x34` = Giant Spider** (`dm00`/`dm09`, `em34_fang`/`em34_leg`), and **`0x37`/`0x38` = Proto-Tyrant 1st/2nd** (`bt02`/`pl13`).
-* **Verification status**: All IDs, arc paths, SE mappings, vtables, model/room dimensions, and script references are **statically verified** from the Jan 28 2025 game files. **Cross-family swaps were verified in game** for Cerberus, Hunter, Plague Crawler, Eliminator and Lurker in zombie (and some Cerberus/Hunter) slots: see [Enemy Spawn Format § Cross-family swaps verified in game](Enemy-Spawn-Format#cross-family-swaps-verified-in-game-60) ([#60](https://github.com/biorand/re0/issues/60)).
+* **Verification status**: All IDs, arc paths, SE mappings, vtables, model/room dimensions, and script references are **statically verified** from the Jan 28 2025 game files. **Cross-family swaps were verified in game** for Cerberus, Hunter, Plague Crawler, Eliminator and Lurker in zombie (and some Cerberus/Hunter) slots: see [Enemy Spawn Format § Cross-family swaps verified in game](Enemy-Spawn-Format.md#cross-family-swaps-verified-in-game-60) ([#60](https://github.com/biorand/re0/issues/60)).
 
 ### Cross-family behaviour seen in game (#60)
 
@@ -293,5 +293,5 @@ struct Loc2Entry {       // 32 bytes (0x20)
 * **Lurker (`0x30`)**: the AI goes to the room's water anchor, ignoring the record's position. A second Lurker in a water room lands on the vanilla one, and both are pushed out (in `pl0f` they rose without stopping). Do not place a Lurker where one already is; the randomizer places none ([#80](https://github.com/biorand/re0/issues/80)).
 * **Hunter (`0x2F`) / Plague Crawler (`0x2C`)**: they chase, attack and die in zombie slots, including `dm06` (250 cm ceiling) and `ch07` (610 cm wide). A zombie spot next to furniture can trap them: the `pl05/0` Hunter spawns inside the billiard table ([#82](https://github.com/biorand/re0/issues/82)). Hunter decapitation and Plague Crawler grabs kill through the debug menu's invincibility.
 * **Cerberus (`0x2A`) / Eliminator (`0x39`)**: work in every slot tried, including train cars and the former Cerberus records in `tr02` (state reset to 0).
-* Two enemy SE families in one room: only one bank loads (see [Enemy Spawn Format § sound banks](Enemy-Spawn-Format#2-enemy-sound-banks-nativepcarcsoundseenemy--automatic-single-slot-caveat)).
-* The randomizer now always mixes families. The `enemies/cross-family` switch was removed, and the `enemies/distribution/*` weights pick each room's family, with zombie as one of the families ([#100](https://github.com/biorand/re0/issues/100); see [Enemy Spawn Format § Randomizer default](Enemy-Spawn-Format#randomizer-default-families-always-mix-100)).
+* Two enemy SE families in one room: only one bank loads (see [Enemy Spawn Format § sound banks](Enemy-Spawn-Format.md#2-enemy-sound-banks-nativepcarcsoundseenemy--automatic-single-slot-caveat)).
+* The randomizer now always mixes families. The `enemies/cross-family` switch was removed, and the `enemies/distribution/*` weights pick each room's family, with zombie as one of the families ([#100](https://github.com/biorand/re0/issues/100); see [Enemy Spawn Format § Randomizer default](Enemy-Spawn-Format.md#randomizer-default-families-always-mix-100)).
